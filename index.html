@@ -328,7 +328,8 @@ function sportFrom(name){
 let slates = LS.get('slates', {});   // key -> slate
 let manual = LS.get('manualTimes', {}); // gameKey -> ms
 // older saves: DK games with no time and no matchup were already-played games
-for(const sl of Object.values(slates)) if(sl.site=='DK') for(const g of sl.games) if(!g.ms && !g.started && !/@/.test(g.label)) g.started=true;
+const STATUS_RE = /^(final|in progress|live|postponed|suspended|cancel+ed|delayed|ppd)/i;
+for(const sl of Object.values(slates)) if(sl.site=='DK') for(const g of sl.games) if(!g.ms && !g.started && STATUS_RE.test(g.label)) g.started=true;
 
 function save(){ LS.set('slates', slates); LS.set('manualTimes', manual); }
 function prune(){
@@ -357,10 +358,12 @@ function parseDK(rows, fname){
   let gi=-1, hdrRow=-1;
   rows.forEach((r,ri)=>{ if(gi<0){ const j=r.indexOf('Game Info'); if(j>=0){gi=j;hdrRow=ri} } });
   const ti = hdrRow>=0 ? rows[hdrRow].indexOf('TeamAbbrev') : -1;
-  const games = {};
+  const games = {}; let altMs = 0;
   if(gi>=0) for(const r of rows.slice(hdrRow+1)){
     const v=(r[gi]||'').trim(); if(!v) continue;
     const m = v.match(/^(.*?)\s*(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if(!m){ const alt = r.join(' ').match(/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+      if(alt){ let hr=+alt[4]%12; if(alt[6].toUpperCase()=='PM') hr+=12; altMs = Math.min(altMs||Infinity, etToMs(+alt[3],+alt[1],+alt[2],hr,+alt[5])); } }
     if(!m) { games['started|'+v] ||= {label:v, ms:null, started:true, count:0}; games['started|'+v].count++;
       if(ti>=0 && r[ti]) (games['started|'+v].teams ||= []).includes(r[ti]) || games['started|'+v].teams.push(r[ti]);
       continue; }
@@ -375,7 +378,15 @@ function parseDK(rows, fname){
   const cl = Object.values(contests);
   const sport = sportFrom(cl.map(c=>c.name).join(' '));
   const type = positions.includes('CPT') ? 'Showdown' : (positions.some(p=>/^(TIER|T\d)/i.test(p)) ? 'Tiers' : 'Classic');
-  const gl = Object.values(games).sort((a,b)=>(a.ms||0)-(b.ms||0));
+  // No game in the file has a start time (e.g. F1, some golf/NASCAR files): it's one lock, not
+  // "all games started". Use a time found elsewhere in the rows, else ask for it on the card.
+  let gl = Object.values(games);
+  if(!gl.some(g=>g.ms) && !gl.some(g=>STATUS_RE.test(g.label))){
+    const what = (gl.length==1 && !/^(started|-|tbd)$/i.test(gl[0].label)) ? gl[0].label : sport+' '+type+' lock';
+    gl = [{label: what, away: what, home:'', ms: (altMs && altMs!==Infinity) ? altMs : null, src: altMs ? 'DK file' : undefined}];
+  }
+  for(const g of gl) if(!g.label) g.label = g.away = sport+' '+type;
+  gl.sort((a,b)=>(a.ms||0)-(b.ms||0));
   const key = 'DK|'+sport+'|'+type+'|'+gl.map(g=>g.label+'@'+g.ms).join(',');
   return {key, site:'DK', sport, type, contests:cl, games:gl, positions, date: gl[0]?.ms ? etDateKey(gl[0].ms) : todayKey()};
 }
