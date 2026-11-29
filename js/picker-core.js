@@ -154,6 +154,17 @@ function uploadCSV(pool, ent, picks){
   return {csv: DC.toCSV(rows)+'\r\n', filled: rows.length-1, entries: entries.length};
 }
 
-const api = {parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
+/* Pick the saved entries file (newest first) whose player list covers the pool's IDs. */
+function matchSavedEntries(pool, saved){
+  const ids = [...new Set(pool.rows.flatMap(r=>r.ids))];
+  for(const f of (saved||[]).slice().sort((a,b)=>(b.at||0)-(a.at||0))){
+    let ent; try{ ent = parseEntries(f.text); }catch(e){ continue; }
+    if(!ent.entries.length || !ent.idName.size || ent.slots.length!==pool.slots.length) continue;
+    if(ids.filter(id=>ent.idName.has(id)).length/ids.length > 0.98) return {ent, file:f};
+  }
+  return null;
+}
+
+const api = {matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

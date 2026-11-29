@@ -476,7 +476,7 @@ async function handleFiles(files){
     const rows = parseCSV(text.replace(/^﻿/,''));
     if(!rows.length) continue;
     let s;
-    if(rows[0].includes('Entry ID')) s = parseDK(rows, f.name);
+    if(rows[0].includes('Entry ID')){ s = parseDK(rows, f.name); keepEntryFile(f.name, text); }
     else if(rows[0].includes('entry_id')) s = parseFD(rows, f.name);
     else { log(`Skipped ${f.name}: not a DK or FD entries file`); continue; }
     s.addedAt = Date.now(); s.file = f.name;
@@ -492,6 +492,16 @@ async function handleFiles(files){
   for(const s of Object.values(slates)) if(s.site=='FD') await resolveFD(s);
   save(); render(); changed();
   if(LS.get('autoSchedule', false)) scheduleAlerts(true);
+}
+
+// raw DraftKings entries files for the Lineup Picker page (this device only; last 4 days, newest 12)
+function keepEntryFile(name, text){
+  try{
+    let a = LS.get('entryFiles', []).filter(x=>x.name!==name || x.text!==text);
+    a.unshift({name, text, at:Date.now()});
+    a = a.filter(x=>x.at > Date.now()-4*86400e3).slice(0, 12);
+    while(a.length){ try{ localStorage.setItem('entryFiles', JSON.stringify(a)); break; }catch(e){ a.pop(); } }
+  }catch(e){}
 }
 
 // contest details (name, fee) for the Analytics page, kept 120 days after slates are pruned

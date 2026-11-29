@@ -33,6 +33,12 @@ r = P.pick(pool, null, {n:3, capPct:100, playerPct:100});
 const up = C.parseCSV(P.uploadCSV(pool, ent, r.picks).csv.trim());
 t('upload header and entry IDs', up[0].join()==='Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX,FLEX,FLEX,FLEX,FLEX' && up.slice(1).map(x=>x[0]).join()==='11,12,13');
 t('single-entry contest gets lineup #1, the rest in order', up[3].slice(4).join()==='101,2,3,4,5,6' && up[1].slice(4).join()==='101,2,3,4,7,8' && up[2].slice(4).join()==='101,2,3,10,11,12', up);
+const pool2 = P.parsePool(csv([H, L(1,[2,3,4,5,6],3.0)]));
+const entTxt = csv([EH, ['11','Big','900','$5','101','2','3','4','5','6','','x'], ...[['101','CPT'],['1','FLEX'],['2','FLEX'],['3','FLEX'],['4','FLEX'],['5','FLEX'],['6','FLEX']].map(([id,pos])=>['','','','','','','','','','','','QB','P'+id+' ('+id+')','P'+id,id,pos])]);
+const other = csv([EH, ['21','X','905','$5','901','902','903','904','905','906','',''], ['','','','','','','','','','','','QB','Z (901)','Z','901','CPT']]);
+const m = P.matchSavedEntries(pool2, [{name:'other.csv', text:other, at:2}, {name:'sea.csv', text:entTxt, at:1}]);
+t('saved entries file matched to the pool by player IDs', m && m.file.name==='sea.csv' && m.ent.entries.length===1);
+t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.csv', text:other, at:2}])===null);
 if(process.argv[4]){
   const [pf, ef, xf] = process.argv.slice(2);
   const p = P.parsePool(fs.readFileSync(pf,'utf8')), e = P.parseEntries(fs.readFileSync(ef,'utf8'));

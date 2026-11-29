@@ -24,7 +24,7 @@ Everything runs in the browser; uploaded files and history stay on the device un
 
 Picks your lineups from a Sim Savant lineup pool with the rules the backtests settled on, and writes a DraftKings upload file.
 
-- Drop in the Sim Savant pool CSV (needs the "Top 1%" column) and your DraftKings entries CSV.
+- Drop in the Sim Savant pool CSV (needs the "Top 1%" column). The DraftKings entries file you already added on Slate Locks is reused automatically (the newest saved file whose player list covers the pool; saved in this browser for 4 days, up to 12 files). You can still choose an entries file by hand.
 - Rules (editable, saved in the browser): sort by Top 1% (ties: Top 0.1%, then file order), captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain/flex swap of the same players counts as 0), optional Uniqueness floor (off). Caps round half to even.
 - Lineup count defaults to the number of entries. Contests where you have fewer entries get the top lineups first.
 - Players are matched by name from the entries file's player list; without it, by the showdown captain ID offset.

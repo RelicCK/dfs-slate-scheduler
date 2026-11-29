@@ -77,7 +77,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <section class="card">
     <h3>Files <span class="muted tiny" style="font-weight:400">or drop them anywhere</span></h3>
     <div class="upl" id="uPool"><b>Pool</b><span class="fn muted">Sim Savant lineup pool CSV (with Top 1%)</span><button class="sm" data-pick="fPool">Choose</button></div>
-    <div class="upl" id="uEnt"><b>Entries</b><span class="fn muted">DraftKings entries CSV (Lineups, Edit Entries, Export)</span><button class="sm" data-pick="fEnt">Choose</button></div>
+    <div class="upl" id="uEnt"><b>Entries</b><span class="fn muted">Uses the file you added on Slate Locks, or choose one</span><button class="sm" data-pick="fEnt">Choose</button></div>
     <input type="file" id="fPool" accept=".csv,text/csv" hidden><input type="file" id="fEnt" accept=".csv,text/csv" hidden>
     <div class="opts">
       <label class="f">Lineups<input type="number" id="oN" min="1" step="1" placeholder="entries"></label>
@@ -98,7 +98,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
-const S = {pool:null, ent:null, poolName:'', entName:'', res:null};
+const S = {pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null};
 const DEF = {oCap:35, oPl:90, oU:2, oF:0};
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
@@ -107,11 +107,18 @@ function saveRules(){ try{ const o={}; for(const k in DEF) o[k]=$(k).value; loca
 
 function setFile(kind, name, text){
   try{
-    if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; }
-    else { S.ent = PC.parseEntries(text); S.entName = name; if(!$('oN').dataset.user) $('oN').value = S.ent.entries.length || ''; }
+    if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; if(!S.ent || S.entAuto) useSaved(); }
+    else { S.ent = PC.parseEntries(text); S.entName = name; S.entAuto = false; if(!$('oN').dataset.user) $('oN').value = S.ent.entries.length || ''; }
     $('msg').textContent = '';
   }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(name)+': '+esc(e.message)+'</span>'; }
   run();
+}
+// entries files you already added on the Slate Locks page (saved on this device)
+function useSaved(){
+  let saved = []; try{ saved = JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){}
+  const m = PC.matchSavedEntries(S.pool, saved);
+  if(m){ S.ent = m.ent; S.entName = m.file.name; S.entAuto = true; if(!$('oN').dataset.user) $('oN').value = m.ent.entries.length || ''; }
+  else if(S.entAuto){ S.ent = null; S.entName = ''; S.entAuto = false; }
 }
 function sniff(name, text){
   const head = text.slice(0, 2000);
@@ -131,7 +138,7 @@ document.body.addEventListener('drop', e=>{ e.preventDefault(); document.body.cl
 ['oCap','oPl','oU','oF'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
 $('oN').oninput = ()=>{ $('oN').dataset.user = $('oN').value ? '1' : ''; run(); };
 $('reset').onclick = ()=>{ for(const k in DEF) $(k).value = DEF[k]; $('oN').dataset.user=''; $('oN').value = S.ent ? S.ent.entries.length : ''; saveRules(); run(); };
-$('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.poolName=S.entName=''; $('oN').dataset.user=''; $('oN').value=''; run(); };
+$('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.entAuto=false; S.poolName=S.entName=''; $('oN').dataset.user=''; $('oN').value=''; run(); };
 
 function renderFiles(){
   const u = (id, ok, txt) => { const el=$(id); el.classList.toggle('ok', ok); if(ok) el.querySelector('.fn').textContent = txt; else el.querySelector('.fn').textContent = el.dataset.ph || (el.dataset.ph = el.querySelector('.fn').textContent); };
@@ -139,7 +146,7 @@ function renderFiles(){
   if(!$('uEnt').dataset.ph) $('uEnt').dataset.ph = $('uEnt').querySelector('.fn').textContent;
   u('uPool', !!S.pool, S.pool ? S.poolName+' · '+S.pool.rows.length.toLocaleString()+' lineups · '+S.pool.slots.join(' ') : '');
   const contests = S.ent ? new Set(S.ent.entries.map(e=>e.contestId)).size : 0;
-  u('uEnt', !!S.ent, S.ent ? S.entName+' · '+S.ent.entries.length+' entries in '+contests+' contest'+(contests===1?'':'s') : '');
+  u('uEnt', !!S.ent, S.ent ? (S.entAuto?'From Slate Locks: ':'')+S.entName+' · '+S.ent.entries.length+' entries in '+contests+' contest'+(contests===1?'':'s') : '');
 }
 
 function run(){
@@ -153,7 +160,7 @@ function run(){
   if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
   if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
   if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
-  if(!S.ent) warns.push('Add your DraftKings entries file to fill in entry IDs and show player names.');
+  if(!S.ent) warns.push('No entries file for this slate yet. Add it on the Slate Locks page (on this device) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
   $('status').textContent = res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   const bars = (list, cap) => list.slice(0, 14).map(c=>`<div class="bar"><span class="nm">${esc(c.name)}</span><span class="t"><i style="width:${Math.min(100,c.pct)}%"></i></span><span class="v">${c.pct.toFixed(0)}%</span></div>`).join('') || '<div class="muted small">–</div>';
