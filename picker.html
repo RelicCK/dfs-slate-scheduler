@@ -34,7 +34,10 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
 .upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
 .upl .fn{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .upl b{font-size:13px;flex:none;width:62px}
-.opts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}
+.opts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:10px}
+input.lim{width:58px;padding:3px 5px;font-size:13px;text-align:right}
+input.lim.set{border-color:var(--accent);background:var(--soft)}
+td.capped{color:var(--warn)}
 @media (max-width:600px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 body.over main{outline:3px dashed var(--accent);outline-offset:-6px}
 .msg{font-size:13px;margin-top:8px}.msg:empty{display:none}
@@ -86,6 +89,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Player cap %<input type="number" id="oPl" min="1" max="100" step="any" value="90"></label>
       <label class="f">Uniques (players)<input type="number" id="oU" min="0" max="8" step="1" value="2"></label>
       <label class="f">Uniqueness floor<input type="number" id="oF" min="0" max="100" step="any" value="0"></label>
+      <label class="f" title="Needs the projections file">Max pts over field<input type="number" id="oFP" min="0" max="100" step="any" placeholder="off"></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
@@ -95,12 +99,12 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=17"></script>
-<script src="js/picker-core.js?v=17"></script>
+<script src="js/dupe-core.js?v=18"></script>
+<script src="js/picker-core.js?v=18"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
-const S = {pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
-const DEF = {oCap:35, oPl:90, oU:2, oF:0};
+const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
+const DEF = {oCap:35, oPl:90, oU:2, oF:0, oFP:''};
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
 try{ const o = JSON.parse(localStorage.getItem('pickerRules')||'{}'); for(const k in DEF) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
@@ -109,7 +113,7 @@ function saveRules(){ try{ const o={}; for(const k in DEF) o[k]=$(k).value; loca
 function setFile(kind, name, text){
   try{
     if(kind==='proj'){ S.projText = text; S.projName = name; }
-    else if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; if(!S.ent || S.entAuto) useSaved(); }
+    else if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; S.limits = loadLimits(); if(!S.ent || S.entAuto) useSaved(); }
     else { S.ent = PC.parseEntries(text); S.entName = name; S.entAuto = false; if(!$('oN').dataset.user) $('oN').value = S.ent.entries.length || ''; }
     $('msg').textContent = '';
   }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(name)+': '+esc(e.message)+'</span>'; }
@@ -140,9 +144,19 @@ $('fProj').onchange = e=>{ readFiles([...e.target.files],'proj'); e.target.value
 document.body.addEventListener('dragover', e=>{ e.preventDefault(); document.body.classList.add('over'); });
 document.body.addEventListener('dragleave', e=>{ if(e.target===document.body||!e.relatedTarget) document.body.classList.remove('over'); });
 document.body.addEventListener('drop', e=>{ e.preventDefault(); document.body.classList.remove('over'); readFiles([...e.dataTransfer.files]); });
-['oCap','oPl','oU','oF'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
+['oCap','oPl','oU','oF','oFP'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
+// per-player max %, set in the Captain / Flex tables; kept per slate on this device
+const slateSig = () => { if(!S.pool) return ''; const ids=[...new Set(S.pool.rows.slice(0,300).flatMap(r=>r.ids))].sort().join(','); let h=0; for(let i=0;i<ids.length;i++) h=(h*31+ids.charCodeAt(i))|0; return S.pool.slots.join('')+':'+h; };
+function loadLimits(){ try{ return (JSON.parse(localStorage.getItem('pickerLimits')||'{}')[slateSig()]||{}); }catch(e){ return {}; } }
+function saveLimits(){ try{ const a = JSON.parse(localStorage.getItem('pickerLimits')||'{}'); const k = slateSig(); a[k] = S.limits; for(const x of Object.keys(a)) if(x!==k && !Object.keys(a[x]||{}).length) delete a[x]; const ks=Object.keys(a); while(ks.length>20) delete a[ks.shift()]; localStorage.setItem('pickerLimits', JSON.stringify(a)); }catch(e){} }
+$('out').addEventListener('change', e=>{ const t=e.target; if(!t.classList.contains('lim')) return;
+  const k=t.dataset.k, f=t.dataset.f, v=t.value.trim(); const L = S.limits[k] || (S.limits[k]={name:t.dataset.n});
+  if(v==='') delete L[f]; else L[f] = Math.max(0, Math.min(100, Number(v)));
+  if(L.cpt==null && L.total==null) delete S.limits[k];
+  saveLimits(); run(); });
 $('oN').oninput = ()=>{ $('oN').dataset.user = $('oN').value ? '1' : ''; run(); };
 $('reset').onclick = ()=>{ for(const k in DEF) $(k).value = DEF[k]; $('oN').dataset.user=''; $('oN').value = S.ent ? S.ent.entries.length : ''; saveRules(); run(); };
+document.addEventListener('click', e=>{ if(e.target.id==='clrLim'){ e.preventDefault(); S.limits={}; saveLimits(); run(); } });
 $('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.entAuto=false; S.projText=S.projName=''; S.poolName=S.entName=''; $('oN').dataset.user=''; $('oN').value=''; run(); };
 
 function renderFiles(){
@@ -161,23 +175,34 @@ function run(){
   const out = $('out'); S.res = null; $('dl').disabled = true;
   if(!S.pool){ out.innerHTML=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.'; return; }
   const n = Number($('oN').value) || (S.ent && S.ent.entries.length) || 20;
-  const opt = {n, capPct:Number($('oCap').value)||35, playerPct:Number($('oPl').value)||90, uniques: $('oU').value===''?2:Number($('oU').value), uFloor:Number($('oF').value)||0};
-  const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
   const warns = [];
+  let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, PC.identity(S.pool, S.ent).key); }catch(e){ warns.push(S.projName+': '+e.message); } }
+  const fpRaw = $('oFP').value.trim(), fieldPlus = fpRaw==='' ? null : Number(fpRaw);
+  if(fieldPlus!=null && !own) warns.push('"Max pts over field" needs the Sim Savant projections file. It is off until you add it.');
+  const opt = {n, capPct:Number($('oCap').value)||35, playerPct:Number($('oPl').value)||90, uniques: $('oU').value===''?2:Number($('oU').value), uFloor:Number($('oF').value)||0,
+    limits:S.limits, fieldPlus: own ? fieldPlus : null, own};
+  const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
   if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
   if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
   if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
   if(!S.ent) warns.push('No entries file for this slate yet. Add it on the Slate Locks page (on this device) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
   $('status').textContent = res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
-  let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, res.key); }catch(e){ warns.push(S.projName+': '+e.message); } }
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
   const fOf = e => own && own(e.key);
-  const capRows = sm.exposure.filter(e=>e.cpt>0).sort((a,b)=>b.cpt-a.cpt).map(e=>{ const o=fOf(e);
-    return `<tr><td>${esc(e.name)}</td><td class="n"><b>${pc(e.cptPct)}</b></td>${own?`<td class="n muted">${o?pc(o.cpt):'–'}</td>`:''}</tr>`; }).join('');
-  const flexRows = sm.exposure.filter(e=>showdown ? e.flex>0 : e.total>0).sort((a,b)=>showdown ? (b.flex-a.flex || b.total-a.total) : b.total-a.total).map(e=>{ const o=fOf(e);
+  const N = res.picks.length || res.N;
+  // players with a limit you set stay listed even at 0%
+  const exp = sm.exposure.slice(); const seen = new Set(exp.map(e=>e.key));
+  for(const [k,L] of Object.entries(S.limits)) if(!seen.has(k)) exp.push({key:k, name:L.name||k, cpt:0, flex:0, total:0, cptPct:0, flexPct:0, totalPct:0});
+  const limIn = (e, f) => { const L = S.limits[e.key], v = L && L[f]!=null ? L[f] : '';
+    const eff = Math.round((f==='cpt' ? res.capFor(e.key) : res.totFor(e.key))/res.N*100);
+    return `<input class="lim${v!==''?' set':''}" type="number" min="0" max="100" step="any" inputmode="decimal" data-k="${esc(e.key)}" data-f="${f}" data-n="${esc(e.name)}" value="${v}" placeholder="${eff}" title="Max % (blank = no limit of your own; grey number = current cap)">`; };
+  const hitC = e => e.cpt>0 && e.cpt >= res.capFor(e.key) && res.capFor(e.key) < res.CC, hitT = e => e.total>0 && e.total >= res.totFor(e.key) && res.totFor(e.key) < res.PC;
+  const capRows = exp.filter(e=>e.cpt>0 || (S.limits[e.key] && S.limits[e.key].cpt!=null)).sort((a,b)=>b.cpt-a.cpt).map(e=>{ const o=fOf(e);
+    return `<tr><td>${esc(e.name)}</td><td class="n${hitC(e)?' capped':''}"><b>${pc(e.cptPct)}</b></td>${own?`<td class="n muted">${o?pc(o.cpt):'–'}</td>`:''}<td class="n">${limIn(e,'cpt')}</td></tr>`; }).join('');
+  const flexRows = exp.filter(e=>(showdown ? e.flex>0 : e.total>0) || (S.limits[e.key] && S.limits[e.key].total!=null)).sort((a,b)=>showdown ? (b.flex-a.flex || b.total-a.total) : b.total-a.total).map(e=>{ const o=fOf(e);
     const fo = o ? (showdown ? pc(o.flex)+' ('+pc((o.cpt||0)+(o.flex||0))+')' : pc(isNaN(o.flex)?o.cpt:o.flex)) : '–';
-    return `<tr><td>${esc(e.name)}</td><td class="n">${showdown ? '<b>'+pc(e.flexPct)+'</b> <span class="muted">('+pc(e.totalPct)+')</span>' : '<b>'+pc(e.totalPct)+'</b>'}</td>${own?`<td class="n muted">${fo}</td>`:''}</tr>`; }).join('');
+    return `<tr><td>${esc(e.name)}</td><td class="n${hitT(e)?' capped':''}">${showdown ? '<b>'+pc(e.flexPct)+'</b> <span class="muted">('+pc(e.totalPct)+')</span>' : '<b>'+pc(e.totalPct)+'</b>'}</td>${own?`<td class="n muted">${fo}</td>`:''}<td class="n">${limIn(e,'total')}</td></tr>`; }).join('');
   const bars = (list, cap) => list.slice(0, 14).map(c=>`<div class="bar"><span class="nm">${esc(c.name)}</span><span class="t"><i style="width:${Math.min(100,c.pct)}%"></i></span><span class="v">${c.pct.toFixed(0)}%</span></div>`).join('') || '<div class="muted small">–</div>';
   const rows = res.picks.map((r,i)=>{ const nm = sm.names[i]; const ln = showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ');
     return `<tr><td class="n">${i+1}</td><td>${ln}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td><td class="n">${r.rank.toLocaleString()}</td></tr>`; }).join('');
@@ -193,11 +218,11 @@ function run(){
     </div>
     <div class="grid2">
       ${showdown ? `<section class="card"><h3>Captain <span class="muted tiny" style="font-weight:400">cap ${res.CC} of ${res.picks.length}</span></h3>
-        <div class="tw"><table><thead><tr><th>Player</th><th class="n">CPT</th>${own?'<th class="n">Field</th>':''}</tr></thead><tbody>${capRows}</tbody></table></div></section>` : ''}
+        <div class="tw"><table><thead><tr><th>Player</th><th class="n">CPT</th>${own?'<th class="n">Field</th>':''}<th class="n">Max %</th></tr></thead><tbody>${capRows}</tbody></table></div></section>` : ''}
       <section class="card"><h3>${showdown?'Flex':'Players'} <span class="muted tiny" style="font-weight:400">${showdown?'FLEX (total incl. CPT) · ':''}cap ${res.PC} of ${res.picks.length} total</span></h3>
-        <div class="tw"><table><thead><tr><th>Player</th><th class="n">${showdown?'FLEX (total)':'Total'}</th>${own?'<th class="n">Field</th>':''}</tr></thead><tbody>${flexRows}</tbody></table></div></section>
+        <div class="tw"><table><thead><tr><th>Player</th><th class="n">${showdown?'FLEX (total)':'Total'}</th>${own?'<th class="n">Field</th>':''}<th class="n">Max %${showdown?' (total)':''}</th></tr></thead><tbody>${flexRows}</tbody></table></div></section>
     </div>
-    <div class="note" style="margin:-6px 0 14px">% of your lineups.${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
+    <div class="note" style="margin:-6px 0 14px">% of your lineups. Type a Max % next to any player to cap them (blank = no cap of your own; the grey number is the cap in force now; red = held at a cap you set or the field rule). ${res.fieldPlus!=null?'Field rule on: no player more than '+res.fieldPlus+' pts over projected field ownership. ':''}${Object.keys(S.limits).length?'<a href="#" id="clrLim">Clear player caps</a>. ':''}${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
     <section class="card"><h3>Picked lineups <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>

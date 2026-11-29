@@ -101,11 +101,24 @@ function identity(pool, ent){
 }
 
 function pick(pool, ent, opt){
-  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0}, opt||{});
+  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, limits:null, fieldPlus:null, own:null}, opt||{});
   const idf = identity(pool, ent), key = idf.key, size = pool.slots.length;
   const N = Math.max(1, Math.floor(o.n));
   const CC = Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
   const maxShared = size - Math.max(0, Math.floor(o.uniques));
+  // per-player limits: your own max % (CPT and total), and optionally "field ownership + N points".
+  // Limits round down, so a player never goes over the % you set.
+  const lim = pct => Math.max(0, Math.floor(N*pct/100 + 1e-9));
+  const plus = (o.fieldPlus!=null && o.fieldPlus!=='' && !isNaN(o.fieldPlus) && typeof o.own==='function') ? Number(o.fieldPlus) : null;
+  const capMemo = new Map(), totMemo = new Map();
+  const capFor = k => { if(!capMemo.has(k)){ let c = CC; const L = o.limits && o.limits[k];
+      if(L && L.cpt!=null && L.cpt!=='') c = Math.min(c, lim(L.cpt));
+      if(plus!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.min(c, lim(w.cpt+plus)); }
+      capMemo.set(k,c); } return capMemo.get(k); };
+  const totFor = k => { if(!totMemo.has(k)){ let c = PC; const L = o.limits && o.limits[k];
+      if(L && L.total!=null && L.total!=='') c = Math.min(c, lim(L.total));
+      if(plus!=null){ const w = o.own(k); if(w){ const t = (isNaN(w.cpt)?0:w.cpt)+(isNaN(w.flex)?0:w.flex); c = Math.min(c, lim(t+plus)); } }
+      totMemo.set(k,c); } return totMemo.get(k); };
   const order = pool.rows.filter(r=>!(o.uFloor>0) || !(r.uniq < o.uFloor)).slice().sort((a,b)=>
     (isNaN(b.top1)?-1e9:b.top1)-(isNaN(a.top1)?-1e9:a.top1) || (isNaN(b.top01)?-1e9:b.top01)-(isNaN(a.top01)?-1e9:a.top01) || a.i-b.i);
   const picks=[], pset=[], cc=new Map(), pc=new Map();
@@ -113,14 +126,14 @@ function pick(pool, ent, opt){
     const ps = r.ids.map(key), s = new Set(ps);
     if(s.size < ps.length) continue; // same player twice: not a legal lineup
     const cap = pool.capIdx===0 ? ps[0] : null;
-    if(cap && (cc.get(cap)||0) >= CC) continue;
-    if(ps.some(p=>(pc.get(p)||0) >= PC)) continue;
+    if(cap && (cc.get(cap)||0) >= capFor(cap)) continue;
+    if(ps.some(p=>(pc.get(p)||0) >= totFor(p))) continue;
     let bad=false; for(const t of pset){ let k=0; for(const p of ps) if(t.has(p)) k++; if(k>maxShared){ bad=true; break; } }
     if(bad) continue;
     picks.push(r); pset.push(s); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
     if(picks.length===N) break;
   }
-  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length};
+  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, capFor, totFor, fieldPlus:plus};
 }
 
 function summarize(pool, ent, res){
