@@ -95,8 +95,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=15"></script>
-<script src="js/picker-core.js?v=15"></script>
+<script src="js/dupe-core.js?v=16"></script>
+<script src="js/picker-core.js?v=16"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
@@ -172,8 +172,12 @@ function run(){
   $('status').textContent = res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, res.key); }catch(e){ warns.push(S.projName+': '+e.message); } }
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
-  const expRows = sm.exposure.map(e=>{ const o = own && own(e.key); const fo = o ? [o.cpt, o.flex, (o.cpt||0)+(o.flex||0)] : null;
-    return `<tr><td>${esc(e.name)}</td>${showdown?`<td class="n">${pc(e.cptPct)}</td><td class="n">${pc(e.flexPct)}</td>`:''}<td class="n"><b>${pc(e.totalPct)}</b></td>${own?(showdown?`<td class="n muted">${fo?pc(fo[0]):'–'}</td><td class="n muted">${fo?pc(fo[1]):'–'}</td>`:'')+`<td class="n muted">${fo?pc(showdown?fo[2]:(isNaN(fo[1])?fo[0]:fo[1])):'–'}</td>`:''}</tr>`; }).join('');
+  const fOf = e => own && own(e.key);
+  const capRows = sm.exposure.filter(e=>e.cpt>0).sort((a,b)=>b.cpt-a.cpt).map(e=>{ const o=fOf(e);
+    return `<tr><td>${esc(e.name)}</td><td class="n"><b>${pc(e.cptPct)}</b></td>${own?`<td class="n muted">${o?pc(o.cpt):'–'}</td>`:''}</tr>`; }).join('');
+  const flexRows = sm.exposure.filter(e=>showdown ? e.flex>0 : e.total>0).sort((a,b)=>showdown ? (b.flex-a.flex || b.total-a.total) : b.total-a.total).map(e=>{ const o=fOf(e);
+    const fo = o ? (showdown ? pc(o.flex)+' ('+pc((o.cpt||0)+(o.flex||0))+')' : pc(isNaN(o.flex)?o.cpt:o.flex)) : '–';
+    return `<tr><td>${esc(e.name)}</td><td class="n">${showdown ? '<b>'+pc(e.flexPct)+'</b> <span class="muted">('+pc(e.totalPct)+')</span>' : '<b>'+pc(e.totalPct)+'</b>'}</td>${own?`<td class="n muted">${fo}</td>`:''}</tr>`; }).join('');
   const bars = (list, cap) => list.slice(0, 14).map(c=>`<div class="bar"><span class="nm">${esc(c.name)}</span><span class="t"><i style="width:${Math.min(100,c.pct)}%"></i></span><span class="v">${c.pct.toFixed(0)}%</span></div>`).join('') || '<div class="muted small">–</div>';
   const rows = res.picks.map((r,i)=>{ const nm = sm.names[i]; const ln = showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ');
     return `<tr><td class="n">${i+1}</td><td>${ln}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td><td class="n">${r.rank.toLocaleString()}</td></tr>`; }).join('');
@@ -187,10 +191,13 @@ function run(){
       <div class="tile"><b>${isNaN(sm.worstRank)?'–':sm.worstRank.toLocaleString()}</b><span>worst pick's Top 1% rank</span></div>
       <div class="tile"><b>${fmt(sm.avgUniq,0)}</b><span>avg Uniqueness</span></div>
     </div>
-    <section class="card"><h3>Exposure <span class="muted tiny" style="font-weight:400">% of your ${res.picks.length} lineups${showdown?' · captain cap '+res.CC+', player cap '+res.PC+' (CPT + FLEX)':' · player cap '+res.PC}</span></h3>
-      <div class="tw"><table><thead><tr><th>Player</th>${showdown?'<th class="n">CPT</th><th class="n">FLEX</th>':''}<th class="n">Total</th>${own?(showdown?'<th class="n">Field CPT</th><th class="n">Field FLEX</th>':'')+'<th class="n">Field total</th>':''}</tr></thead><tbody>${expRows}</tbody></table></div>
-      <div class="note">${showdown?'CPT + FLEX = Total, since a player is in a lineup at most once. ':''}${own?'Field = projected ownership from '+esc(S.projName)+'.':'Add the Sim Savant projections file to compare with projected field ownership.'}</div>
-    </section>
+    <div class="grid2">
+      ${showdown ? `<section class="card"><h3>Captain <span class="muted tiny" style="font-weight:400">cap ${res.CC} of ${res.picks.length}</span></h3>
+        <div class="tw"><table><thead><tr><th>Player</th><th class="n">CPT</th>${own?'<th class="n">Field</th>':''}</tr></thead><tbody>${capRows}</tbody></table></div></section>` : ''}
+      <section class="card"><h3>${showdown?'Flex':'Players'} <span class="muted tiny" style="font-weight:400">${showdown?'FLEX (total incl. CPT) · ':''}cap ${res.PC} of ${res.picks.length} total</span></h3>
+        <div class="tw"><table><thead><tr><th>Player</th><th class="n">${showdown?'FLEX (total)':'Total'}</th>${own?'<th class="n">Field</th>':''}</tr></thead><tbody>${flexRows}</tbody></table></div></section>
+    </div>
+    <div class="note" style="margin:-6px 0 14px">% of your lineups.${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
     <section class="card"><h3>Picked lineups <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>
