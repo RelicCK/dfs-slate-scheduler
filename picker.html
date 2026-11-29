@@ -94,8 +94,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js"></script>
-<script src="js/picker-core.js"></script>
+<script src="js/dupe-core.js?v=13"></script>
+<script src="js/picker-core.js?v=13"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null};
@@ -116,7 +116,8 @@ function setFile(kind, name, text){
 // entries files you already added on the Slate Locks page (saved on this device)
 function useSaved(){
   let saved = []; try{ saved = JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){}
-  const m = PC.matchSavedEntries(S.pool, saved);
+  if(typeof PC.matchSavedEntries !== 'function') return; // an old cached script: skip auto-match instead of failing
+  let m = null; try{ m = PC.matchSavedEntries(S.pool, saved); }catch(e){}
   if(m){ S.ent = m.ent; S.entName = m.file.name; S.entAuto = true; if(!$('oN').dataset.user) $('oN').value = m.ent.entries.length || ''; }
   else if(S.entAuto){ S.ent = null; S.entName = ''; S.entAuto = false; }
 }
