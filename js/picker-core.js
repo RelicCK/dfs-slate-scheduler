@@ -131,7 +131,10 @@ function summarize(pool, ent, res){
   const top = m => [...m.entries()].sort((a,b)=>b[1]-a[1]).map(([k,c])=>({name:keyName.get(k)||k, count:c, pct:c/n*100}));
   return {n, avgTop1:mean(r=>r.top1), avgTop01:mean(r=>r.top01), avgProj:mean(r=>r.proj), avgUniq:mean(r=>r.uniq),
     worstRank: n ? Math.max(...P.map(r=>r.rank)) : NaN, medianRank: n ? P.map(r=>r.rank).sort((a,b)=>a-b)[Math.floor((n-1)/2)] : NaN,
-    nearTwins:near, captains: top(capC), players: top(plC), names: P.map(r=>r.ids.map(label))};
+    nearTwins:near, captains: top(capC), players: top(plC), names: P.map(r=>r.ids.map(label)),
+    // one row per player: CPT, FLEX and total exposure (counts and % of lineups)
+    exposure: [...plC.entries()].map(([k,t])=>{ const c = capC.get(k)||0; return {key:k, name:keyName.get(k)||k, cpt:c, flex:t-c, total:t, cptPct:c/n*100, flexPct:(t-c)/n*100, totalPct:t/n*100}; })
+      .sort((a,b)=>b.total-a.total || b.cpt-a.cpt)};
 }
 
 /* DraftKings upload CSV: the entries file's first columns + roster IDs.
@@ -165,6 +168,21 @@ function matchSavedEntries(pool, saved){
   return null;
 }
 
-const api = {matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
+/* Optional Sim Savant projections file (Name, DFS ID, FLEX Own, CPT Own): field ownership per player key. */
+function parseProjections(text, key){
+  const rows = DC.parseCSV(text).filter(r=>r.some(c=>String(c).trim()!==''));
+  const h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase());
+  const iN = h.indexOf('name'), iId = h.indexOf('dfs id'), iF = h.indexOf('flex own'), iC = h.indexOf('cpt own');
+  if(iF<0 && iC<0) throw new Error('No "FLEX Own" / "CPT Own" columns. Use the Sim Savant projections export.');
+  const byKey = new Map(), byName = new Map();
+  for(const r of rows.slice(1)){
+    const o = {flex: iF>=0?num(r[iF]):NaN, cpt: iC>=0?num(r[iC]):NaN};
+    if(iId>=0 && String(r[iId]||'').trim()) byKey.set(key(String(r[iId]).trim()), o);
+    if(iN>=0 && String(r[iN]||'').trim()) byName.set('n:'+norm(r[iN]), o);
+  }
+  return k => byKey.get(k) || byName.get(k) || null;
+}
+
+const api = {parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

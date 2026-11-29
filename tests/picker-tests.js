@@ -39,6 +39,10 @@ const other = csv([EH, ['21','X','905','$5','901','902','903','904','905','906',
 const m = P.matchSavedEntries(pool2, [{name:'other.csv', text:other, at:2}, {name:'sea.csv', text:entTxt, at:1}]);
 t('saved entries file matched to the pool by player IDs', m && m.file.name==='sea.csv' && m.ent.entries.length===1);
 t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.csv', text:other, at:2}])===null);
+{ const rr = P.pick(pool, null, {n:4, capPct:50, playerPct:100}); const sm = P.summarize(pool, null, rr); const e1 = sm.exposure.find(e=>e.key==='id:1');
+  t('exposure split: CPT + FLEX = Total', e1 && e1.cpt===2 && e1.flex===1 && e1.total===3 && sm.exposure.every(e=>e.cpt+e.flex===e.total), e1);
+  const own = P.parseProjections(csv([['Name','DFS ID','FLEX Proj','CPT Proj','FLEX Own','CPT Own'],['A','1','10','15','40.5','12']]), rr.key);
+  t('projections ownership by DFS ID', own('id:1').flex===40.5 && own('id:1').cpt===12 && own('id:99')===null); }
 if(process.argv[4]){
   const [pf, ef, xf] = process.argv.slice(2);
   const p = P.parsePool(fs.readFileSync(pf,'utf8')), e = P.parseEntries(fs.readFileSync(ef,'utf8'));
