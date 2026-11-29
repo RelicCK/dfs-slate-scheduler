@@ -54,21 +54,26 @@ function parseEntries(text){
   const rows = DC.parseCSV(text);
   if(!rows.length) throw new Error('The entries file is empty.');
   const h = rows[0].map(x=>String(x).trim());
-  const iId = h.findIndex(x=>/^entry\s*id$/i.test(x));
-  if(iId<0) throw new Error('No "Entry ID" column. Use the DraftKings entries CSV (Lineups > Edit Entries > Export).');
-  const iFee = h.findIndex(x=>/^entry\s*fee$/i.test(x));
-  const iName = h.findIndex(x=>/^contest\s*name$/i.test(x)), iCid = h.findIndex(x=>/^contest\s*id$/i.test(x));
+  const iId = h.findIndex(x=>/^entry[\s_]*id$/i.test(x));
+  if(iId<0) throw new Error('No "Entry ID" column. Use the DraftKings entries CSV (Lineups > Edit Entries > Export) or the FanDuel entries upload template.');
+  const iFee = h.findIndex(x=>/^entry[\s_]*fee$/i.test(x));
+  const iName = h.findIndex(x=>/^contest[\s_]*name$/i.test(x)), iCid = h.findIndex(x=>/^contest[\s_]*id$/i.test(x));
   const s0 = (iFee>=0?iFee:Math.max(iId,iName,iCid))+1; let s1 = s0; while(s1<h.length && h[s1]!=='') s1++;
   const slots = h.slice(s0, s1);
   const entries = [];
   for(let r=1;r<rows.length;r++){ const x=rows[r]; const id=String(x[iId]||'').trim(); if(/^\d+$/.test(id)) entries.push({id, contest: iName>=0?x[iName]:'', contestId: iCid>=0?x[iCid]:'', fee: iFee>=0?x[iFee]:'', cells:x}); }
-  // player list: "Name (id)" cell followed by Name, ID, Roster Position
+  // player list. DraftKings: "Name (id)" cell followed by Name, ID, Roster Position.
+  // FanDuel: "id:Name" cell ("Player ID + Player Name") followed by Id.
   const idName = new Map(), idPos = new Map();
-  for(const x of rows) for(let j=0;j+2<x.length;j++){
-    const m = /^(.+) \((\d+)\)$/.exec(String(x[j]).trim());
-    if(m && String(x[j+2]).trim()===m[2]){ idName.set(m[2], String(x[j+1]).trim() || m[1].trim()); idPos.set(m[2], String(x[j+3]||'').trim()); }
+  for(const x of rows) for(let j=0;j+1<x.length;j++){
+    const c = String(x[j]).trim();
+    const m = /^(.+) \((\d+)\)$/.exec(c);
+    if(m && j+2<x.length && String(x[j+2]).trim()===m[2]){ idName.set(m[2], String(x[j+1]).trim() || m[1].trim()); idPos.set(m[2], String(x[j+3]||'').trim()); continue; }
+    const f = /^(\d+-\d+):(.+)$/.exec(c);
+    if(f && String(x[j+1]).trim()===f[1]){ idName.set(f[1], f[2].trim()); idPos.set(f[1], String(x[j+2]||'').trim()); }
   }
-  return {header:h, head:h.slice(0,s0), slots, entries, idName, idPos};
+  const site = /^entry_id$/i.test(h[iId]) ? 'FD' : 'DK';
+  return {site, header:h, head:h.slice(0,s0), slots, entries, idName, idPos};
 }
 
 /* Returns id -> player key. */

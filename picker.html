@@ -71,12 +71,12 @@ function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter today's bankroll" : ''; }); }catch(e){} }
 markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
     </div>
-    <div class="small muted statusline" id="status">Add your Sim Savant lineup pool and your DraftKings entries file.</div>
+    <div class="small muted statusline" id="status">Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.</div>
   </header>
 
   <section class="card">
     <h3>Files <span class="muted tiny" style="font-weight:400">or drop them anywhere</span></h3>
-    <div class="upl" id="uPool"><b>Pool</b><span class="fn muted">Sim Savant lineup pool CSV (with Top 1%)</span><button class="sm" data-pick="fPool">Choose</button></div>
+    <div class="upl" id="uPool"><b>Pool</b><span class="fn muted">Sim Savant lineup pool CSV (with Top 1%), DraftKings or FanDuel</span><button class="sm" data-pick="fPool">Choose</button></div>
     <div class="upl" id="uEnt"><b>Entries</b><span class="fn muted">Uses the file you added on Slate Locks, or choose one</span><button class="sm" data-pick="fEnt">Choose</button></div>
     <div class="upl" id="uProj"><b>Proj</b><span class="fn muted">Optional: Sim Savant projections, for field ownership</span><button class="sm" data-pick="fProj">Choose</button></div>
     <input type="file" id="fProj" accept=".csv,text/csv" hidden><input type="file" id="fPool" accept=".csv,text/csv" hidden><input type="file" id="fEnt" accept=".csv,text/csv" hidden>
@@ -87,7 +87,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Uniques (players)<input type="number" id="oU" min="0" max="8" step="1" value="2"></label>
       <label class="f">Uniqueness floor<input type="number" id="oF" min="0" max="100" step="any" value="0"></label>
     </div>
-    <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download DraftKings upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
     <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor is off by default because it didn't help in the NFL backtest. Lineups count defaults to your number of entries. Files stay in this browser.</div>
   </section>
@@ -95,8 +95,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=16"></script>
-<script src="js/picker-core.js?v=16"></script>
+<script src="js/dupe-core.js?v=17"></script>
+<script src="js/picker-core.js?v=17"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
@@ -125,7 +125,7 @@ function useSaved(){
 }
 function sniff(name, text){
   const head = text.slice(0, 2000);
-  if(/Entry ID/i.test(head.split(/\r?\n/)[0])) return 'ent';
+  if(/Entry ID|entry_id/i.test(head.split(/\r?\n/)[0])) return 'ent';
   if(/Top 1%/i.test(head)) return 'pool';
   if(/FLEX Own|CPT Own/i.test(head.split(/\r?\n/)[0])) return 'proj';
   return null;
@@ -159,7 +159,7 @@ function renderFiles(){
 function run(){
   renderFiles();
   const out = $('out'); S.res = null; $('dl').disabled = true;
-  if(!S.pool){ out.innerHTML=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings entries file.'; return; }
+  if(!S.pool){ out.innerHTML=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.'; return; }
   const n = Number($('oN').value) || (S.ent && S.ent.entries.length) || 20;
   const opt = {n, capPct:Number($('oCap').value)||35, playerPct:Number($('oPl').value)||90, uniques: $('oU').value===''?2:Number($('oU').value), uFloor:Number($('oF').value)||0};
   const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
@@ -202,14 +202,14 @@ function run(){
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>
     </section>`;
-  $('dl').disabled = !(S.ent && S.ent.entries.length && res.picks.length);
+  $('dl').disabled = !(S.ent && S.ent.entries.length && res.picks.length); $('dl').textContent = 'Download '+(S.ent && S.ent.site==='FD' ? 'FanDuel' : 'DraftKings')+' upload CSV';
 }
 $('dl').onclick = ()=>{
   if(!S.res || !S.ent) return;
   const up = PC.uploadCSV(S.pool, S.ent, S.res.picks);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([up.csv], {type:'text/csv'}));
   a.download = (S.entName.replace(/\.csv$/i,'') || 'DKEntries')+'-picked.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  $('msg').innerHTML = up.filled < up.entries ? '<span class="warn">Filled '+up.filled+' of '+up.entries+' entries. The rest are left out of the file and keep their current lineups.</span>' : '<span class="good">Filled all '+up.filled+' entries. Upload it on DraftKings under Lineups, Edit Entries, Upload. Contests where you have fewer entries get the top lineups first.</span>';
+  $('msg').innerHTML = up.filled < up.entries ? '<span class="warn">Filled '+up.filled+' of '+up.entries+' entries. The rest are left out of the file and keep their current lineups.</span>' : '<span class="good">Filled all '+up.filled+' entries. '+(S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.')+' Contests where you have fewer entries get the top lineups first.</span>';
 };
 run();
 </script>

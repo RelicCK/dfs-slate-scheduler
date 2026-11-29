@@ -477,7 +477,7 @@ async function handleFiles(files){
     if(!rows.length) continue;
     let s;
     if(rows[0].includes('Entry ID')){ s = parseDK(rows, f.name); keepEntryFile(f.name, text); }
-    else if(rows[0].includes('entry_id')) s = parseFD(rows, f.name);
+    else if(rows[0].includes('entry_id')){ s = parseFD(rows, f.name); keepEntryFile(f.name, text); }
     else { log(`Skipped ${f.name}: not a DK or FD entries file`); continue; }
     s.addedAt = Date.now(); s.file = f.name;
     if(slates[s.key]){ // merge contests from repeat uploads
@@ -494,7 +494,7 @@ async function handleFiles(files){
   if(LS.get('autoSchedule', false)) scheduleAlerts(true);
 }
 
-// raw DraftKings entries files for the Lineup Picker page (this device only; last 4 days, newest 12)
+// raw DraftKings and FanDuel entries files for the Lineup Picker page (this device only; last 4 days, newest 12)
 function keepEntryFile(name, text){
   try{
     let a = LS.get('entryFiles', []).filter(x=>x.name!==name || x.text!==text);
