@@ -35,13 +35,13 @@ function parsePool(text){
   const slots = h.slice(0, iProj);
   if(slots.length<2) throw new Error('Could not find the roster columns before "Proj".');
   const capIdx = CAP_SLOTS.includes(slots[0].toUpperCase()) ? 0 : -1;
-  const iTop01 = col(/^top\s*0?\.1\s*%/i), iUniq = col(/^uniqueness/i), iOwn = col(/^own/i), iRoi = col(/^roi/i);
+  const iTop01 = col(/^top\s*0?\.1\s*%/i), iUniq = col(/^uniqueness/i), iOwn = col(/^own/i), iRoi = col(/^roi/i), iSal = col(/^salary$/i);
   const out = [];
   for(let r=1;r<rows.length;r++){
     const x = rows[r], ids = slots.map((_,j)=>String(x[j]==null?'':x[j]).trim());
     if(ids.some(v=>v==='')) continue;
     out.push({i:out.length, ids, top1:num(x[iTop1]), top01: iTop01>=0?num(x[iTop01]):NaN, proj:num(x[iProj]),
-      uniq: iUniq>=0?num(x[iUniq]):NaN, own: iOwn>=0?num(x[iOwn]):NaN, roi: iRoi>=0?num(x[iRoi]):NaN, raw:x});
+      uniq: iUniq>=0?num(x[iUniq]):NaN, own: iOwn>=0?num(x[iOwn]):NaN, roi: iRoi>=0?num(x[iRoi]):NaN, sal: iSal>=0?num(x[iSal]):NaN, raw:x});
   }
   if(!out.length) throw new Error('No complete lineups in the pool file.');
   // rank by Top 1% (competition "min" ranking) for the "worst pick rank" readout
@@ -151,7 +151,7 @@ function summarize(pool, ent, res){
   P.forEach((r,i)=>{ if(pool.capIdx===0){ const c=key(r.ids[0]); capC.set(c,(capC.get(c)||0)+1); } for(const p of sets[i]) plC.set(p,(plC.get(p)||0)+1); });
   const mean = f => { const v=P.map(f).filter(x=>!isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN; };
   const top = m => [...m.entries()].sort((a,b)=>b[1]-a[1]).map(([k,c])=>({name:keyName.get(k)||k, count:c, pct:c/n*100}));
-  return {n, avgTop1:mean(r=>r.top1), avgTop01:mean(r=>r.top01), avgProj:mean(r=>r.proj), avgUniq:mean(r=>r.uniq),
+  return {n, avgTop1:mean(r=>r.top1), avgTop01:mean(r=>r.top01), avgProj:mean(r=>r.proj), avgUniq:mean(r=>r.uniq), avgSal:mean(r=>r.sal), minSal:(()=>{ const v=P.map(r=>r.sal).filter(x=>!isNaN(x)); return v.length?Math.min(...v):NaN; })(),
     worstRank: n ? Math.max(...P.map(r=>r.rank)) : NaN, medianRank: n ? P.map(r=>r.rank).sort((a,b)=>a-b)[Math.floor((n-1)/2)] : NaN,
     nearTwins:near, captains: top(capC), players: top(plC), names: P.map(r=>r.ids.map(label)),
     // one row per player: CPT, FLEX and total exposure (counts and % of lineups)
