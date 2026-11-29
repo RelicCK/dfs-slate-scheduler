@@ -660,12 +660,14 @@ function render(){
     if(pastGames.length) rows += `<tr class="past"><td class="t">Locked</td><td>${pastGames.join(', ')}</td><td></td><td></td></tr>`;
     if(ev.length > 1 || pastGames.length) rows += futEv.map(e=>`<tr class="${e.t==nextT?'next':''} ${isDone(s,e.t)?'isdone':''} ${isNeeded(s,e.t)?'isneed':''}"><td class="t">${when(e.t)}</td><td>${e.games.join(', ')}${noteLine(s,e.t)}</td><td class="kind ${e.kind}">${kindLabel(e)}</td><td class="cbtn"><span class="ctl">${noteBtn(s,e.t)}${doneBtn(s,e.t)}</span></td></tr>`).join('');
     t.innerHTML += rows;
-    const missing = s.games.filter(g=>!g.ms && !g.started);
+    const missing = s.games.filter(g=>(!g.ms && !g.started) || (g.src=='entered' && g.ms > now));
     for(const g of missing){
       const tr=document.createElement('tr');
-      tr.innerHTML=`<td class="t"><input type="datetime-local" step="300" value="${s.date}T19:00"></td><td>${g.label} <span class="warn small">start time not found, enter it</span></td><td></td><td></td>`;
-      tr.querySelector('input').onchange = ev2 => {
-        const [dpart,tpart]=ev2.target.value.split('T'); if(!tpart) return;
+      const hm = g.ms ? new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(g.ms) : '12:00';
+      const val = (g.ms ? etDateKey(g.ms) : s.date)+'T'+hm;
+      tr.innerHTML=`<td colspan="4"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span>${g.label}</span> <span class="${g.ms?'muted':'warn'} small">${g.ms?'time you entered':'start time not in file. Enter it and press Set'}</span> <input type="datetime-local" step="300" value="${val}"> <button class="setT">${g.ms?'Change':'Set'}</button></div></td>`;
+      tr.querySelector('.setT').onclick = () => {
+        const [dpart,tpart]=tr.querySelector('input').value.split('T'); if(!tpart) return;
         const [hh,mm]=tpart.split(':').map(Number); const [y,m,dd]=dpart.split('-').map(Number);
         manual[s.key+'|'+g.label] = g.ms = etToMs(y,m,dd,hh,mm); g.src='entered'; save(); render(); changed();
       };
