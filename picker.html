@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lineup Picker</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:420px){.apptabs a{font-size:14px;padding:5px 8px}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button.sm{padding:4px 9px;font-size:13px}
+input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.warn{color:var(--warn)}.good{color:var(--good)}
+.upl{display:flex;align-items:center;gap:8px;min-width:0;border:1px dashed var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px}
+.upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
+.upl .fn{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upl b{font-size:13px;flex:none;width:62px}
+.opts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}
+@media (max-width:600px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.over main{outline:3px dashed var(--accent);outline-offset:-6px}
+.msg{font-size:13px;margin-top:8px}.msg:empty{display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
+.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media (max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.tw{overflow:auto;max-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted);font-weight:600;border-top:none;box-shadow:inset 0 -1px 0 var(--line);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 90px 52px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t{height:9px;background:var(--soft);border-radius:5px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+</style>
+</head>
+<body>
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html" class="on" aria-current="page">Picker</a><a href="bankroll.html">Bankroll</a></nav>
+<script>/* Bankroll tab pulses until today's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), k = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter today's bankroll" : ''; }); }catch(e){} }
+markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
+    </div>
+    <div class="small muted statusline" id="status">Add your Sim Savant lineup pool and your DraftKings entries file.</div>
+  </header>
+
+  <section class="card">
+    <h3>Files <span class="muted tiny" style="font-weight:400">or drop them anywhere</span></h3>
+    <div class="upl" id="uPool"><b>Pool</b><span class="fn muted">Sim Savant lineup pool CSV (with Top 1%)</span><button class="sm" data-pick="fPool">Choose</button></div>
+    <div class="upl" id="uEnt"><b>Entries</b><span class="fn muted">DraftKings entries CSV (Lineups, Edit Entries, Export)</span><button class="sm" data-pick="fEnt">Choose</button></div>
+    <input type="file" id="fPool" accept=".csv,text/csv" hidden><input type="file" id="fEnt" accept=".csv,text/csv" hidden>
+    <div class="opts">
+      <label class="f">Lineups<input type="number" id="oN" min="1" step="1" placeholder="entries"></label>
+      <label class="f">Captain cap %<input type="number" id="oCap" min="1" max="100" step="any" value="35"></label>
+      <label class="f">Player cap %<input type="number" id="oPl" min="1" max="100" step="any" value="90"></label>
+      <label class="f">Uniques (players)<input type="number" id="oU" min="0" max="8" step="1" value="2"></label>
+      <label class="f">Uniqueness floor<input type="number" id="oF" min="0" max="100" step="any" value="0"></label>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download DraftKings upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
+    <div class="msg" id="msg"></div>
+    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor is off by default because it didn't help in the NFL backtest. Lineups count defaults to your number of entries. Files stay in this browser.</div>
+  </section>
+
+  <div id="out"></div>
+</main>
+
+<script src="js/dupe-core.js"></script>
+<script src="js/picker-core.js"></script>
+<script>
+const $ = id => document.getElementById(id), PC = window.PickerCore;
+const S = {pool:null, ent:null, poolName:'', entName:'', res:null};
+const DEF = {oCap:35, oPl:90, oU:2, oF:0};
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
+try{ const o = JSON.parse(localStorage.getItem('pickerRules')||'{}'); for(const k in DEF) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
+function saveRules(){ try{ const o={}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem('pickerRules', JSON.stringify(o)); }catch(e){} }
+
+function setFile(kind, name, text){
+  try{
+    if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; }
+    else { S.ent = PC.parseEntries(text); S.entName = name; if(!$('oN').dataset.user) $('oN').value = S.ent.entries.length || ''; }
+    $('msg').textContent = '';
+  }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(name)+': '+esc(e.message)+'</span>'; }
+  run();
+}
+function sniff(name, text){
+  const head = text.slice(0, 2000);
+  if(/Entry ID/i.test(head.split(/\r?\n/)[0])) return 'ent';
+  if(/Top 1%/i.test(head)) return 'pool';
+  return null;
+}
+async function readFiles(files, forced){
+  for(const f of files){ const t = await f.text(); const k = forced || sniff(f.name, t); if(k) setFile(k, f.name, t); else $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': not a Sim Savant pool or DraftKings entries file.</span>'; }
+}
+document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>$(b.dataset.pick).click());
+$('fPool').onchange = e=>{ readFiles([...e.target.files],'pool'); e.target.value=''; };
+$('fEnt').onchange = e=>{ readFiles([...e.target.files],'ent'); e.target.value=''; };
+document.body.addEventListener('dragover', e=>{ e.preventDefault(); document.body.classList.add('over'); });
+document.body.addEventListener('dragleave', e=>{ if(e.target===document.body||!e.relatedTarget) document.body.classList.remove('over'); });
+document.body.addEventListener('drop', e=>{ e.preventDefault(); document.body.classList.remove('over'); readFiles([...e.dataTransfer.files]); });
+['oCap','oPl','oU','oF'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
+$('oN').oninput = ()=>{ $('oN').dataset.user = $('oN').value ? '1' : ''; run(); };
+$('reset').onclick = ()=>{ for(const k in DEF) $(k).value = DEF[k]; $('oN').dataset.user=''; $('oN').value = S.ent ? S.ent.entries.length : ''; saveRules(); run(); };
+$('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.poolName=S.entName=''; $('oN').dataset.user=''; $('oN').value=''; run(); };
+
+function renderFiles(){
+  const u = (id, ok, txt) => { const el=$(id); el.classList.toggle('ok', ok); if(ok) el.querySelector('.fn').textContent = txt; else el.querySelector('.fn').textContent = el.dataset.ph || (el.dataset.ph = el.querySelector('.fn').textContent); };
+  if(!$('uPool').dataset.ph) $('uPool').dataset.ph = $('uPool').querySelector('.fn').textContent;
+  if(!$('uEnt').dataset.ph) $('uEnt').dataset.ph = $('uEnt').querySelector('.fn').textContent;
+  u('uPool', !!S.pool, S.pool ? S.poolName+' · '+S.pool.rows.length.toLocaleString()+' lineups · '+S.pool.slots.join(' ') : '');
+  const contests = S.ent ? new Set(S.ent.entries.map(e=>e.contestId)).size : 0;
+  u('uEnt', !!S.ent, S.ent ? S.entName+' · '+S.ent.entries.length+' entries in '+contests+' contest'+(contests===1?'':'s') : '');
+}
+
+function run(){
+  renderFiles();
+  const out = $('out'); S.res = null; $('dl').disabled = true;
+  if(!S.pool){ out.innerHTML=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings entries file.'; return; }
+  const n = Number($('oN').value) || (S.ent && S.ent.entries.length) || 20;
+  const opt = {n, capPct:Number($('oCap').value)||35, playerPct:Number($('oPl').value)||90, uniques: $('oU').value===''?2:Number($('oU').value), uFloor:Number($('oF').value)||0};
+  const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
+  const warns = [];
+  if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
+  if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
+  if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
+  if(!S.ent) warns.push('Add your DraftKings entries file to fill in entry IDs and show player names.');
+  const showdown = S.pool.capIdx===0;
+  $('status').textContent = res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
+  const bars = (list, cap) => list.slice(0, 14).map(c=>`<div class="bar"><span class="nm">${esc(c.name)}</span><span class="t"><i style="width:${Math.min(100,c.pct)}%"></i></span><span class="v">${c.pct.toFixed(0)}%</span></div>`).join('') || '<div class="muted small">–</div>';
+  const rows = res.picks.map((r,i)=>{ const nm = sm.names[i]; const ln = showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ');
+    return `<tr><td class="n">${i+1}</td><td>${ln}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td><td class="n">${r.rank.toLocaleString()}</td></tr>`; }).join('');
+  out.innerHTML = `
+    ${warns.length ? '<div class="card small warn">'+warns.map(esc).join('<br>')+'</div>' : ''}
+    <div class="tiles">
+      <div class="tile"><b>${res.picks.length}</b><span>lineups</span></div>
+      <div class="tile"><b>${fmt(sm.avgTop1)}%</b><span>avg Top 1%</span></div>
+      <div class="tile"><b>${fmt(sm.avgProj,1)}</b><span>avg projection</span></div>
+      <div class="tile"><b class="${sm.nearTwins?'warn':'good'}">${sm.nearTwins}</b><span>near-twins (1 player apart)</span></div>
+      <div class="tile"><b>${isNaN(sm.worstRank)?'–':sm.worstRank.toLocaleString()}</b><span>worst pick's Top 1% rank</span></div>
+      <div class="tile"><b>${fmt(sm.avgUniq,0)}</b><span>avg Uniqueness</span></div>
+    </div>
+    <div class="grid2">
+      ${showdown ? `<section class="card"><h3>Captains <span class="muted tiny" style="font-weight:400">cap ${res.CC} lineups</span></h3>${bars(sm.captains)}</section>` : ''}
+      <section class="card"><h3>Players <span class="muted tiny" style="font-weight:400">cap ${res.PC} lineups</span></h3>${bars(sm.players)}</section>
+    </div>
+    <section class="card"><h3>Picked lineups <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
+      <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>
+    </section>`;
+  $('dl').disabled = !(S.ent && S.ent.entries.length && res.picks.length);
+}
+$('dl').onclick = ()=>{
+  if(!S.res || !S.ent) return;
+  const up = PC.uploadCSV(S.pool, S.ent, S.res.picks);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([up.csv], {type:'text/csv'}));
+  a.download = (S.entName.replace(/\.csv$/i,'') || 'DKEntries')+'-picked.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  $('msg').innerHTML = up.filled < up.entries ? '<span class="warn">Filled '+up.filled+' of '+up.entries+' entries. The rest are left out of the file and keep their current lineups.</span>' : '<span class="good">Filled all '+up.filled+' entries. Upload it on DraftKings under Lineups, Edit Entries, Upload. Contests where you have fewer entries get the top lineups first.</span>';
+};
+run();
+</script>
+</body>
+</html>

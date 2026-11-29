@@ -1,0 +1,159 @@
+/* Lineup Picker: calculation core (no DOM). Loaded by picker.html and by tests/picker-tests.js.
+
+   Picks N lineups from a Sim Savant lineup pool with the rules the backtests settled on:
+   - Priority: "Top 1%" descending. Ties: "Top 0.1%" descending, then pool file order.
+   - Captain cap (showdown only): no captain in more than round(N x cap%) lineups.
+   - Player cap: no player in more than round(N x cap%) lineups (captain or flex, counted once).
+   - Uniques by player: every pair of picked lineups differs by at least U players, ignoring
+     slots, so a captain/flex swap of the same 6 players counts as 0 different.
+     Equivalent: shared players <= roster size - U.
+   - Optional Uniqueness floor (off by default; the NFL backtest found floors don't help).
+   Greedy: walk the sorted pool, take each lineup that breaks no rule, stop at N.
+   Rounding is round-half-to-even (52.5 -> 52), matching the backtest scripts.
+
+   Player identity: names from the DraftKings entries file's player list when given
+   (so a captain and his flex ID are one player). Without it, a showdown captain ID is
+   mapped to the flex ID by the site's constant offset (auto-detected), or used as-is
+   when captain and flex share IDs (FanDuel).
+*/
+(function(root){
+'use strict';
+const DC = (typeof module!=='undefined' && module.exports) ? require('./dupe-core.js') : root.DupeCore;
+const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
+const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
+const roundHalfEven = x => { const f = Math.floor(x), d = x-f; if(Math.abs(d-0.5) < 1e-9) return f%2===0 ? f : f+1; return Math.round(x); };
+const norm = s => String(s||'').trim().toLowerCase();
+
+function parsePool(text){
+  const rows = DC.parseCSV(text).filter(r=>r.some(c=>String(c).trim()!==''));
+  if(!rows.length) throw new Error('The pool file is empty.');
+  const h = rows[0].map(x=>String(x).trim());
+  const col = re => h.findIndex(x=>re.test(x));
+  const iTop1 = col(/^top\s*1\s*%/i);
+  if(iTop1<0) throw new Error('No "Top 1%" column found. Is this a Sim Savant lineup pool export?');
+  let iProj = col(/^proj/i); if(iProj<0) iProj = Math.min(iTop1, h.length);
+  const slots = h.slice(0, iProj);
+  if(slots.length<2) throw new Error('Could not find the roster columns before "Proj".');
+  const capIdx = CAP_SLOTS.includes(slots[0].toUpperCase()) ? 0 : -1;
+  const iTop01 = col(/^top\s*0?\.1\s*%/i), iUniq = col(/^uniqueness/i), iOwn = col(/^own/i), iRoi = col(/^roi/i);
+  const out = [];
+  for(let r=1;r<rows.length;r++){
+    const x = rows[r], ids = slots.map((_,j)=>String(x[j]==null?'':x[j]).trim());
+    if(ids.some(v=>v==='')) continue;
+    out.push({i:out.length, ids, top1:num(x[iTop1]), top01: iTop01>=0?num(x[iTop01]):NaN, proj:num(x[iProj]),
+      uniq: iUniq>=0?num(x[iUniq]):NaN, own: iOwn>=0?num(x[iOwn]):NaN, roi: iRoi>=0?num(x[iRoi]):NaN, raw:x});
+  }
+  if(!out.length) throw new Error('No complete lineups in the pool file.');
+  // rank by Top 1% (competition "min" ranking) for the "worst pick rank" readout
+  const sorted = out.map(r=>r.top1).filter(v=>!isNaN(v)).sort((a,b)=>b-a);
+  for(const r of out){ let lo=0, hi=sorted.length; while(lo<hi){ const m=(lo+hi)>>1; if(sorted[m]>r.top1) lo=m+1; else hi=m; } r.rank = lo+1; }
+  return {header:h, slots, capIdx, rows:out};
+}
+
+function parseEntries(text){
+  const rows = DC.parseCSV(text);
+  if(!rows.length) throw new Error('The entries file is empty.');
+  const h = rows[0].map(x=>String(x).trim());
+  const iId = h.findIndex(x=>/^entry\s*id$/i.test(x));
+  if(iId<0) throw new Error('No "Entry ID" column. Use the DraftKings entries CSV (Lineups > Edit Entries > Export).');
+  const iFee = h.findIndex(x=>/^entry\s*fee$/i.test(x));
+  const iName = h.findIndex(x=>/^contest\s*name$/i.test(x)), iCid = h.findIndex(x=>/^contest\s*id$/i.test(x));
+  const s0 = (iFee>=0?iFee:Math.max(iId,iName,iCid))+1; let s1 = s0; while(s1<h.length && h[s1]!=='') s1++;
+  const slots = h.slice(s0, s1);
+  const entries = [];
+  for(let r=1;r<rows.length;r++){ const x=rows[r]; const id=String(x[iId]||'').trim(); if(/^\d+$/.test(id)) entries.push({id, contest: iName>=0?x[iName]:'', contestId: iCid>=0?x[iCid]:'', fee: iFee>=0?x[iFee]:'', cells:x}); }
+  // player list: "Name (id)" cell followed by Name, ID, Roster Position
+  const idName = new Map(), idPos = new Map();
+  for(const x of rows) for(let j=0;j+2<x.length;j++){
+    const m = /^(.+) \((\d+)\)$/.exec(String(x[j]).trim());
+    if(m && String(x[j+2]).trim()===m[2]){ idName.set(m[2], String(x[j+1]).trim() || m[1].trim()); idPos.set(m[2], String(x[j+3]||'').trim()); }
+  }
+  return {header:h, head:h.slice(0,s0), slots, entries, idName, idPos};
+}
+
+/* Returns id -> player key. */
+function identity(pool, ent){
+  const names = ent && ent.idName && ent.idName.size ? ent.idName : null;
+  if(names){
+    const all = new Set(pool.rows.flatMap(r=>r.ids));
+    const known = [...all].filter(id=>names.has(id)).length;
+    if(known/all.size > 0.98) return {how:'names', key: id => names.has(id) ? 'n:'+norm(names.get(id)) : 'id:'+id};
+  }
+  if(pool.capIdx===0){
+    const flex = new Set(pool.rows.flatMap(r=>r.ids.slice(1)));
+    const caps = pool.rows.map(r=>r.ids[0]);
+    if(caps.filter(c=>flex.has(c)).length/caps.length > 0.9) return {how:'shared IDs', key: id=>'id:'+id};
+    const capsN = caps.map(Number), flexN = new Set([...flex].map(Number));
+    for(let k=1;k<=200;k++){
+      if(pool.rows.some(r=>r.ids.slice(1).map(Number).includes(Number(r.ids[0])-k))) continue;
+      if(capsN.filter(c=>flexN.has(c-k)).length/capsN.length > 0.9){
+        const capSet = new Set(caps);
+        return {how:'captain ID offset '+k, key: id => 'id:'+(capSet.has(id) && !flex.has(id) ? String(Number(id)-k) : id)};
+      }
+    }
+  }
+  return {how:'IDs', key: id=>'id:'+id};
+}
+
+function pick(pool, ent, opt){
+  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0}, opt||{});
+  const idf = identity(pool, ent), key = idf.key, size = pool.slots.length;
+  const N = Math.max(1, Math.floor(o.n));
+  const CC = Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
+  const maxShared = size - Math.max(0, Math.floor(o.uniques));
+  const order = pool.rows.filter(r=>!(o.uFloor>0) || !(r.uniq < o.uFloor)).slice().sort((a,b)=>
+    (isNaN(b.top1)?-1e9:b.top1)-(isNaN(a.top1)?-1e9:a.top1) || (isNaN(b.top01)?-1e9:b.top01)-(isNaN(a.top01)?-1e9:a.top01) || a.i-b.i);
+  const picks=[], pset=[], cc=new Map(), pc=new Map();
+  for(const r of order){
+    const ps = r.ids.map(key), s = new Set(ps);
+    if(s.size < ps.length) continue; // same player twice: not a legal lineup
+    const cap = pool.capIdx===0 ? ps[0] : null;
+    if(cap && (cc.get(cap)||0) >= CC) continue;
+    if(ps.some(p=>(pc.get(p)||0) >= PC)) continue;
+    let bad=false; for(const t of pset){ let k=0; for(const p of ps) if(t.has(p)) k++; if(k>maxShared){ bad=true; break; } }
+    if(bad) continue;
+    picks.push(r); pset.push(s); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
+    if(picks.length===N) break;
+  }
+  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length};
+}
+
+function summarize(pool, ent, res){
+  const P = res.picks, n = P.length, key = res.key, size = pool.slots.length;
+  const label = id => ent && ent.idName && ent.idName.get(id) || id;
+  const keyName = new Map();
+  const sets = P.map(r=>{ r.ids.forEach(id=>{ const k=key(id); if(!keyName.has(k) || (ent&&ent.idName&&ent.idName.has(id))) keyName.set(k, label(id)); }); return new Set(r.ids.map(key)); });
+  let near=0;
+  for(let i=0;i<n;i++){ for(let j=0;j<n;j++){ if(i===j) continue; let k=0; for(const p of sets[i]) if(sets[j].has(p)) k++; if(k>=size-1){ near++; break; } } }
+  const capC = new Map(), plC = new Map();
+  P.forEach((r,i)=>{ if(pool.capIdx===0){ const c=key(r.ids[0]); capC.set(c,(capC.get(c)||0)+1); } for(const p of sets[i]) plC.set(p,(plC.get(p)||0)+1); });
+  const mean = f => { const v=P.map(f).filter(x=>!isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN; };
+  const top = m => [...m.entries()].sort((a,b)=>b[1]-a[1]).map(([k,c])=>({name:keyName.get(k)||k, count:c, pct:c/n*100}));
+  return {n, avgTop1:mean(r=>r.top1), avgTop01:mean(r=>r.top01), avgProj:mean(r=>r.proj), avgUniq:mean(r=>r.uniq),
+    worstRank: n ? Math.max(...P.map(r=>r.rank)) : NaN, medianRank: n ? P.map(r=>r.rank).sort((a,b)=>a-b)[Math.floor((n-1)/2)] : NaN,
+    nearTwins:near, captains: top(capC), players: top(plC), names: P.map(r=>r.ids.map(label))};
+}
+
+/* DraftKings upload CSV: the entries file's first columns + roster IDs.
+   Contests with fewer of your entries get the highest-priority lineups first
+   (so a single-entry contest gets lineup #1), then file order. */
+function uploadCSV(pool, ent, picks){
+  const entries = ent.entries.slice();
+  const per = new Map(); entries.forEach(e=>per.set(e.contestId, (per.get(e.contestId)||0)+1));
+  const order = entries.map((e,i)=>({e,i})).sort((a,b)=>per.get(a.e.contestId)-per.get(b.e.contestId) || a.i-b.i);
+  // map pool slot order to entries slot order by name when they differ
+  const ps = pool.slots.map(s=>s.toUpperCase()), es = ent.slots.map(s=>s.toUpperCase());
+  let map = es.map((_,j)=>j);
+  if(es.length===ps.length && es.join()!==ps.join()){
+    const used = new Set(); map = es.map(s=>{ const j = ps.findIndex((p,k)=>p===s && !used.has(k)); if(j>=0) used.add(j); return j; });
+    if(map.some(j=>j<0)) map = es.map((_,j)=>j);
+  }
+  const rows = [[...ent.head, ...ent.slots]], assigned = new Array(entries.length).fill(null);
+  order.forEach((o,k)=>{ if(k<picks.length) assigned[o.i] = picks[k]; });
+  entries.forEach((e,i)=>{ const p = assigned[i]; if(!p) return; rows.push([...ent.head.map((_,j)=>e.cells[j]), ...map.map(j=>p.ids[j])]); });
+  return {csv: DC.toCSV(rows)+'\r\n', filled: rows.length-1, entries: entries.length};
+}
+
+const api = {parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
+if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
+})(typeof window!=='undefined' ? window : globalThis);
