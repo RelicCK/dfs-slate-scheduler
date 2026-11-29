@@ -66,6 +66,10 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   const own = k => k===key('2') ? {cpt:0, flex:10} : null;
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15, own});
   t('field +15 on a 10% player caps him at 25% (1 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===1 && r.fieldPlus===15, r.picks.map(x=>x.i));
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldFloor:0, own});
+  t('2x field on a 10% player caps him at 20% (0 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===0, r.picks.map(x=>x.i));
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldPlus:15, fieldFloor:25, own});
+  t('floor 25% keeps him at 1 of 4', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15});
   t('field rule is off without projections', r.fieldPlus===null && r.picks.filter(x=>x.ids.includes('2')).length===3); }
 if(process.argv[4]){

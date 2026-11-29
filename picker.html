@@ -34,7 +34,7 @@ label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu
 .upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
 .upl .fn{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .upl b{font-size:13px;flex:none;width:62px}
-.opts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:10px}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
 input.lim{width:58px;padding:3px 5px;font-size:13px;text-align:right}
 input.lim.set{border-color:var(--accent);background:var(--soft)}
 td.capped{color:var(--warn)}
@@ -90,6 +90,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Uniques (players)<input type="number" id="oU" min="0" max="8" step="1" value="2"></label>
       <label class="f">Uniqueness floor<input type="number" id="oF" min="0" max="100" step="any" value="0"></label>
       <label class="f" title="Needs the projections file">Max pts over field<input type="number" id="oFP" min="0" max="100" step="any" placeholder="off"></label>
+      <label class="f" title="Needs the projections file">Max multiple of field<input type="number" id="oFM" min="0" max="50" step="any" placeholder="off (e.g. 2)"></label>
+      <label class="f" title="Field rules never cap anyone below this">Field rule floor %<input type="number" id="oFF" min="0" max="100" step="any" value="5"></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
@@ -99,12 +101,12 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=18"></script>
-<script src="js/picker-core.js?v=18"></script>
+<script src="js/dupe-core.js?v=19"></script>
+<script src="js/picker-core.js?v=19"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
-const DEF = {oCap:35, oPl:90, oU:2, oF:0, oFP:''};
+const DEF = {oCap:35, oPl:90, oU:2, oF:0, oFP:'', oFM:'', oFF:5};
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
 try{ const o = JSON.parse(localStorage.getItem('pickerRules')||'{}'); for(const k in DEF) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
@@ -144,7 +146,7 @@ $('fProj').onchange = e=>{ readFiles([...e.target.files],'proj'); e.target.value
 document.body.addEventListener('dragover', e=>{ e.preventDefault(); document.body.classList.add('over'); });
 document.body.addEventListener('dragleave', e=>{ if(e.target===document.body||!e.relatedTarget) document.body.classList.remove('over'); });
 document.body.addEventListener('drop', e=>{ e.preventDefault(); document.body.classList.remove('over'); readFiles([...e.dataTransfer.files]); });
-['oCap','oPl','oU','oF','oFP'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
+['oCap','oPl','oU','oF','oFP','oFM','oFF'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
 // per-player max %, set in the Captain / Flex tables; kept per slate on this device
 const slateSig = () => { if(!S.pool) return ''; const ids=[...new Set(S.pool.rows.slice(0,300).flatMap(r=>r.ids))].sort().join(','); let h=0; for(let i=0;i<ids.length;i++) h=(h*31+ids.charCodeAt(i))|0; return S.pool.slots.join('')+':'+h; };
 function loadLimits(){ try{ return (JSON.parse(localStorage.getItem('pickerLimits')||'{}')[slateSig()]||{}); }catch(e){ return {}; } }
@@ -177,10 +179,11 @@ function run(){
   const n = Number($('oN').value) || (S.ent && S.ent.entries.length) || 20;
   const warns = [];
   let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, PC.identity(S.pool, S.ent).key); }catch(e){ warns.push(S.projName+': '+e.message); } }
-  const fpRaw = $('oFP').value.trim(), fieldPlus = fpRaw==='' ? null : Number(fpRaw);
-  if(fieldPlus!=null && !own) warns.push('"Max pts over field" needs the Sim Savant projections file. It is off until you add it.');
+  const val = id => { const v = $(id).value.trim(); return v==='' ? null : Number(v); };
+  const fieldPlus = val('oFP'), fieldMult = val('oFM'), fieldFloor = val('oFF') ?? 0;
+  if((fieldPlus!=null || fieldMult!=null) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
   const opt = {n, capPct:Number($('oCap').value)||35, playerPct:Number($('oPl').value)||90, uniques: $('oU').value===''?2:Number($('oU').value), uFloor:Number($('oF').value)||0,
-    limits:S.limits, fieldPlus: own ? fieldPlus : null, own};
+    limits:S.limits, fieldPlus: own ? fieldPlus : null, fieldMult: own ? fieldMult : null, fieldFloor, own};
   const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
   if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
   if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
@@ -222,7 +225,7 @@ function run(){
       <section class="card"><h3>${showdown?'Flex':'Players'} <span class="muted tiny" style="font-weight:400">${showdown?'FLEX (total incl. CPT) · ':''}cap ${res.PC} of ${res.picks.length} total</span></h3>
         <div class="tw"><table><thead><tr><th>Player</th><th class="n">${showdown?'FLEX (total)':'Total'}</th>${own?'<th class="n">Field</th>':''}<th class="n">Max %${showdown?' (total)':''}</th></tr></thead><tbody>${flexRows}</tbody></table></div></section>
     </div>
-    <div class="note" style="margin:-6px 0 14px">% of your lineups. Type a Max % next to any player to cap them (blank = no cap of your own; the grey number is the cap in force now; red = held at a cap you set or the field rule). ${res.fieldPlus!=null?'Field rule on: no player more than '+res.fieldPlus+' pts over projected field ownership. ':''}${Object.keys(S.limits).length?'<a href="#" id="clrLim">Clear player caps</a>. ':''}${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
+    <div class="note" style="margin:-6px 0 14px">% of your lineups. Type a Max % next to any player to cap them (blank = no cap of your own; the grey number is the cap in force now; red = held at a cap you set or the field rule). ${(res.fieldPlus!=null||res.fieldMult!=null)?'Field rule on: no player above '+[res.fieldPlus!=null?'field + '+res.fieldPlus+' pts':'', res.fieldMult!=null?res.fieldMult+'x field':''].filter(Boolean).join(' or ')+(res.fieldPlus!=null&&res.fieldMult!=null?' (whichever is lower)':'')+', never below '+res.fieldFloor+'%, at CPT and in total. ':''}${Object.keys(S.limits).length?'<a href="#" id="clrLim">Clear player caps</a>. ':''}${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
     <section class="card"><h3>Picked lineups <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>
