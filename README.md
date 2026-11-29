@@ -26,7 +26,7 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 
 - Drop in the Sim Savant pool CSV (needs the "Top 1%" column). The DraftKings entries file you already added on Slate Locks is reused automatically (the newest saved file whose player list covers the pool; saved in this browser for 4 days, up to 12 files). You can still choose an entries file by hand.
 - Rules (editable, saved in the browser): sort by Top 1% (ties: Top 0.1%, then file order), captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain/flex swap of the same players counts as 0), optional Uniqueness floor (off). Caps round half to even.
-- Exposure table: CPT %, FLEX % and Total % per player; add the Sim Savant projections file to see projected field ownership beside them.
+- Exposure: a Captain table (CPT %) and a Flex table (FLEX % with total in brackets); add the Sim Savant projections file to see projected field ownership beside them.
 - Lineup count defaults to the number of entries. Contests where you have fewer entries get the top lineups first.
 - Players are matched by name from the entries file's player list; without it, by the showdown captain ID offset.
 - `js/picker-core.js`: calculations (no DOM). picker.html loads it with `?v=N`; bump N whenever the script changes so phones don't run a cached copy. `node tests/picker-tests.js [pool.csv entries.csv expected.txt]` runs the checks.
