@@ -54,6 +54,24 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   t('FanDuel: MVP swap counts as 0 different, names identity', fr.identity==='names' && fr.picks.map(x=>x.i).join()==='0' , [fr.identity, fr.picks.map(x=>x.i)]);
   const fu = C.parseCSV(P.uploadCSV(fp, fe, P.pick(fp, fe, {n:2, capPct:100, playerPct:100, uniques:1}).picks).csv.trim());
   t('FanDuel upload keeps FanDuel header, single entry gets lineup #1', fu[0].slice(0,5).join()==='entry_id,contest_id,contest_name,entry_fee,MVP - 1.5X Points' && fu[1][0]==='3001' && fu[1][4]==='9-1', fu); }
+{ // per-player limits and the field rule
+  const lp = P.parsePool(csv([H, L(1,[2,3,4,5,6],3.0), L(1,[2,3,7,8,9],2.9), L(10,[2,11,12,13,14],2.8), L(15,[16,17,18,19,20],2.7)]));
+  const key = P.identity(lp,null).key;
+  let r = P.pick(lp, null, {n:4, capPct:100, playerPct:100});
+  t('no limits: player 2 in 3 of 4', r.picks.filter(x=>x.ids.includes('2')).length===3, r.picks.map(x=>x.i));
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, limits:{[key('2')]:{total:50}}});
+  t('max 50% on player 2 -> 2 of 4', r.picks.filter(x=>x.ids.includes('2')).length===2, r.picks.map(x=>x.i));
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, limits:{[key('101')]:{cpt:25}}});
+  t('captain max 25% on player 1 -> 1 of 4 as captain', r.picks.filter(x=>x.ids[0]==='101').length===1, r.picks.map(x=>x.i));
+  const own = k => k===key('2') ? {cpt:0, flex:10} : null;
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15, own});
+  t('field +15 on a 10% player caps him at 25% (1 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===1 && r.fieldPlus===15, r.picks.map(x=>x.i));
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldFloor:0, own});
+  t('2x field on a 10% player caps him at 20% (0 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===0, r.picks.map(x=>x.i));
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldPlus:15, fieldFloor:25, own});
+  t('floor 25% keeps him at 1 of 4', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
+  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15});
+  t('field rule is off without projections', r.fieldPlus===null && r.picks.filter(x=>x.ids.includes('2')).length===3); }
 if(process.argv[4]){
   const [pf, ef, xf] = process.argv.slice(2);
   const p = P.parsePool(fs.readFileSync(pf,'utf8')), e = P.parseEntries(fs.readFileSync(ef,'utf8'));
