@@ -43,6 +43,17 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   t('exposure split: CPT + FLEX = Total', e1 && e1.cpt===2 && e1.flex===1 && e1.total===3 && sm.exposure.every(e=>e.cpt+e.flex===e.total), e1);
   const own = P.parseProjections(csv([['Name','DFS ID','FLEX Proj','CPT Proj','FLEX Own','CPT Own'],['A','1','10','15','40.5','12']]), rr.key);
   t('projections ownership by DFS ID', own('id:1').flex===40.5 && own('id:1').cpt===12 && own('id:99')===null); }
+{ // FanDuel: entries upload template, shared MVP/FLEX IDs, "id:Name" player list
+  const FH=['entry_id','contest_id','contest_name','entry_fee','MVP - 1.5X Points','AnyFLEX','AnyFLEX','AnyFLEX','AnyFLEX','AnyFLEX','','Instructions'];
+  const pl = ['Player ID + Player Name','Id','Position'];
+  const fe = P.parseEntries(csv([FH, ['3001','9-1','Single (Single Entry)','1','','','','','','','','x'], ['3002','9-2','Big','3','','','','','','','',...pl],
+    ...'1234567'.split('').map(i=>['','','','','','','','','','','','9-'+i+':Player '+i,'9-'+i,'WR'])]));
+  t('FanDuel entries parsed', fe.site==='FD' && fe.entries.length===2 && fe.idName.get('9-3')==='Player 3' && fe.slots.length===6, [fe.site, fe.entries.length, fe.idName.size]);
+  const fp = P.parsePool(csv([['MVP','UTIL','UTIL','UTIL','UTIL','UTIL','Proj','Top 1% (displayed)','Top 0.1%'], ['9-1','9-2','9-3','9-4','9-5','9-6','80','3%','1%'], ['9-2','9-1','9-3','9-4','9-5','9-6','80','2.9%','1%'], ['9-7','9-1','9-2','9-3','9-4','9-5','80','2.8%','1%']]));
+  const fr = P.pick(fp, fe, {n:2, capPct:100, playerPct:100});
+  t('FanDuel: MVP swap counts as 0 different, names identity', fr.identity==='names' && fr.picks.map(x=>x.i).join()==='0' , [fr.identity, fr.picks.map(x=>x.i)]);
+  const fu = C.parseCSV(P.uploadCSV(fp, fe, P.pick(fp, fe, {n:2, capPct:100, playerPct:100, uniques:1}).picks).csv.trim());
+  t('FanDuel upload keeps FanDuel header, single entry gets lineup #1', fu[0].slice(0,5).join()==='entry_id,contest_id,contest_name,entry_fee,MVP - 1.5X Points' && fu[1][0]==='3001' && fu[1][4]==='9-1', fu); }
 if(process.argv[4]){
   const [pf, ef, xf] = process.argv.slice(2);
   const p = P.parsePool(fs.readFileSync(pf,'utf8')), e = P.parseEntries(fs.readFileSync(ef,'utf8'));
