@@ -44,6 +44,8 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   const own = P.parseProjections(csv([['Name','DFS ID','FLEX Proj','CPT Proj','FLEX Own','CPT Own'],['A','1','10','15','40.5','12']]), rr.key);
   const ownFD = P.parseProjections(csv([['Name','DFS ID','UTIL Proj','MVP Proj','UTIL Own','MVP Own'],['A','1','10','15','30','8']]), rr.key);
   t('FanDuel projections (UTIL/MVP Own)', ownFD('id:1').flex===30 && ownFD('id:1').cpt===8);
+  { const sp = P.parsePool(csv([['CPT','FLEX','Proj','Salary','Top 1%'],['1','2','5','49800','2%'],['3','4','5','47200','1%']])); const ss = P.summarize(sp,null,P.pick(sp,null,{n:2,capPct:100,playerPct:100,uniques:0}));
+    t('salary stats', ss.avgSal===48500 && ss.minSal===47200, [ss.avgSal, ss.minSal]); }
   t('projections ownership by DFS ID', own('id:1').flex===40.5 && own('id:1').cpt===12 && own('id:99')===null); }
 { // FanDuel: entries upload template, shared MVP/FLEX IDs, "id:Name" player list
   const FH=['entry_id','contest_id','contest_name','entry_fee','MVP - 1.5X Points','AnyFLEX','AnyFLEX','AnyFLEX','AnyFLEX','AnyFLEX','','Instructions'];

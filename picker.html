@@ -101,8 +101,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=20"></script>
-<script src="js/picker-core.js?v=20"></script>
+<script src="js/dupe-core.js?v=21"></script>
+<script src="js/picker-core.js?v=21"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
@@ -208,7 +208,7 @@ function run(){
     return `<tr><td>${esc(e.name)}</td><td class="n${hitT(e)?' capped':''}">${showdown ? '<b>'+pc(e.flexPct)+'</b> <span class="muted">('+pc(e.totalPct)+')</span>' : '<b>'+pc(e.totalPct)+'</b>'}</td>${own?`<td class="n muted">${fo}</td>`:''}<td class="n">${limIn(e,'total')}</td></tr>`; }).join('');
   const bars = (list, cap) => list.slice(0, 14).map(c=>`<div class="bar"><span class="nm">${esc(c.name)}</span><span class="t"><i style="width:${Math.min(100,c.pct)}%"></i></span><span class="v">${c.pct.toFixed(0)}%</span></div>`).join('') || '<div class="muted small">–</div>';
   const rows = res.picks.map((r,i)=>{ const nm = sm.names[i]; const ln = showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ');
-    return `<tr><td class="n">${i+1}</td><td>${ln}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td><td class="n">${r.rank.toLocaleString()}</td></tr>`; }).join('');
+    return `<tr><td class="n">${i+1}</td><td>${ln}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td><td class="n">${isNaN(r.sal)?'–':'$'+r.sal.toLocaleString()}</td><td class="n">${r.rank.toLocaleString()}</td></tr>`; }).join('');
   out.innerHTML = `
     ${warns.length ? '<div class="card small warn">'+warns.map(esc).join('<br>')+'</div>' : ''}
     <div class="tiles">
@@ -218,6 +218,8 @@ function run(){
       <div class="tile"><b class="${sm.nearTwins?'warn':'good'}">${sm.nearTwins}</b><span>near-twins (1 player apart)</span></div>
       <div class="tile"><b>${isNaN(sm.worstRank)?'–':sm.worstRank.toLocaleString()}</b><span>worst pick's Top 1% rank</span></div>
       <div class="tile"><b>${fmt(sm.avgUniq,0)}</b><span>avg Uniqueness</span></div>
+      <div class="tile"><b>${isNaN(sm.avgSal)?'–':'$'+Math.round(sm.avgSal).toLocaleString()}</b><span>avg salary</span></div>
+      <div class="tile"><b>${isNaN(sm.minSal)?'–':'$'+sm.minSal.toLocaleString()}</b><span>lowest salary</span></div>
     </div>
     <div class="grid2">
       ${showdown ? `<section class="card"><h3>Captain <span class="muted tiny" style="font-weight:400">cap ${res.CC} of ${res.picks.length}</span></h3>
@@ -227,7 +229,7 @@ function run(){
     </div>
     <div class="note" style="margin:-6px 0 14px">% of your lineups. Type a Max % next to any player to cap them (blank = no cap of your own; the grey number is the cap in force now; red = held at a cap you set or the field rule). ${(res.fieldPlus!=null||res.fieldMult!=null)?'Field rule on: no player above '+[res.fieldPlus!=null?'field + '+res.fieldPlus+' pts':'', res.fieldMult!=null?res.fieldMult+'x field':''].filter(Boolean).join(' or ')+(res.fieldPlus!=null&&res.fieldMult!=null?' (whichever is lower)':'')+', never below '+res.fieldFloor+'%, at CPT and in total. ':''}${Object.keys(S.limits).length?'<a href="#" id="clrLim">Clear player caps</a>. ':''}${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
     <section class="card"><h3>Picked lineups <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
-      <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Salary</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>
     </section>`;
   $('dl').disabled = !(S.ent && S.ent.entries.length && res.picks.length); $('dl').textContent = 'Download '+(S.ent && S.ent.site==='FD' ? 'FanDuel' : 'DraftKings')+' upload CSV';
