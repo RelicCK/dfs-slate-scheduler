@@ -194,8 +194,10 @@ function matchSavedEntries(pool, saved){
 function parseProjections(text, key){
   const rows = DC.parseCSV(text).filter(r=>r.some(c=>String(c).trim()!==''));
   const h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase());
-  const iN = h.indexOf('name'), iId = h.indexOf('dfs id'), iF = h.indexOf('flex own'), iC = h.indexOf('cpt own');
-  if(iF<0 && iC<0) throw new Error('No "FLEX Own" / "CPT Own" columns. Use the Sim Savant projections export.');
+  const first = names => { for(const n of names){ const i = h.indexOf(n); if(i>=0) return i; } return -1; };
+  // DraftKings: FLEX Own / CPT Own. FanDuel: UTIL Own / MVP Own.
+  const iN = h.indexOf('name'), iId = h.indexOf('dfs id'), iF = first(['flex own','util own','anyflex own']), iC = first(['cpt own','mvp own','captain own','star own']);
+  if(iF<0 && iC<0) throw new Error('No ownership columns (FLEX/CPT Own or UTIL/MVP Own). Use the Sim Savant projections export.');
   const byKey = new Map(), byName = new Map();
   for(const r of rows.slice(1)){
     const o = {flex: iF>=0?num(r[iF]):NaN, cpt: iC>=0?num(r[iC]):NaN};
