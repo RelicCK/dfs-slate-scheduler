@@ -90,7 +90,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Uniques (players)<input type="number" id="oU" min="0" max="8" step="1" value="2"></label>
       <label class="f">Uniqueness floor<input type="number" id="oF" min="0" max="100" step="any" value="40"></label>
       <label class="f" title="Needs the projections file">Max pts over field<input type="number" id="oFP" min="0" max="100" step="any" placeholder="off"></label>
-      <label class="f" title="Needs the projections file">Max multiple of field<input type="number" id="oFM" min="0" max="50" step="any" placeholder="off (e.g. 2)"></label>
+      <label class="f" title="Needs the projections file">Max multiple of field<input type="number" id="oFM" min="0" max="50" step="any" value="3" placeholder="off"></label>
       <label class="f" title="Field rules never cap anyone below this">Field rule floor %<input type="number" id="oFF" min="0" max="100" step="any" value="5"></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
@@ -106,11 +106,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
-const DEF = {oCap:35, oPl:90, oU:2, oF:40, oFP:'', oFM:'', oFF:5};
+const DEF = {oCap:35, oPl:90, oU:2, oF:40, oFP:'', oFM:3, oFF:5};
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
-try{ const o = JSON.parse(localStorage.getItem('pickerRules')||'{}'); if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ for(const k in DEF) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
-function saveRules(){ try{ const o={rv:2}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem('pickerRules', JSON.stringify(o)); }catch(e){} }
+try{ const o = JSON.parse(localStorage.getItem('pickerRules')||'{}'); if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ for(const k in DEF) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
+function saveRules(){ try{ const o={rv:3}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem('pickerRules', JSON.stringify(o)); }catch(e){} }
 
 function setFile(kind, name, text){
   try{
