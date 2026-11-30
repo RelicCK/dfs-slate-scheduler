@@ -1,0 +1,390 @@
+/* Contest ledger: a record of every slate you load into the Lineup Picker, for backtesting later.
+
+   When a Sim Savant pool is loaded on the Picker together with the projections (or the entries file), the slate
+   is saved: date, site, sport, slate (CAR@TB, or "11 games"), the contests and your entry IDs from the entries
+   file, the Picker rules in force, and the raw files themselves (pool, projections, entries, and the upload CSV
+   once you download it). Loading a newer file of the same kind for the same slate replaces the older one.
+   From the day after the slate, the Picker tab pulses until the finished DraftKings contest standings
+   (contest-standings-<id>.zip or .csv) are added for each contest, or skipped.
+
+   Storage: the index (small) lives in localStorage "ledger"; file bytes wait in IndexedDB "dfsLedger" until
+   they're uploaded. With Dupe Checker History sync set up (localStorage "dupeSync": a private repo + token),
+   the ledger syncs through the same repo:
+     ledger/index.json.gz         gzip JSON {format, version, updatedAt, slates, deleted, files}
+     ledger/files/<hash>.gz       one raw file, gzip-compressed, named by the SHA-256 of the original bytes.
+   Local file copies are dropped once uploaded; downloads come from the repo.
+   Merge: per slate, per file kind and per contest result, the newest wins; deletions win over older edits.
+*/
+(function(root){
+'use strict';
+const KEY = 'ledger', API = 'https://api.github.com', INDEX = 'ledger/index.json.gz', FORMAT = 'dfs-contest-ledger', VERSION = 1;
+const DUE_DAYS = 21; // stop asking for results after three weeks
+const hasDOM = typeof document !== 'undefined';
+const LS = {get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ v==null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }};
+const esc = x => String(x ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const etDate = (d=new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
+const addDays = (ymd, n) => { const d = new Date(ymd+'T12:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+const dayLabel = ymd => new Date(ymd+'T12:00Z').toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric', timeZone:'UTC'});
+const timeStr = t => new Date(t).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
+const kb = n => n >= 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.max(1, Math.round(n/1e3))+' KB';
+const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV'};
+
+// ---------- pure helpers (also used by tests) ----------
+const empty = () => ({slates:{}, deleted:{}, files:{}});
+function norm(L){ L = L || {}; return {slates: L.slates||{}, deleted: L.deleted||{}, files: L.files||{}}; }
+const newer = (a, b) => !a ? b : !b ? a : ((b.at||0) > (a.at||0) ? b : a);
+function mergeContest(a, b){
+  if(!a) return b; if(!b) return a;
+  const base = (b.at||0) > (a.at||0) ? b : a;
+  return {...base, result: newer(a.result, b.result) || null, skip: Math.max(a.skip||0, b.skip||0) || 0};
+}
+function mergeRec(a, b){
+  if(!a) return b; if(!b) return a;
+  const base = (b.updatedAt||0) > (a.updatedAt||0) ? b : a, other = base===a ? b : a;
+  const files = {}; for(const k of new Set([...Object.keys(a.files||{}), ...Object.keys(b.files||{})])) files[k] = newer((a.files||{})[k], (b.files||{})[k]);
+  // contests: the newer entries file decides which contests belong to the slate; results merge for those
+  const contests = {};
+  for(const id of Object.keys(base.contests||{})) contests[id] = mergeContest(base.contests[id], (other.contests||{})[id]);
+  return {...base, files, contests, updatedAt: Math.max(a.updatedAt||0, b.updatedAt||0)};
+}
+function merge(x, y){
+  x = norm(x); y = norm(y);
+  const out = empty();
+  for(const k of new Set([...Object.keys(x.deleted), ...Object.keys(y.deleted)])) out.deleted[k] = Math.max(x.deleted[k]||0, y.deleted[k]||0);
+  for(const k of new Set([...Object.keys(x.slates), ...Object.keys(y.slates)])){
+    const r = mergeRec(x.slates[k], y.slates[k]);
+    if(out.deleted[k] && out.deleted[k] >= (r.updatedAt||0) && !lastTouch(r, out.deleted[k])) continue;
+    out.slates[k] = r;
+  }
+  Object.assign(out.files, x.files, y.files);
+  return out;
+}
+// a result added after a delete brings the slate back
+function lastTouch(r, t){ return Object.values(r.contests||{}).some(c=>(c.result && c.result.at > t) || (c.skip||0) > t); }
+const canon = L => { L = norm(L); const sort = o => o && typeof o==='object' && !Array.isArray(o) ? Object.keys(o).sort().reduce((m,k)=>(m[k]=sort(o[k]),m),{}) : Array.isArray(o) ? o.map(sort) : o; return JSON.stringify(sort(L)); };
+
+/* Slate facts from the entries file text (DraftKings "Game Info" like "CAR@TB 11/30/2026 01:00PM ET"),
+   the FanDuel file name date, and the pool file name. */
+function slateMeta({site, sport, entText, entName, poolName, today}){
+  today = today || etDate();
+  const games = new Map(); let first = null;
+  const re = /\b([A-Z0-9]{2,5})@([A-Z0-9]{2,5})\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/g;
+  let m; const s = String(entText||'');
+  while((m = re.exec(s))){
+    const g = m[1]+'@'+m[2], ymd = `${m[5]}-${m[3]}-${m[4]}`, hr = (+m[6]%12) + (m[8]==='PM'?12:0), t = ymd+' '+String(hr).padStart(2,'0')+':'+m[7];
+    if(!games.has(g) || games.get(g) > t) games.set(g, t);
+    if(!first || t < first) first = t;
+  }
+  let date = first ? first.slice(0,10) : '';
+  if(!date){ const d = /(\d{4}-\d{2}-\d{2})/.exec(String(entName||'')) || /(\d{4}-\d{2}-\d{2})/.exec(String(poolName||'')); if(d) date = d[1]; }
+  if(!date) date = today;
+  let label;
+  if(games.size===1) label = [...games.keys()][0];
+  else if(games.size>1){ const h = +first.slice(11,13), mi = first.slice(14,16); label = `${games.size} games from ${(h%12)||12}:${mi} ${h<12?'AM':'PM'}`; }
+  else label = String(poolName||'slate').replace(/\.[a-z]+$/i,'').replace(/[-_]+/g,' ').trim().slice(0,40);
+  return {date, site: site||'', sport: sport||'', label, games:[...games.keys()]};
+}
+function contestsFrom(ent){
+  const out = {};
+  for(const e of (ent && ent.entries) || []){
+    const id = String(e.contestId||'').trim() || 'unknown';
+    const c = out[id] ||= {id, name: String(e.contest||'').trim(), fee: String(e.fee||'').trim(), entries: []};
+    c.entries.push(String(e.id));
+  }
+  return out;
+}
+/* Which record does this slate belong to: one sharing a contest ID, else the same date/site/sport/label. */
+function findKey(L, meta, contests, poolHash){
+  const ids = new Set(Object.keys(contests||{}).filter(i=>i!=='unknown'));
+  // the same pool file: the slate saved before its entries file was known
+  if(poolHash) for(const [k, r] of Object.entries(norm(L).slates)) if(r.files && r.files.pool && r.files.pool.hash===poolHash && (!ids.size || !Object.keys(r.contests||{}).length || Object.keys(r.contests).some(i=>ids.has(i)))) return k;
+  for(const [k, r] of Object.entries(norm(L).slates)) if(r.date===meta.date && r.site===meta.site && Object.keys(r.contests||{}).some(i=>ids.has(i))) return k;
+  const k = [meta.date, meta.site, meta.sport, meta.label].join('|');
+  return k;
+}
+/* Entry IDs in a DraftKings contest standings CSV (column EntryId). */
+function standingsEntryIds(text, parseCSV){
+  const rows = parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase());
+  const i = h.indexOf('entryid'), iL = h.indexOf('lineup'), iR = h.indexOf('rank');
+  if(i<0 || (iL<0 && iR<0)) return null;
+  const ids = new Set(); for(let r=1;r<rows.length;r++){ const v = String(rows[r][i]||'').trim(); if(v) ids.add(v); }
+  return ids;
+}
+/* Slates with DraftKings contests that still need results (the day after the slate, up to DUE_DAYS). */
+function dueList(L, today){
+  today = today || etDate();
+  const out = [];
+  for(const [key, r] of Object.entries(norm(L).slates)){
+    if(r.site!=='DK' || !(r.date < today) || r.date < addDays(today, -DUE_DAYS)) continue;
+    const open = Object.values(r.contests||{}).filter(c=>!c.result && !c.skip && c.id!=='unknown');
+    if(open.length) out.push({key, rec:r, open});
+  }
+  return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
+}
+
+// ---------- bytes ----------
+async function sha(bytes){ const h = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)); return [...h.slice(0,16)].map(b=>b.toString(16).padStart(2,'0')).join(''); }
+async function gz(bytes){ return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); }
+async function ungz(bytes){ return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); }
+function b64(bytes){ let s = ''; for(let i=0;i<bytes.length;i+=0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i+0x8000)); return btoa(s); }
+function unb64(s){ const bin = atob(s), out = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i); return out; }
+async function unzipFirstCsv(buf){
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let eocd = -1; for(let i=buf.length-22; i>=Math.max(0, buf.length-65557); i--) if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; }
+  if(eocd<0) throw new Error('Not a ZIP file.');
+  let p = dv.getUint32(eocd+16,true); const n = dv.getUint16(eocd+10,true);
+  for(let k=0;k<n;k++){
+    if(dv.getUint32(p,true)!==0x02014b50) break;
+    const method = dv.getUint16(p+10,true), csize = dv.getUint32(p+20,true), nl = dv.getUint16(p+28,true), xl = dv.getUint16(p+30,true), cl = dv.getUint16(p+32,true), lho = dv.getUint32(p+42,true);
+    const name = new TextDecoder().decode(buf.subarray(p+46, p+46+nl));
+    p += 46+nl+xl+cl;
+    if(!/\.csv$/i.test(name)) continue;
+    const start = lho + 30 + dv.getUint16(lho+26,true) + dv.getUint16(lho+28,true), data = buf.subarray(start, start+csize);
+    if(method===0) return {name, text: new TextDecoder().decode(data)};
+    if(method===8) return {name, text: await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()};
+    throw new Error('Unsupported ZIP compression in '+name);
+  }
+  throw new Error('No CSV inside the ZIP.');
+}
+
+// ---------- local store ----------
+const load = () => norm(LS.get(KEY, null));
+function save(L, quiet){
+  if(!LS.set(KEY, L)) throw new Error('This browser is out of storage for the ledger index.');
+  markDue();
+  if(hasDOM) root.dispatchEvent(new CustomEvent('ledger-change'));
+  if(!quiet) schedule(3000);
+}
+let dbp = null;
+function db(){ return dbp ||= new Promise((res, rej)=>{ const q = indexedDB.open('dfsLedger', 1); q.onupgradeneeded = ()=>q.result.createObjectStore('files'); q.onsuccess = ()=>res(q.result); q.onerror = ()=>rej(q.error); }); }
+async function idb(mode, f){ const d = await db(); return new Promise((res, rej)=>{ const t = d.transaction('files', mode), s = t.objectStore('files'), q = f(s); t.oncomplete = ()=>res(q && q.result); t.onerror = ()=>rej(t.error); t.onabort = ()=>rej(t.error || new Error('Storage full?')); }); }
+const idbPut = (h, v) => idb('readwrite', s=>s.put(v, h));
+const idbGet = h => idb('readonly', s=>s.get(h));
+const idbDel = h => idb('readwrite', s=>s.delete(h));
+const idbKeys = () => idb('readonly', s=>s.getAllKeys());
+
+async function storeBytes(name, bytes){
+  const hash = await sha(bytes);
+  if(!load().files[hash] && !(await idbGet(hash))) await idbPut(hash, {gz: await gz(bytes), name});
+  return {name, hash, size: bytes.length, at: Date.now()};
+}
+const enc = t => new TextEncoder().encode(t);
+
+// ---------- recording (called by the Picker) ----------
+/* opts: {site, sport, poolName, poolText, projName, projText, entName, entText, ent (parsed), rules}. Returns the slate key. */
+async function recordSlate(o){
+  const meta = slateMeta({site: o.site || (o.ent && o.ent.site) || 'DK', sport: o.sport, entText: o.entText, entName: o.entName, poolName: o.poolName});
+  const contests = contestsFrom(o.ent);
+  const add = {};
+  if(o.poolText) add.pool = await storeBytes(o.poolName||'pool.csv', enc(o.poolText));
+  if(o.projText) add.proj = await storeBytes(o.projName||'projections.csv', enc(o.projText));
+  if(o.entText) add.entries = await storeBytes(o.entName||'entries.csv', enc(o.entText));
+  const L = load(), key = findKey(L, meta, contests, add.pool && add.pool.hash), old = L.slates[key], now = Date.now();
+  const r = old ? {...old, files:{...old.files}, contests:{...old.contests}} : {key, ...meta, createdAt: now, files:{}, contests:{}};
+  let changed = !old;
+  // the entries file pins down the date and matchup better than a file name does
+  if(old && meta.games.length && (r.date!==meta.date || r.label!==meta.label)){ r.date = meta.date; r.label = meta.label; r.games = meta.games; changed = true; }
+  for(const [k, f] of Object.entries(add)) if(!r.files[k] || r.files[k].hash!==f.hash){ r.files[k] = f; changed = true; }
+  if(Object.keys(contests).length){
+    const next = {};
+    for(const [id, c] of Object.entries(contests)){ const p = r.contests[id]; const same = p && p.name===c.name && p.fee===c.fee && p.entries.join()===c.entries.join();
+      next[id] = same ? p : {...c, result: p ? p.result||null : null, skip: p ? p.skip||0 : 0, at: now}; if(!same) changed = true; }
+    if(Object.keys(r.contests).some(id=>!next[id])) changed = true;
+    r.contests = next;
+  }
+  if(meta.sport && r.sport!==meta.sport){ r.sport = meta.sport; changed = true; }
+  if(o.rules && JSON.stringify(o.rules)!==JSON.stringify(r.rules||null)){ r.rules = o.rules; changed = true; }
+  if(!changed) return key;
+  r.updatedAt = now; L.slates[key] = r; delete L.deleted[key];
+  save(L);
+  return key;
+}
+async function attachFile(key, kind, name, text, rules){
+  const L0 = load(); if(!L0.slates[key]) return;
+  const f = await storeBytes(name, enc(text));
+  const L = load(), r = L.slates[key]; if(!r) return;
+  if(r.files[kind] && r.files[kind].hash===f.hash && JSON.stringify(rules||r.rules||null)===JSON.stringify(r.rules||null)) return;
+  L.slates[key] = {...r, files:{...r.files, [kind]: f}, rules: rules || r.rules, updatedAt: Date.now()};
+  save(L);
+}
+
+/* Add a contest standings file. target {key, cid} when chosen from a row; otherwise matched by the
+   contest ID in the file name, then by your entry IDs. Returns a message. */
+async function addResult(file, target){
+  const P = root.DupeCore && root.DupeCore.parseCSV; if(!P) throw new Error('Reload the page and try again.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const zip = bytes[0]===0x50 && bytes[1]===0x4b;
+  const text = zip ? (await unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
+  const ids = standingsEntryIds(text, P);
+  if(!ids) throw new Error(file.name+' is not a DraftKings contest standings file (Rank, EntryId, …, Lineup).');
+  let L = load(), hit = null;
+  const overlap = c => c.entries.filter(e=>ids.has(e)).length;
+  if(target){ const r = L.slates[target.key], c = r && r.contests[target.cid]; if(!c) throw new Error('That slate is gone from the ledger.');
+    if(ids.size && !overlap(c)) throw new Error(`None of your ${c.entries.length} entries in ${c.name||'this contest'} are in ${file.name}. Is it the right contest?`);
+    hit = {key: target.key, cid: target.cid}; }
+  else {
+    const nm = /(\d{6,})/.exec(file.name), all = [];
+    for(const [k, r] of Object.entries(L.slates)) for(const c of Object.values(r.contests||{})) all.push({key:k, cid:c.id, c});
+    const byName = nm && all.find(x=>x.cid===nm[1]);
+    if(byName && (!ids.size || overlap(byName.c))) hit = byName;
+    else { let best = null, bn = 0; for(const x of all){ const n = overlap(x.c); if(n>bn){ bn=n; best=x; } } hit = best; }
+    if(!hit) return {ok:false, msg: `${file.name}: no contest in your ledger has your entries in it.`};
+  }
+  const f = await storeBytes(file.name, bytes);
+  L = load(); const r = L.slates[hit.key], c = r.contests[hit.cid];
+  const rows = ids.size;
+  L.slates[hit.key] = {...r, contests:{...r.contests, [hit.cid]: {...c, result: {...f, entries: rows}, skip: 0}}, updatedAt: Date.now()};
+  delete L.deleted[hit.key];
+  save(L);
+  return {ok:true, msg: `Added results for ${c.name || 'contest '+hit.cid} (${r.label}, ${rows.toLocaleString()} entries).`};
+}
+function skipContest(key, cid, on=true){ const L = load(), r = L.slates[key]; if(!r || !r.contests[cid]) return;
+  r.contests[cid] = {...r.contests[cid], skip: on ? Date.now() : 0}; r.updatedAt = Date.now(); save(L); }
+function removeSlate(key){ const L = load(); delete L.slates[key]; L.deleted[key] = Date.now(); save(L); }
+
+async function fileBytes(f){
+  const local = await idbGet(f.hash).catch(()=>null);
+  if(local) return ungz(local.gz);
+  const c = syncCfg(); if(!c) throw new Error('That file is on your other device. Turn on sync to fetch it.');
+  const r = await gh(contentsPath(c.repo, `ledger/files/${f.hash}.gz`), {raw:true});
+  return ungz(new Uint8Array(await r.arrayBuffer()));
+}
+async function download(f){
+  const bytes = await fileBytes(f);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes])); a.download = f.name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+
+// ---------- GitHub sync (same private repo + token as Dupe Checker History) ----------
+const syncCfg = () => { const c = LS.get('dupeSync', null); return c && c.token && c.repo ? c : null; };
+class GHError extends Error { constructor(status, msg){ super(msg); this.status = status; } }
+async function gh(path, {method='GET', body, raw}={}){
+  const c = syncCfg(); let r;
+  try{ r = await fetch(API+path, {method, cache:'no-store', body: body ? JSON.stringify(body) : undefined,
+    headers: {Authorization: 'Bearer '+c.token, Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? {'Content-Type':'application/json'} : {})}}); }
+  catch(e){ throw new GHError(0, 'No connection to GitHub.'); }
+  if(r.ok) return r;
+  let m = ''; try{ m = (await r.json()).message || ''; }catch(e){}
+  if(r.status===401) throw new GHError(401, 'GitHub rejected the sync token. Set up sync again on Dupe Checker, History.');
+  throw new GHError(r.status, `GitHub ${r.status}${m ? ': '+m : ''}`);
+}
+const contentsPath = (repo, p) => `/repos/${repo}/contents/${p.split('/').map(encodeURIComponent).join('/')}`;
+async function readIndex(repo){
+  let r; try{ r = await gh(contentsPath(repo, INDEX)); }catch(e){ if(e.status===404) return {sha:null, data:null}; throw e; }
+  const j = await r.json();
+  const bytes = j.encoding==='base64' && j.content ? unb64(j.content.replace(/\s/g,'')) : new Uint8Array(await (await gh(`/repos/${repo}/git/blobs/${j.sha}`, {raw:true})).arrayBuffer());
+  const data = JSON.parse(new TextDecoder().decode(await ungz(bytes)));
+  if(data.format!==FORMAT) throw new Error('The sync repo holds something else at '+INDEX+'.');
+  if(data.version > VERSION) throw new Error('Another device has a newer version of this page. Reload to update.');
+  return {sha: j.sha, data};
+}
+const putFile = (repo, p, bytes, message, sha) => gh(contentsPath(repo, p), {method:'PUT', body:{message, content: b64(bytes), ...(sha ? {sha} : {})}});
+const referenced = L => { const s = new Set(); for(const r of Object.values(L.slates)){ for(const f of Object.values(r.files||{})) if(f) s.add(f.hash); for(const c of Object.values(r.contests||{})) if(c.result) s.add(c.result.hash); } return s; };
+
+let syncState = {text:'', bad:false}, running = null, again = false, timer = null;
+async function once(repo){
+  const {sha, data: remote} = await readIndex(repo);
+  let L = merge(load(), remote); save(L, true);
+  const need = referenced(L), keys = await idbKeys().catch(()=>[]);
+  const up = keys.filter(h=>need.has(h) && !L.files[h]);
+  let n = 0;
+  for(const h of up){
+    syncState = {text:`Uploading ledger files (${++n} of ${up.length})…`, bad:false}; paint();
+    const v = await idbGet(h); if(!v) continue;
+    try{ await putFile(repo, `ledger/files/${h}.gz`, v.gz, `Ledger file ${v.name}`); }
+    catch(e){ if(e.status!==422) throw e; } // already there
+    L = load(); L.files[h] = v.gz.length; save(L, true);
+  }
+  L = load();
+  if(!remote || canon(L)!==canon(remote)){
+    const out = {format: FORMAT, version: VERSION, updatedAt: Date.now(), ...L};
+    try{ await putFile(repo, INDEX, await gz(enc(JSON.stringify(out))), `Ledger: ${Object.keys(L.slates).length} slates`, sha); }
+    catch(e){ if(e.status===409 || (e.status===422 && !sha)) return 'conflict'; throw e; }
+  }
+  // local copies that are safely in the repo, or no longer referenced by any slate, can go
+  for(const h of keys) if(L.files[h] || !need.has(h)) await idbDel(h).catch(()=>{});
+  return 'ok';
+}
+function syncNow(){
+  const c = syncCfg(); if(!c) return Promise.resolve(null);
+  if(running){ again = true; return running; }
+  running = (async()=>{
+    try{
+      let r; for(let i=0;i<4;i++){ r = await once(c.repo); if(r!=='conflict') break; }
+      if(r==='conflict') throw new Error('Other devices kept writing at the same time; will try again shortly.');
+      LS.set('ledgerSync', {at: Date.now()}); syncState = {text:`Synced at ${timeStr(Date.now())}.`, bad:false};
+    }catch(e){ console.error(e); syncState = {text:'Ledger sync failed: '+e.message+' Everything is kept on this device until it works.', bad:true}; if(e.status!==401) schedule(90e3); }
+    finally{ running = null; paint(); if(again){ again = false; schedule(1500); } }
+  })();
+  return running;
+}
+function schedule(ms){ if(!hasDOM || !syncCfg()) return; clearTimeout(timer); timer = setTimeout(syncNow, ms); }
+
+// ---------- Picker tab badge (every page) ----------
+function markDue(){
+  if(!hasDOM) return;
+  const d = dueList(load()), n = d.reduce((s,x)=>s+x.open.length, 0);
+  document.querySelectorAll('.apptabs a[href="picker.html"]').forEach(a=>{ a.classList.toggle('due', n>0); a.title = n ? `Add finished contest results (${n})` : ''; });
+}
+
+// ---------- ledger card on the Picker ----------
+let box = null, showAll = false, note = {text:'', bad:false};
+function mount(el){ box = el; paint(); }
+function say(text, bad){ note = {text, bad}; paint(); }
+const dkLink = cid => `https://www.draftkings.com/contest/exportfullstandingscsv/${encodeURIComponent(cid)}`;
+function contestRow(key, c, due){
+  const st = c.result ? `<span class="good">✓ ${esc(kb(c.result.size))}</span> <a href="#" data-dl="${esc(key)}|r|${esc(c.id)}">download</a>`
+    : c.skip ? `<span class="muted">skipped</span> <a href="#" data-unskip="${esc(key)}|${esc(c.id)}">undo</a>` : '';
+  const acts = c.result || c.skip ? '' : `<button class="sm${due?' primary':''}" data-add="${esc(key)}|${esc(c.id)}">Add results</button>${/^\d+$/.test(c.id) ? ` <a class="small" href="${dkLink(c.id)}" target="_blank" rel="noopener">Get from DK</a>` : ''} <button class="sm" data-skip="${esc(key)}|${esc(c.id)}">Skip</button>`;
+  return `<div class="lgc"><div class="lgn"><span>${esc(c.name || 'Contest '+c.id)}</span> <span class="muted tiny">${esc(c.fee)}${c.fee?' · ':''}${c.entries.length} ${c.entries.length===1?'entry':'entries'}</span></div><div class="row">${st}${acts}</div></div>`;
+}
+const slateTitle = r => `${esc(dayLabel(r.date))} · ${esc(r.site)}${r.sport?' '+esc(r.sport):''} · <b>${esc(r.label)}</b>`;
+function paint(){
+  markDue();
+  if(!box || !box.isConnected) return;
+  const L = load(), due = dueList(L), all = Object.entries(L.slates).sort((a,b)=>(b[1].date+b[1].updatedAt) > (a[1].date+a[1].updatedAt) ? 1 : -1);
+  const c = syncCfg(), ls = LS.get('ledgerSync', null);
+  const syncLine = c ? (syncState.text ? `<span class="${syncState.bad?'warn':'muted'}">${esc(syncState.text)}</span>` : `<span class="muted">Syncing through ${esc(c.repo)}${ls ? ', last '+esc(timeStr(ls.at)) : ''}.</span>`)
+    : `<span class="muted">Kept in this browser only. To have it on your phone and computer and safe in your private repo, set up sync on Dupe Checker, History (the same sync covers the ledger).</span>`;
+  let h = `<h3>Contest ledger <span class="muted tiny" style="font-weight:400">${all.length} slate${all.length===1?'':'s'}</span></h3>`;
+  if(due.length){
+    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings from DraftKings (Get from DK, or My Contests, contest, Export) and add the zip or CSV here. You can also drop several files anywhere on this page; they're matched by contest ID and your entry IDs.</div>`;
+    for(const d of due) h += `<div class="lgs"><div class="small">${slateTitle(d.rec)}</div>${d.open.map(x=>contestRow(d.key, x, true)).join('')}</div>`;
+    h += `</div>`;
+  } else if(!all.length) h += `<div class="note" style="margin-top:0">Each slate you load here (pool with projections or entries) is saved: date, sport, contests and entry IDs, and the files. From the next day you'll be asked here for the finished DraftKings contest standings. A newer file for the same slate replaces the older one.</div>`;
+  else { const r = all[0][1], fk = Object.keys(r.files||{}).filter(k=>r.files[k]).map(k=>KINDS[k]||k);
+    h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
+  if(note.text) h += `<div class="msg ${note.bad?'warn':'good'}">${esc(note.text)}</div>`;
+  h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
+  if(all.length) h += `<div style="margin-top:6px"><a href="#" id="lgAll" class="small">${showAll?'Hide':'Show'} all slates</a></div>`;
+  if(showAll) h += all.map(([k, r])=>`<div class="lgs"><div class="row" style="justify-content:space-between"><div class="small">${slateTitle(r)}</div><button class="sm" data-del="${esc(k)}">Delete</button></div>
+    <div class="tiny">${Object.entries(r.files||{}).filter(([,f])=>f).map(([kind,f])=>`<a href="#" data-dl="${esc(k)}|f|${esc(kind)}" title="${esc(f.name)}">${esc(KINDS[kind]||kind)} (${esc(kb(f.size))})</a>`).join(' · ') || '<span class="muted">no files</span>'}</div>
+    ${Object.values(r.contests||{}).map(x=>contestRow(k, x, false)).join('')}</div>`).join('');
+  box.innerHTML = h;
+  const split = s => s.split('|');
+  const keyOf = parts => parts.slice(0, -1).join('|');
+  box.querySelectorAll('[data-add]').forEach(b=>b.onclick = ()=>{ const p = split(b.dataset.add), key = keyOf(p), cid = p[p.length-1];
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.zip,text/csv,application/zip';
+    i.onchange = async ()=>{ const f = i.files[0]; if(!f) return; say('Reading '+f.name+'…'); try{ const r = await addResult(f, {key, cid}); say(r.msg, !r.ok); }catch(e){ say(e.message, true); } };
+    i.click(); });
+  box.querySelectorAll('[data-skip]').forEach(b=>b.onclick = ()=>{ const p = split(b.dataset.skip); skipContest(keyOf(p), p[p.length-1], true); });
+  box.querySelectorAll('[data-unskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const p = split(a.dataset.unskip); skipContest(keyOf(p), p[p.length-1], false); });
+  box.querySelectorAll('[data-dl]').forEach(a=>a.onclick = async e=>{ e.preventDefault(); const p = split(a.dataset.dl), what = p[p.length-1], t = p[p.length-2], key = p.slice(0,-2).join('|');
+    const r = load().slates[key]; const f = r && (t==='f' ? r.files[what] : r.contests[what] && r.contests[what].result);
+    if(!f) return; try{ await download(f); }catch(err){ say(err.message, true); } });
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick = ()=>{ if(b.dataset.confirm!=='1'){ b.dataset.confirm='1'; b.textContent='Delete this slate?'; b.classList.add('primary'); return; } removeSlate(b.dataset.del); });
+  const al = box.querySelector('#lgAll'); if(al) al.onclick = e=>{ e.preventDefault(); showAll = !showAll; paint(); };
+}
+
+// ---------- start ----------
+if(hasDOM){
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', markDue); else markDue();
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden) return; markDue(); const s = LS.get('ledgerSync', null); if(syncCfg() && !running && Date.now()-((s&&s.at)||0) > 120e3) syncNow(); });
+  root.addEventListener('storage', e=>{ if(e.key===KEY) paint(); });
+  if(syncCfg()) setTimeout(syncNow, 800);
+}
+
+const api = {recordSlate, attachFile, addResult, skipContest, removeSlate, mount, paint, syncNow, dueList, markDue,
+  slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
+if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
+})(typeof window!=='undefined' ? window : globalThis);

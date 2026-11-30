@@ -32,3 +32,11 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Lineup count defaults to the number of entries. Contests where you have fewer entries get the top lineups first.
 - Players are matched by name from the entries file's player list; without it, by the showdown captain ID offset.
 - `js/picker-core.js`: calculations (no DOM). picker.html loads it with `?v=N`; bump N whenever the script changes so phones don't run a cached copy. `node tests/picker-tests.js [pool.csv entries.csv expected.txt]` runs the checks.
+
+## Contest ledger (`js/ledger.js`, shown on the Picker)
+
+A record of every slate you load into the Picker, for backtesting.
+
+- Saved when a Sim Savant pool is loaded with the projections or the entries file: date and slate (from the entries file's Game Info, e.g. MIN@SAC), site, sport, each contest with your entry IDs, the Picker rules, and the files (pool, projections, entries, and the upload CSV when you download it). A newer file of the same kind for the same slate replaces the older one.
+- From the day after the slate, the Picker tab pulses on every page until each DraftKings contest has its finished standings (contest-standings-<id>.zip or .csv) added or skipped. Add them per contest, or drop them anywhere on the Picker: they're matched by the contest ID in the file name, then by your entry IDs. A file that holds none of your entries for that contest is refused. Asks for three weeks, then stops.
+- Storage: index in localStorage `ledger`; files wait in IndexedDB `dfsLedger`. With Dupe Checker History sync on, it syncs through the same private repo (`ledger/index.json.gz`, `ledger/files/<sha256>.gz`) and local copies are dropped once uploaded. Every file can be downloaded again from "Show all slates".
