@@ -61,6 +61,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
 .apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
 @keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+.lgs{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.lgdue{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:10px;padding:9px 11px;margin-top:4px}
+.lgdue .lgs:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.lgc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;padding:5px 0;font-size:13px}
+.lgc .lgn{min-width:0;flex:1 1 220px}
 @media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
 </style>
 </head>
@@ -76,6 +81,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="small muted statusline" id="status">Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.</div>
   </header>
+
+  <section class="card" id="ledgerBox"></section>
 
   <section class="card">
     <h3>Files <span class="muted tiny" style="font-weight:400">or drop them anywhere</span></h3>
@@ -104,6 +111,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=22"></script>
+<script src="js/ledger.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
@@ -135,20 +143,33 @@ loadRules('');
 function setFile(kind, name, text){
   try{
     if(kind==='proj'){ S.projText = text; S.projName = name; }
-    else if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; S.limits = loadLimits(); if(!S.ent || S.entAuto) useSaved(); }
-    else { S.ent = PC.parseEntries(text); S.entName = name; S.entAuto = false; if(!$('oN').dataset.user) $('oN').value = S.ent.entries.length || ''; }
+    else if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; S.poolText = text; S.limits = loadLimits(); if(!S.ent || S.entAuto) useSaved(); }
+    else { S.ent = PC.parseEntries(text); S.entName = name; S.entText = text; S.entAuto = false; if(!$('oN').dataset.user) $('oN').value = S.ent.entries.length || ''; }
     $('msg').textContent = '';
     applySport();
+    queueLedger();
   }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(name)+': '+esc(e.message)+'</span>'; }
   run();
+}
+// contest ledger: save the slate (files, contests, entry IDs) once the pool comes with projections or entries
+let ledgerT = null;
+function rulesNow(){ const o = {sport:S.sport||''}; for(const k in DEF) o[k] = $(k).value; return o; }
+function queueLedger(){
+  if(!window.Ledger || !S.pool || !(S.projText || S.ent)) return;
+  clearTimeout(ledgerT);
+  ledgerT = setTimeout(async ()=>{
+    try{ S.ledgerKey = await Ledger.recordSlate({site: S.ent ? S.ent.site : (/[-_ ]fd[-_ ]/i.test(S.poolName) ? 'FD' : 'DK'), sport: S.sport, poolName: S.poolName, poolText: S.poolText,
+      projName: S.projName, projText: S.projText, entName: S.entName, entText: S.entText, ent: S.ent, rules: rulesNow()}); }
+    catch(e){ console.error(e); $('msg').innerHTML = '<span class="warn">Contest ledger: '+esc(e.message)+'</span>'; }
+  }, 800);
 }
 // entries files you already added on the Slate Locks page (saved on this device)
 function useSaved(){
   let saved = []; try{ saved = JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){}
   if(typeof PC.matchSavedEntries !== 'function') return; // an old cached script: skip auto-match instead of failing
   let m = null; try{ m = PC.matchSavedEntries(S.pool, saved); }catch(e){}
-  if(m){ S.ent = m.ent; S.entName = m.file.name; S.entAuto = true; if(!$('oN').dataset.user) $('oN').value = m.ent.entries.length || ''; }
-  else if(S.entAuto){ S.ent = null; S.entName = ''; S.entAuto = false; }
+  if(m){ S.ent = m.ent; S.entName = m.file.name; S.entText = m.file.text; S.entAuto = true; if(!$('oN').dataset.user) $('oN').value = m.ent.entries.length || ''; }
+  else if(S.entAuto){ S.ent = null; S.entName = ''; S.entText = ''; S.entAuto = false; }
 }
 function sniff(name, text){
   const head = text.slice(0, 2000);
@@ -158,7 +179,12 @@ function sniff(name, text){
   return null;
 }
 async function readFiles(files, forced){
-  for(const f of files){ const t = await f.text(); const k = forced || sniff(f.name, t); if(k) setFile(k, f.name, t); else $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': not a Sim Savant pool or DraftKings entries file.</span>'; }
+  for(const f of files){
+    // finished contest standings (DraftKings zip or CSV) go to the contest ledger
+    if(!forced && window.Ledger && /\.zip$/i.test(f.name)){ try{ const r = await Ledger.addResult(f); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msg)+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
+    const t = await f.text();
+    if(!forced && window.Ledger && /^\uFEFF?"?Rank"?,/i.test(t.slice(0,200)) && /EntryId/i.test(t.slice(0,300))){ try{ const r = await Ledger.addResult(f); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msg)+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
+    const k = forced || sniff(f.name, t); if(k) setFile(k, f.name, t); else $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': not a Sim Savant pool or DraftKings entries file.</span>'; }
 }
 document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>$(b.dataset.pick).click());
 $('fPool').onchange = e=>{ readFiles([...e.target.files],'pool'); e.target.value=''; };
@@ -180,7 +206,7 @@ $('out').addEventListener('change', e=>{ const t=e.target; if(!t.classList.conta
 $('oN').oninput = ()=>{ $('oN').dataset.user = $('oN').value ? '1' : ''; run(); };
 $('reset').onclick = ()=>{ const d = defFor(S.rulesSport||''); for(const k in d) $(k).value = d[k]; $('oN').dataset.user=''; $('oN').value = S.ent ? S.ent.entries.length : ''; saveRules(); run(); };
 document.addEventListener('click', e=>{ if(e.target.id==='clrLim'){ e.preventDefault(); S.limits={}; saveLimits(); run(); } });
-$('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.entAuto=false; S.projText=S.projName=''; S.poolName=S.entName=''; $('oN').dataset.user=''; $('oN').value=''; applySport(); run(); };
+$('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.entAuto=false; S.projText=S.projName=''; S.poolName=S.entName=S.poolText=S.entText=''; S.ledgerKey=null; $('oN').dataset.user=''; $('oN').value=''; applySport(); run(); };
 
 function renderFiles(){
   const u = (id, ok, txt) => { const el=$(id); el.classList.toggle('ok', ok); if(ok) el.querySelector('.fn').textContent = txt; else el.querySelector('.fn').textContent = el.dataset.ph || (el.dataset.ph = el.querySelector('.fn').textContent); };
@@ -260,10 +286,12 @@ $('dl').onclick = ()=>{
   if(!S.res || !S.ent) return;
   const up = PC.uploadCSV(S.pool, S.ent, S.res.picks);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([up.csv], {type:'text/csv'}));
-  a.download = (S.entName.replace(/\.csv$/i,'') || 'DKEntries')+'-picked.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  a.download = (S.entName.replace(/\.csv$/i,'') || 'DKEntries')+'-picked.csv';
+  if(window.Ledger && S.ledgerKey) Ledger.attachFile(S.ledgerKey, 'upload', a.download, up.csv, rulesNow()).catch(e=>console.error(e)); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   $('msg').innerHTML = up.filled < up.entries ? '<span class="warn">Filled '+up.filled+' of '+up.entries+' entries. The rest are left out of the file and keep their current lineups.</span>' : '<span class="good">Filled all '+up.filled+' entries. '+(S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.')+' Contests where you have fewer entries get the top lineups first.</span>';
 };
 run();
+if(window.Ledger) Ledger.mount($('ledgerBox'));
 </script>
 </body>
 </html>
