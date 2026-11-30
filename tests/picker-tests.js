@@ -76,6 +76,22 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   t('floor 25% keeps him at 1 of 4', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15});
   t('field rule is off without projections', r.fieldPlus===null && r.picks.filter(x=>x.ids.includes('2')).length===3); }
+// sports: detection, NHL classic, FanDuel single-game projections, classic projections
+{ t('sport from Sim Savant file name', P.detectSport('nba-dk-min-sac-2026-11-29.csv')==='NBA' && P.detectSport('nhl-fd-bos-nyr.csv')==='NHL' && P.detectSport('nfl-dk-car-tb-2026-11-30 (3).csv')==='NFL');
+  const hp = P.parsePool(csv([['C','C','W','W','W','D','D','G','UTIL','Proj','Top 1%','Top 0.1%'],
+    ['1','2','3','4','5','6','7','8','9','30','2%','0.2%'], ['1','2','3','4','5','6','7','8','10','30','1.9%','0.2%'], ['1','2','3','4','5','6','7','11','12','30','1.8%','0.2%']]));
+  t('sport from contest names, then roster slots', P.detectSport('pool.csv', hp, {entries:[{contest:'NHL $5K Slapshot'}]})==='NHL' && P.detectSport('pool.csv', hp, null)==='NHL'
+    && P.detectSport('', {slots:['PG','SG','SF','PF','C','G','F','UTIL']}, null)==='NBA' && P.detectSport('', {slots:['CPT','FLEX']}, null)==='');
+  const r = P.pick(hp, null, {n:3});
+  t('NHL classic: no captain cap, 2 uniques (lineup 2 is 1 player apart)', hp.capIdx===-1 && r.picks.map(x=>x.i).join()==='0,2', r.picks.map(x=>x.i));
+  const he = P.parseEntries(csv([['Entry ID','Contest Name','Contest ID','Entry Fee','C','C','W','W','W','D','D','G','UTIL','','Instructions'],
+    ['31','NHL Slapshot','700','$3','','','','','','','','','','',''], ['32','NHL Slapshot','700','$3','','','','','','','','','','','']]));
+  const hu = C.parseCSV(P.uploadCSV(hp, he, r.picks).csv.trim());
+  t('NHL classic upload', hu.length===3 && hu[0].slice(4).join()==='C,C,W,W,W,D,D,G,UTIL' && hu[1].slice(4).join()==='1,2,3,4,5,6,7,8,9', hu);
+  const fdo = P.parseProjections(csv([['Name','DFS ID','UTIL Own','MVP Own','STAR Own','PRO Own'],['A','5-1','40','10','8','6']]), k=>k);
+  t('FanDuel single game: STAR and PRO count toward the total', fdo('5-1').cpt===10 && fdo('5-1').flex===54);
+  const clo = P.parseProjections(csv([['Name','DFS ID','Salary','Proj','Own'],['B','77','5000','20','12.5%']]), k=>k);
+  t('classic projections: one Own column', clo('77').flex===12.5 && isNaN(clo('77').cpt)); }
 if(process.argv[4]){
   const [pf, ef, xf] = process.argv.slice(2);
   const p = P.parsePool(fs.readFileSync(pf,'utf8')), e = P.parseEntries(fs.readFileSync(ef,'utf8'));

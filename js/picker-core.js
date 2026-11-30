@@ -195,18 +195,38 @@ function parseProjections(text, key){
   const rows = DC.parseCSV(text).filter(r=>r.some(c=>String(c).trim()!==''));
   const h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase());
   const first = names => { for(const n of names){ const i = h.indexOf(n); if(i>=0) return i; } return -1; };
-  // DraftKings: FLEX Own / CPT Own. FanDuel: UTIL Own / MVP Own.
-  const iN = h.indexOf('name'), iId = h.indexOf('dfs id'), iF = first(['flex own','util own','anyflex own']), iC = first(['cpt own','mvp own','captain own','star own']);
-  if(iF<0 && iC<0) throw new Error('No ownership columns (FLEX/CPT Own or UTIL/MVP Own). Use the Sim Savant projections export.');
+  // Showdown / single game: DraftKings FLEX Own + CPT Own; FanDuel UTIL Own + MVP Own (+ STAR / PRO Own on
+  // FanDuel NBA single game, added to the non-captain total). Classic: one Own / Ownership column.
+  const iN = h.indexOf('name'), iId = h.indexOf('dfs id');
+  let iF = first(['flex own','util own','anyflex own']), iC = first(['cpt own','mvp own','captain own']);
+  let extra = ['star own','pro own'].map(n=>h.indexOf(n)).filter(i=>i>=0);
+  if(iC<0 && extra.length){ iC = extra[0]; extra = extra.slice(1); } // a site whose only captain slot is STAR
+  if(iF<0 && iC<0) iF = first(['own','ownership','own %','own%','proj own','projected own','projected ownership']);
+  if(iF<0 && iC<0) throw new Error('No ownership columns (FLEX/CPT Own, UTIL/MVP Own, or Own). Use the Sim Savant projections export.');
   const byKey = new Map(), byName = new Map();
   for(const r of rows.slice(1)){
-    const o = {flex: iF>=0?num(r[iF]):NaN, cpt: iC>=0?num(r[iC]):NaN};
+    let fl = iF>=0?num(r[iF]):NaN; for(const i of extra){ const v = num(r[i]); if(!isNaN(v)) fl = (isNaN(fl)?0:fl)+v; }
+    const o = {flex: fl, cpt: iC>=0?num(r[iC]):NaN};
     if(iId>=0 && String(r[iId]||'').trim()) byKey.set(key(String(r[iId]).trim()), o);
     if(iN>=0 && String(r[iN]||'').trim()) byName.set('n:'+norm(r[iN]), o);
   }
   return k => byKey.get(k) || byName.get(k) || null;
 }
 
-const api = {parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
+/* Which sport a slate is: from the Sim Savant file name (nba-dk-..., nfl-fd-...), then the entries file's
+   contest names, then the pool's roster slots. '' when unknown. */
+const SPORTS = ['NBA','WNBA','NFL','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','LOL','CS'];
+function detectSport(poolName, pool, ent){
+  const m = /^\s*([a-z]+)[-_ ]/i.exec(String(poolName||''));
+  if(m && SPORTS.includes(m[1].toUpperCase())) return m[1].toUpperCase();
+  if(ent && ent.entries) for(const e of ent.entries){ const c = /\b(WNBA|NBA|NFL|NHL|MLB|CFB|CBB)\b/.exec(String(e.contest||'').toUpperCase()); if(c) return c[1]; }
+  const sl = new Set(((pool && pool.slots) || []).map(x=>String(x).toUpperCase().replace(/\d+$/,'')));
+  if(sl.has('PG') || sl.has('SG') || (sl.has('C') && sl.has('F') && sl.has('G') && !sl.has('W'))) return 'NBA';
+  if(sl.has('W') || (sl.has('D') && sl.has('G'))) return 'NHL';
+  if(sl.has('QB') || sl.has('WR') || sl.has('TE')) return 'NFL';
+  return '';
+}
+
+const api = {detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

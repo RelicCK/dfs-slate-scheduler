@@ -79,10 +79,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
   <section class="card">
     <h3>Files <span class="muted tiny" style="font-weight:400">or drop them anywhere</span></h3>
-    <div class="upl" id="uPool"><b>Pool</b><span class="fn muted">Sim Savant lineup pool CSV (with Top 1%), DraftKings or FanDuel</span><button class="sm" data-pick="fPool">Choose</button></div>
+    <div class="upl" id="uPool"><b>Pool</b><span class="fn muted">Sim Savant lineup pool CSV (with Top 1%), DraftKings or FanDuel, NFL, NBA or NHL, showdown or classic</span><button class="sm" data-pick="fPool">Choose</button></div>
     <div class="upl" id="uEnt"><b>Entries</b><span class="fn muted">Uses the file you added on Slate Locks, or choose one</span><button class="sm" data-pick="fEnt">Choose</button></div>
     <div class="upl" id="uProj"><b>Proj</b><span class="fn muted">Optional: Sim Savant projections, for field ownership</span><button class="sm" data-pick="fProj">Choose</button></div>
     <input type="file" id="fProj" accept=".csv,text/csv" hidden><input type="file" id="fPool" accept=".csv,text/csv" hidden><input type="file" id="fEnt" accept=".csv,text/csv" hidden>
+    <div class="note" id="sportNote" style="margin-top:6px"></div>
     <div class="opts">
       <label class="f">Lineups<input type="number" id="oN" min="1" step="1" placeholder="entries"></label>
       <label class="f">Captain cap %<input type="number" id="oCap" min="1" max="100" step="any" value="35"></label>
@@ -95,22 +96,41 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 to cut the most-duplicated lineups (40 cost ROI in the NFL backtests; 0 turns it off). Lineups count defaults to your number of entries. Files stay in this browser.</div>
+    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 and Max multiple of field to 3 for NFL and NHL (NFL backtests); NBA defaults to neither (NBA backtest). The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries. Files stay in this browser.</div>
   </section>
 
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=21"></script>
-<script src="js/picker-core.js?v=21"></script>
+<script src="js/dupe-core.js?v=22"></script>
+<script src="js/picker-core.js?v=22"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
 const DEF = {oCap:35, oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5};
+// Sport-specific defaults from the backtests. NBA: plain Top 1% did best (no field rule, no Uniqueness floor).
+// NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
+const SPORT_DEF = {NBA:{oF:0, oFM:''}};
+const defFor = sp => Object.assign({}, DEF, SPORT_DEF[sp]||{});
+const rulesKey = sp => SPORT_DEF[sp] ? 'pickerRules:'+sp : 'pickerRules';
+S.sport = ''; S.rulesSport = null;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
-try{ const o = JSON.parse(localStorage.getItem('pickerRules')||'{}'); if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ for(const k in DEF) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
-function saveRules(){ try{ const o={rv:4}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem('pickerRules', JSON.stringify(o)); }catch(e){} }
+function loadRules(sp){
+  const d = defFor(sp); for(const k in d) $(k).value = d[k];
+  try{ const o = JSON.parse(localStorage.getItem(rulesKey(sp))||'{}');
+    if(rulesKey(sp)==='pickerRules'){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
+    for(const k in d) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
+  S.rulesSport = sp;
+}
+function saveRules(){ try{ const o={rv:4}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
+// switch to the slate's sport rules when the files tell us the sport
+function applySport(){
+  const sp = S.pool ? PC.detectSport(S.poolName, S.pool, S.ent) : '';
+  S.sport = sp;
+  if(rulesKey(sp) !== rulesKey(S.rulesSport||'')) loadRules(sp); else S.rulesSport = sp;
+}
+loadRules('');
 
 function setFile(kind, name, text){
   try{
@@ -118,6 +138,7 @@ function setFile(kind, name, text){
     else if(kind==='pool'){ S.pool = PC.parsePool(text); S.poolName = name; S.limits = loadLimits(); if(!S.ent || S.entAuto) useSaved(); }
     else { S.ent = PC.parseEntries(text); S.entName = name; S.entAuto = false; if(!$('oN').dataset.user) $('oN').value = S.ent.entries.length || ''; }
     $('msg').textContent = '';
+    applySport();
   }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(name)+': '+esc(e.message)+'</span>'; }
   run();
 }
@@ -133,7 +154,7 @@ function sniff(name, text){
   const head = text.slice(0, 2000);
   if(/Entry ID|entry_id/i.test(head.split(/\r?\n/)[0])) return 'ent';
   if(/Top 1%/i.test(head)) return 'pool';
-  if(/FLEX Own|CPT Own|UTIL Own|MVP Own/i.test(head.split(/\r?\n/)[0])) return 'proj';
+  const h0 = head.split(/\r?\n/)[0]; if(/FLEX Own|CPT Own|UTIL Own|MVP Own/i.test(h0) || (/DFS ID|\bName\b/i.test(h0) && /\bOwn(ership)?\b/i.test(h0))) return 'proj';
   return null;
 }
 async function readFiles(files, forced){
@@ -157,9 +178,9 @@ $('out').addEventListener('change', e=>{ const t=e.target; if(!t.classList.conta
   if(L.cpt==null && L.total==null) delete S.limits[k];
   saveLimits(); run(); });
 $('oN').oninput = ()=>{ $('oN').dataset.user = $('oN').value ? '1' : ''; run(); };
-$('reset').onclick = ()=>{ for(const k in DEF) $(k).value = DEF[k]; $('oN').dataset.user=''; $('oN').value = S.ent ? S.ent.entries.length : ''; saveRules(); run(); };
+$('reset').onclick = ()=>{ const d = defFor(S.rulesSport||''); for(const k in d) $(k).value = d[k]; $('oN').dataset.user=''; $('oN').value = S.ent ? S.ent.entries.length : ''; saveRules(); run(); };
 document.addEventListener('click', e=>{ if(e.target.id==='clrLim'){ e.preventDefault(); S.limits={}; saveLimits(); run(); } });
-$('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.entAuto=false; S.projText=S.projName=''; S.poolName=S.entName=''; $('oN').dataset.user=''; $('oN').value=''; run(); };
+$('clear').onclick = ()=>{ S.pool=S.ent=S.res=null; S.entAuto=false; S.projText=S.projName=''; S.poolName=S.entName=''; $('oN').dataset.user=''; $('oN').value=''; applySport(); run(); };
 
 function renderFiles(){
   const u = (id, ok, txt) => { const el=$(id); el.classList.toggle('ok', ok); if(ok) el.querySelector('.fn').textContent = txt; else el.querySelector('.fn').textContent = el.dataset.ph || (el.dataset.ph = el.querySelector('.fn').textContent); };
@@ -175,7 +196,7 @@ function renderFiles(){
 function run(){
   renderFiles();
   const out = $('out'); S.res = null; $('dl').disabled = true;
-  if(!S.pool){ out.innerHTML=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.'; return; }
+  if(!S.pool){ out.innerHTML=''; $('sportNote').textContent=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.'; return; }
   const n = Number($('oN').value) || (S.ent && S.ent.entries.length) || 20;
   const warns = [];
   let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, PC.identity(S.pool, S.ent).key); }catch(e){ warns.push(S.projName+': '+e.message); } }
@@ -190,7 +211,8 @@ function run(){
   if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
   if(!S.ent) warns.push('No entries file for this slate yet. Add it on the Slate Locks page (on this device) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
-  $('status').textContent = res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
+  $('sportNote').textContent = S.sport ? S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'Uniqueness floor and field rule off by default, because plain Top 1% did best in the NBA backtest.' : 'the defaults below.') : '';
+  $('status').textContent = (S.sport ? S.sport+' · ' : '')+res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
   const fOf = e => own && own(e.key);
   const N = res.picks.length || res.N;
