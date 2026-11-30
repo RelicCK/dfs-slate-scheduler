@@ -71,7 +71,7 @@ td.x button{border:none;background:none;color:var(--muted);padding:2px 6px}
 #tip .r i{width:12px;height:2px;border-radius:1px;display:inline-block}
 #tip .r b{min-width:74px;text-align:right}
 #tip .r span{color:var(--muted)}
-/* Bankroll tab pulses until today's balances are entered */
+/* Bankroll tab pulses until yesterday's balances are entered */
 .apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
 .apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
 @keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
@@ -83,9 +83,9 @@ td.x button{border:none;background:none;color:var(--muted);padding:2px 6px}
   <header class="hdr">
     <div class="top">
       <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html" class="on" aria-current="page">Bankroll</a></nav>
-<script>/* Bankroll tab pulses until today's balances are entered */
-function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), k = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()), v = b[k], due = !(v && !v.del);
-  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter today's bankroll" : ''; }); }catch(e){} }
+<script>/* Bankroll tab pulses until yesterday's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
 markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
     </div>
     <div class="small muted statusline" id="status">Enter your balances at the start of the day.</div>
@@ -93,7 +93,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
   <div class="wrap">
   <section class="card">
-    <h3>Start-of-day balances</h3>
+    <h3>Balances after yesterday's games</h3>
     <div class="form">
       <label><b>Day</b><input type="date" id="day"></label>
       <label class="money-in"><b><span class="pill DK">DK</span> DraftKings</b><input type="number" id="dk" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
@@ -126,7 +126,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <section class="card" id="histCard" hidden>
     <h3>History</h3>
     <div class="tbl"><table><thead><tr><th>Day</th><th>DK</th><th>FD</th><th>Total</th><th>Profit</th><th>Change</th><th>Played</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
-    <p class="small muted" style="margin:8px 0 0">Profit is the total minus what you've deposited. Change is against the previous day you entered. Played is the entry fees from the Slate Locks tab for the day before (or the days since your last entry), since a morning balance reflects those games.</p>
+    <p class="small muted" style="margin:8px 0 0">Profit is the total minus what you've deposited. Change is against the previous day you entered. Each day is the balance after that day's games (what you see the next morning). Played is that day's entry fees from the Slate Locks tab (or the days since your last entry).</p>
   </section>
   </div>
 </main>
@@ -138,10 +138,18 @@ const fmt = v => '$' + v.toLocaleString('en-US',{minimumFractionDigits:2, maximu
 const fmt0 = v => '$' + Math.round(v).toLocaleString('en-US');
 const signed = v => (v>0?'+':v<0?'−':'') + fmt(Math.abs(v));
 const cls = v => v>0 ? 'up' : v<0 ? 'down' : 'muted';
-const dayLabel = k => { const [y,m,d] = k.split('-').map(Number); return new Date(Date.UTC(y,m-1,d,12)).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}) + (k==todayKey()?' (today)':''); };
+const dayLabel = k => { const [y,m,d] = k.split('-').map(Number); return new Date(Date.UTC(y,m-1,d,12)).toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}) + (k==yesterdayKey()?' (yesterday)':''); };
+const shiftKey = (k, n) => { const d = new Date(k+'T12:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+const yesterdayKey = () => shiftKey(todayKey(), -1);
 
 // bank: day -> {dk, fd, at} (or {del:true, at} once removed, so the removal syncs too)
 let bank = LS.get('bankroll', {});
+// One-time fix: days used to be saved under the morning they were entered, so each is moved back a day to
+// the day whose games it reflects. The "_v2" marker syncs with the data, so no device shifts them twice.
+if(!bank._v2){ const now = Date.now(), moved = {};
+  for(const [k,v] of Object.entries(bank)) moved[shiftKey(k,-1)] = {...v, at:now};
+  for(const k of Object.keys(bank)) if(!moved[k]) moved[k] = {del:true, at:now};
+  moved._v2 = {del:true, at:now}; bank = moved; LS.set('bankroll', bank); }
 let dep = LS.get('deposits', {dk:25000, fd:11407, at:1}); // starting deposits; at:1 so any edit on any device wins
 const depTot = () => (dep.dk||0) + (dep.fd||0);
 function fillDep(){ document.getElementById('depDk').value = dep.dk ?? ''; document.getElementById('depFd').value = dep.fd ?? ''; document.getElementById('depSum').textContent = '· ' + fmt0(depTot()); }
@@ -152,16 +160,16 @@ document.getElementById('depSave').onclick = ()=>{
 };
 const live = () => Object.entries(bank).filter(([,v])=>!v.del).sort((a,b)=>a[0]<b[0]?-1:1);
 const inPlay = k => (LS.get('inplayByDay', {})[k]) || 0; // saved by the Slate Locks tab
-// A morning balance comes after the previous day's games, so it reflects what was in play on the day(s)
-// since the previous entry: from that entry's day up to yesterday (just yesterday when there's no earlier entry).
+// Each entry is dated the day whose games it reflects (entered the next morning), so it pairs with what was
+// in play on the day(s) after the previous entry, up to and including its own day (just its day when there's none earlier).
 const keyOf = ms => new Date(ms).toISOString().slice(0,10);
 const dayMsK = k => { const [y,m,d] = k.split('-').map(Number); return Date.UTC(y,m-1,d); };
-const playedBefore = (k, prevK) => { let n = 0; const end = dayMsK(k), start = prevK ? dayMsK(prevK) : end - 86400e3;
-  for(let t = start; t < end; t += 86400e3) n += inPlay(keyOf(t)); return n; };
+const playedBefore = (k, prevK) => { let n = 0; const end = dayMsK(k), start = prevK ? dayMsK(prevK) + 86400e3 : end;
+  for(let t = start; t <= end; t += 86400e3) n += inPlay(keyOf(t)); return n; };
 
 const dayIn = document.getElementById('day'), dkIn = document.getElementById('dk'), fdIn = document.getElementById('fd');
 function fill(){ const v = bank[dayIn.value]; dkIn.value = v && !v.del && v.dk!=null ? v.dk : ''; fdIn.value = v && !v.del && v.fd!=null ? v.fd : ''; }
-dayIn.value = todayKey(); dayIn.max = todayKey(); dayIn.onchange = fill;
+dayIn.value = yesterdayKey(); dayIn.max = todayKey(); dayIn.onchange = fill;
 
 document.getElementById('save').onclick = ()=>{
   const k = dayIn.value, dk = dkIn.value==='' ? null : +dkIn.value, fd = fdIn.value==='' ? null : +fdIn.value;
@@ -186,8 +194,8 @@ function render(){
   const tot = v => (v.dk||0) + (v.fd||0);
   // summary: latest day entered vs the one before it
   const [lk, lv] = rows[rows.length-1], prev = rows.length>1 ? rows[rows.length-2][1] : null;
-  document.getElementById('sumTitle').textContent = lk==todayKey() ? 'Today' : `Latest: ${dayLabel(lk)}`;
-  const ch = (a,b) => b==null || a==null ? '' : `<span class="${cls(a-b)}">${signed(a-b)}${b ? ` (${((a-b)/b*100).toFixed(1)}%)` : ''}</span> vs ${dayLabel(rows[rows.length-2][0]).replace(' (today)','')}`;
+  document.getElementById('sumTitle').textContent = lk==yesterdayKey() ? 'Yesterday' : `Latest: ${dayLabel(lk)}`;
+  const ch = (a,b) => b==null || a==null ? '' : `<span class="${cls(a-b)}">${signed(a-b)}${b ? ` (${((a-b)/b*100).toFixed(1)}%)` : ''}</span> vs ${dayLabel(rows[rows.length-2][0]).replace(' (yesterday)','')}`;
   const ip = playedBefore(lk, rows.length>1 ? rows[rows.length-2][0] : null), dTot = prev ? tot(lv)-tot(prev) : null;
   const pl = (bal, d) => bal==null || !d ? '' : `<div><span class="${cls(bal-d)}">${signed(bal-d)}</span> <span class="muted">vs ${fmt0(d)} deposited</span></div>`;
   const tile = (lbl,val,sub) => `<div class="tile"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub||'&nbsp;'}</div></div>`;
@@ -195,7 +203,7 @@ function render(){
     tile('Total bankroll', fmt(tot(lv)), pl(tot(lv), depTot()) + (prev ? ch(tot(lv), tot(prev)) : '')) +
     tile('<span class="pill DK">DK</span> DraftKings', lv.dk==null?'—':fmt(lv.dk), pl(lv.dk, dep.dk) + (prev && lv.dk!=null && prev.dk!=null ? ch(lv.dk, prev.dk) : '')) +
     tile('<span class="pill FD">FD</span> FanDuel', lv.fd==null?'—':fmt(lv.fd), pl(lv.fd, dep.fd) + (prev && lv.fd!=null && prev.fd!=null ? ch(lv.fd, prev.fd) : '')) +
-    tile(rows.length>1 && dayMsK(lk)-dayMsK(rows[rows.length-2][0]) > 86400e3 ? 'Played since last entry' : 'Played yesterday', ip ? fmt0(ip) : '—',
+    tile(rows.length>1 && dayMsK(lk)-dayMsK(rows[rows.length-2][0]) > 86400e3 ? 'Played since last entry' : lk==yesterdayKey() ? 'Played yesterday' : `Played ${dayLabel(lk).split(',')[0]}`, ip ? fmt0(ip) : '—',
       ip && dTot!=null ? `<span class="${cls(dTot)}">${signed(dTot)}</span> <span class="muted">result, ${(dTot/ip*100).toFixed(0)}% ROI</span>` : '<span class="muted">entry fees from Slate Locks</span>');
   // history, newest first
   document.getElementById('hist').innerHTML = rows.map(([k,v],i)=>{
