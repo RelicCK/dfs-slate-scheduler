@@ -384,7 +384,7 @@ if(hasDOM){
   if(syncCfg()) setTimeout(syncNow, 800);
 }
 
-const api = {recordSlate, attachFile, addResult, skipContest, removeSlate, mount, paint, syncNow, dueList, markDue,
+const api = {recordSlate, attachFile, addResult, skipContest, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
