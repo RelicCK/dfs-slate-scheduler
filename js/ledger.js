@@ -31,7 +31,7 @@ const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Uploa
 /* Sim Savant lineup sets (DraftKings upload files filled by Sim Savant), kept per slate for backtests. */
 const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_lowest','Diversified, lowest penalty','Lowest'], ['ss_low','Diversified, low penalty','Low'],
   ['ss_medium','Diversified, medium penalty','Medium'], ['ss_high','Diversified, high penalty','High'], ['ss_highest','Diversified, highest penalty','Highest'],
-  ['ss_rec','Coverage, recommended dupe mitigation','Recommended']];
+  ['ss_rec','Coverage + rec dupes','Coverage + rec dupes']];
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
