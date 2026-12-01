@@ -64,8 +64,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
 @keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
 #ledgerBox a{color:var(--accent)}
+#ledgerBox .lgpend{border:1px dashed var(--line);border-radius:8px;padding:4px 8px 8px;margin-top:6px}
 #ledgerBox .chip{font-size:12px;padding:3px 7px;border-radius:7px}
-#ledgerBox a.chip.ok{border:1px solid color-mix(in srgb,var(--good) 50%,var(--line));text-decoration:none;color:var(--good)}
+#ledgerBox .chip.ok{border-color:color-mix(in srgb,var(--good) 50%,var(--line));color:var(--good)}
+#ledgerBox .chipw{display:inline-flex;align-items:center;gap:2px}
+#ledgerBox .chipdl{font-size:13px;padding:2px 4px;text-decoration:none}
 .lgs{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
 .lgdue{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:10px;padding:9px 11px;margin-top:4px}
 .lgdue .lgs:first-of-type{border-top:none;margin-top:0;padding-top:0}
@@ -116,7 +119,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=23"></script>
-<script src="js/ledger.js?v=6"></script>
+<script src="js/ledger.js?v=7"></script>
 <script src="js/entry-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
@@ -210,8 +213,8 @@ async function readFiles(files, forced){
     // finished contest standings (DraftKings zip or CSV) go to the contest ledger
     if(!forced && window.Ledger && /\.zip$/i.test(f.name)){ try{ const r = await Ledger.addResult(f); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msg)+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
     const t = await f.text();
-    // a Sim Savant set (DraftKings upload file named like top_1_diversified_-_low_penalty.csv) goes to its slate in the ledger
-    if(!forced && window.Ledger && Ledger.setKind && Ledger.setKind(f.name)){ try{ const r = await Ledger.addSetAuto(f); if(r && r.ok){ $('msg').innerHTML = '<span class="good">'+esc(r.msg)+'</span>'; continue; } }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; continue; } }
+    // a Sim Savant set (a DraftKings upload file for an earlier slate still missing sets) is queued on its slate in the ledger
+    if(!forced && window.Ledger && Ledger.addSetAuto){ try{ const r = await Ledger.addSetAuto(f); if(r && r.ok){ $('msg').innerHTML = '<span class="good">'+esc(r.msg)+'</span>'; continue; } }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; continue; } }
     if(!forced && window.Ledger && /^\uFEFF?"?Rank"?,/i.test(t.slice(0,200)) && /EntryId/i.test(t.slice(0,300))){ try{ const r = await Ledger.addResult(f); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msg)+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
     const k = forced || sniff(f.name, t); if(k) setFile(k, f.name, t); else $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': not a Sim Savant pool or DraftKings entries file.</span>'; }
 }
