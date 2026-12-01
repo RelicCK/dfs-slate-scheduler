@@ -110,4 +110,8 @@ if(process.argv[4]){
 // min salary: lineups below the floor are skipped (no salary column -> kept)
 { const sp = P.parsePool(csv([['PG','SG','SF','Proj','Top 1%','Salary'],['1','2','3','1','3%','48000'],['4','5','6','1','2%','49500'],['7','8','9','1','1%','50000']]));
   t('min salary floor', P.pick(sp,null,{n:3, minSal:49000}).picks.map(x=>x.i).join()==='1,2' && P.pick(sp,null,{n:3}).picks.length===3); }
+// sort by: Top 0.1% or ROI instead of Top 1%
+{ const sp = P.parsePool(csv([['PG','SG','SF','Proj','Top 1%','Top 0.1%','ROI'],['1','2','3','1','3%','0.1%','5'],['4','5','6','1','2%','0.3%','9'],['7','8','9','1','1%','0.2%','7']]));
+  const o = s => P.pick(sp,null,{n:1, sortBy:s}).picks[0].i;
+  t('sort by Top 1% / Top 0.1% / ROI', o()===0 && o('top01')===1 && o('roi')===1 && P.pick(sp,null,{n:3, sortBy:'roi'}).picks.map(x=>x.i).join()==='1,2,0'); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

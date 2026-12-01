@@ -2,6 +2,7 @@
 
    Picks N lineups from a Sim Savant lineup pool with the rules the backtests settled on:
    - Priority: "Top 1%" descending. Ties: "Top 0.1%" descending, then pool file order.
+     Option sortBy 'top01' puts Top 0.1% first (ties Top 1%); 'roi' sorts by Sim Savant ROI.
    - Captain cap (showdown only): no captain in more than round(N x cap%) lineups.
    - Player cap: no player in more than round(N x cap%) lineups (captain or flex, counted once).
    - Uniques by player: every pair of picked lineups differs by at least U players, ignoring
@@ -100,8 +101,15 @@ function identity(pool, ent){
   return {how:'IDs', key: id=>'id:'+id};
 }
 
+// pool sort orders (missing values last, ties by file order)
+const dsc = k => (a,b) => (isNaN(b[k])?-1e9:b[k])-(isNaN(a[k])?-1e9:a[k]);
+const SORTS = {
+  top1: (a,b)=>dsc('top1')(a,b) || dsc('top01')(a,b) || a.i-b.i,
+  top01: (a,b)=>dsc('top01')(a,b) || dsc('top1')(a,b) || a.i-b.i,
+  roi: (a,b)=>dsc('roi')(a,b) || dsc('top1')(a,b) || a.i-b.i,
+};
 function pick(pool, ent, opt){
-  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, own:null}, opt||{});
+  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, sortBy:'top1', limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, own:null}, opt||{});
   // identity, sort order and per-row player keys don't depend on the options: kept on the pool for repeat runs (Backtest search)
   const memo = pool._memo || (pool._memo = new Map()); // ent -> {idf, ps}
   let mm = memo.get(ent||null); if(!mm){ mm = {idf: identity(pool, ent), ps: new Map(), pid: new Map()}; memo.set(ent||null, mm); }
@@ -126,8 +134,8 @@ function pick(pool, ent, opt){
       if(L && L.total!=null && L.total!=='') c = Math.min(c, lim(L.total));
       if(plus!=null || mult!=null){ const w = o.own(k); if(w){ const t = (isNaN(w.cpt)?0:w.cpt)+(isNaN(w.flex)?0:w.flex); c = Math.min(c, lim(fieldCap(t))); } }
       totMemo.set(k,c); } return totMemo.get(k); };
-  const sorted = pool._sorted || (pool._sorted = pool.rows.slice().sort((a,b)=>
-    (isNaN(b.top1)?-1e9:b.top1)-(isNaN(a.top1)?-1e9:a.top1) || (isNaN(b.top01)?-1e9:b.top01)-(isNaN(a.top01)?-1e9:a.top01) || a.i-b.i));
+  const sortBy = SORTS[o.sortBy] ? o.sortBy : 'top1', so = pool._sorted || (pool._sorted = {});
+  const sorted = so[sortBy] || (so[sortBy] = pool.rows.slice().sort(SORTS[sortBy]));
   // Uniqueness floor and min salary (a lineup with no salary in the file is kept)
   const ms = Number(o.minSal)||0;
   const order = o.uFloor>0 || ms>0 ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms)) : sorted;

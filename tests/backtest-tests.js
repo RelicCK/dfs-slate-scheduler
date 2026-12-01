@@ -44,4 +44,14 @@ const L1 = B.leaveOneOut([cand('rules',0.5,-0.5), cand('set',-0.2,0.4)], 'roi');
 t('leave one out: slate A judged by B (set wins B), slate B by A (rules win A)', L1.picks.map(p=>p.slate+':'+p.rules.name).join()==='A:set,B:rules' && Math.abs(B.summarize(L1.rows,'picker').roi - (-0.35))<1e-9, L1.picks);
 const fake = (maxN, n) => ({maxN, std:{entries:{length:n}}});
 t('contest size groups', B.sizeOf(fake(1, 90000))==='single' && B.sizeOf(fake(20, 4999))==='small' && B.sizeOf(fake(150, 5000))==='large');
+// editable grid
+t('grid: default size 540, custom lists multiply', B.grid('NFL').length===540 && B.gridSize({})===540 && B.grid('NFL',{cap:[35],player:[90],uniques:[2],floor:[0,20],fieldMult:[null],sort:['top1','top01']}).length===4 && B.grid('NFL',{sort:['top01']}).every(r=>r.sort==='top01'));
+// robust stats: one jackpot contest carries a setting
+const rowsOf = list => list.map(([slate, pay], i)=>({slate, key: slate+'|'+i, picker:{n:1, cost:1, pay, roi:pay-1, top1:0}}));
+const jack = B.slateAgg(rowsOf([['A',20],['A',0],['B',0],['C',0]])), steady = B.slateAgg(rowsOf([['A',1.2],['A',1.2],['B',1.2],['C',1.2]])), defA = B.slateAgg(rowsOf([['A',1],['A',1],['B',1],['C',1]]));
+const sj = B.aggStats(jack, defA), ss = B.aggStats(steady, defA);
+t('robust: jackpot ROI +400% but 0 without its best contest, 100% of payout from one contest', Math.abs(sj.roi-4)<1e-9 && Math.abs(sj.trim+1)<1e-9 && sj.jackpot===1 && sj.slatesBeat===1 && sj.slatesOf===3, sj);
+t('robust ranking prefers steady, plain ROI prefers jackpot', B.scoreOf(ss,'robust') > B.scoreOf(sj,'robust') && B.scoreOf(sj,'roi') > B.scoreOf(ss,'roi') && B.scoreOf(ss,'slates')>B.scoreOf(sj,'slates'));
+const H1 = B.holdout([{rules:'jack', agg:jack}, {rules:'steady', agg:steady}], defA, 'roi');
+t('holdout: plain ROI picks steady when A is held out, jackpot otherwise', H1.picks.map(p=>p.slate+':'+p.c.rules).join()==='A:steady,B:jack,C:jack' && H1.of===3 && H1.beat===1, H1.picks.map(p=>p.c.rules));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
