@@ -494,14 +494,27 @@ async function handleFiles(files){
   if(LS.get('autoSchedule', false)) scheduleAlerts(true);
 }
 
-// raw DraftKings and FanDuel entries files for the Lineup Picker page (this device only; last 4 days, newest 12)
+// raw DraftKings and FanDuel entries files for the Lineup Picker page: kept on this device (last 4 days, newest 12)
+// and, with Dupe Checker History sync set up, in your sync repo so the Picker finds them on your other devices too
+function storeEntryFiles(a){
+  a = a.filter(x=>x.at > Date.now()-4*86400e3).slice(0, 12);
+  while(a.length){ try{ localStorage.setItem('entryFiles', JSON.stringify(a)); break; }catch(e){ a.pop(); } }
+}
 function keepEntryFile(name, text){
   try{
     let a = LS.get('entryFiles', []).filter(x=>x.name!==name || x.text!==text);
     a.unshift({name, text, at:Date.now()});
-    a = a.filter(x=>x.at > Date.now()-4*86400e3).slice(0, 12);
-    while(a.length){ try{ localStorage.setItem('entryFiles', JSON.stringify(a)); break; }catch(e){ a.pop(); } }
+    storeEntryFiles(a);
   }catch(e){}
+  syncEntryFiles();
+}
+// send files that aren't in the sync repo yet (also catches files added before sync was set up)
+async function syncEntryFiles(){
+  if(!window.EntrySync || !EntrySync.configured()) return;
+  for(const f of LS.get('entryFiles', []).filter(x=>!x.synced)){
+    try{ if(await EntrySync.push(f.name, f.text, f.at)){ const a = LS.get('entryFiles', []); a.forEach(x=>{ if(x.name===f.name && x.text===f.text) x.synced = true; }); storeEntryFiles(a); } }
+    catch(e){ console.warn('Entries file sync failed:', e.message); return; }
+  }
 }
 
 // contest details (name, fee) for the Analytics page, kept 120 days after slates are pruned
@@ -1157,5 +1170,7 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 })();
 </script>
 <script src="js/ledger.js?v=1"></script>
+<script src="js/entry-sync.js?v=1"></script>
+<script>setTimeout(()=>{ try{ syncEntryFiles(); }catch(e){} }, 1500);</script>
 </body>
 </html>
