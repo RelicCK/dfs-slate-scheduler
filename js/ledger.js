@@ -350,7 +350,7 @@ async function addSlateFile(key, kind, file){
     if(meta.games.length){ out.date = meta.date; out.label = meta.label; out.games = meta.games; }
   }
   L.slates[key] = out; save(L);
-  return `Added ${KINDS[kind].toLowerCase()} to ${out.label}.`;
+  return `${(r.files||{})[kind] ? 'Replaced the' : 'Added'} ${KINDS[kind].toLowerCase()} ${(r.files||{})[kind] ? 'on' : 'to'} ${out.label}.`;
 }
 /* Add a Sim Savant set to a slate. kind: one of SETS, or null to tell it from the file name.
    The file must be a DraftKings upload / entries file holding your entry IDs on that slate. */
@@ -577,8 +577,10 @@ function paint(){
       <input type="text" id="lgL" placeholder="Slate, e.g. PHI@GB" autocapitalize="characters" spellcheck="false" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:150px">
       <button class="sm primary" id="lgGo">Choose standings files</button></div></div>`; }
   if(showAll) h += all.map(([k, r])=>`<div class="lgs"><div class="row" style="justify-content:space-between"><div class="small">${slateTitle(r)}</div><button class="sm" data-del="${esc(k)}">Delete</button></div>
-    <div class="tiny">${Object.entries(r.files||{}).filter(([kind,f])=>f && !/^ss_/.test(kind)).map(([kind,f])=>`<a href="#" data-dl="${esc(k)}|f|${esc(kind)}" title="${esc(f.name)}">${esc(KINDS[kind]||kind)} (${esc(kb(f.size))})</a>`).join(' · ') || '<span class="muted">no files</span>'}
-    ${['pool','proj','entries'].filter(x=>!(r.files||{})[x]).map(x=>` · <a href="#" data-addf="${esc(k)}|${x}">+ ${esc(KINDS[x].toLowerCase())}</a>`).join('')}${Object.values(r.contests||{}).length ? ` · <a href="#" data-add="${esc(k)}|">+ contest standings</a>` : ''}</div>
+    <div class="row" style="gap:4px;margin-top:2px">${['pool','proj','entries'].map(x=>{ const f = (r.files||{})[x];
+      return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(k)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(k)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
+        : `<button class="sm chip" data-addf="${esc(k)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(k)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
+    <div class="tiny muted" style="margin-top:2px">Tap a ✓ file to replace it, ↓ to download.${Object.values(r.contests||{}).length ? ` <a href="#" data-add="${esc(k)}|">+ contest standings</a>` : ''}</div>
     ${Object.values(r.contests||{}).map(x=>contestRow(k, x, false)).join('')}${r.site==='DK' || SETS.some(([s])=>(r.files||{})[s]) ? setsRow(k, r, false) : ''}</div>`).join('');
   box.innerHTML = h;
   const split = s => s.split('|');
