@@ -120,7 +120,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <h3>Find best settings</h3>
     <div class="row">
       <label class="small">Sport <select id="fSport"></select></label>
-      <label class="small">Contest size <select id="fSize"><option value="all">All contests</option></select></label>
+      <label class="small">Contest size <select id="fSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
       <label class="small">Rank by <select id="fBy"><option value="roi">ROI (fee-weighted)</option><option value="median">Median contest ROI</option></select></label>
       <button class="primary" id="find">Search</button>
     </div>
@@ -373,8 +373,10 @@ function viewOf(F0, g, by){
   const results = F0.results.map(R=>({rules:R.rules, rows:keep(R.rows)}));
   return {...F0, by, size: g, results, defRows: keep(F0.defRows), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length), loo: BC.leaveOneOut(results, by)};
 }
+// the dropdown lists every group from the start; after a search each shows its contest count (empty groups greyed out)
 function sizeOptions(){
   const F0 = FIND, cur = $('fSize').value || 'all';
+  if(!F0 || !BC.SIZES) return;
   const n = g => new Set(F0.defRows.filter(x=>g==='all' || x.size===g).map(x=>x.key)).size;
   $('fSize').innerHTML = [['all','All contests']].concat(BC.SIZES).map(([g, l])=>`<option value="${g}"${g===cur?' selected':''}${g!=='all' && !n(g)?' disabled':''}>${esc(l)} (${n(g)})</option>`).join('');
 }
