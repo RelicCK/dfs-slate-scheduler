@@ -541,6 +541,12 @@ function setsRow(key, r, due){
     ${pendingRows(key)}
     <div class="row" style="margin-top:4px">${have < SETS.length ? `<button class="sm${due && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && have < SETS.length ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && have < SETS.length ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
 }
+function filesRow(key, r, standings){
+  return `<div class="row" style="gap:4px;margin-top:2px">${['pool','proj','entries'].map(x=>{ const f = (r.files||{})[x];
+      return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(key)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
+        : `<button class="sm chip" data-addf="${esc(key)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(key)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
+    <div class="tiny muted" style="margin-top:2px">Tap a ✓ file to replace it, ↓ to download.${standings && Object.values(r.contests||{}).length ? ` <a href="#" data-add="${esc(key)}|">+ contest standings</a>` : ''}</div>`;
+}
 const slateTitle = r => `${esc(dayLabel(r.date))} · ${esc(r.site)}${r.sport?' '+esc(r.sport):''} · <b>${esc(r.label)}</b>`;
 function paint(){
   markDue();
@@ -558,8 +564,7 @@ function paint(){
         ${d.added.map(x=>contestRow(d.key, x, false)).join('')}
         <div class="row"><button class="sm primary" data-add="${esc(d.key)}|">Add ${d.added.length?'another contest':'results'}</button><button class="sm" data-skipall="${esc(d.key)}">${d.added.length?'Done with this slate':'Skip this slate'}</button></div>`;
       else h += d.open.map(x=>contestRow(d.key, x, true)).join('');
-      const lack = ['pool','proj'].filter(x=>!(d.rec.files||{})[x]);
-      if(lack.length) h += `<div class="small" style="margin:4px 0">Also for backtests: ${lack.map(x=>`<a href="#" data-addf="${esc(d.key)}|${x}">+ ${esc(KINDS[x].toLowerCase())}</a>`).join(' · ')} <span class="muted tiny">(the Sim Savant pool and projections for this slate)</span></div>`;
+      h += `<div class="small" style="margin-top:6px">Slate files <span class="muted tiny">(Sim Savant pool and projections, DK entries)</span></div>${filesRow(d.key, d.rec, false)}`;
       if(d.setsMissing.length) h += setsRow(d.key, d.rec, true);
       h += `</div>`;
     }
@@ -577,10 +582,7 @@ function paint(){
       <input type="text" id="lgL" placeholder="Slate, e.g. PHI@GB" autocapitalize="characters" spellcheck="false" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:150px">
       <button class="sm primary" id="lgGo">Choose standings files</button></div></div>`; }
   if(showAll) h += all.map(([k, r])=>`<div class="lgs"><div class="row" style="justify-content:space-between"><div class="small">${slateTitle(r)}</div><button class="sm" data-del="${esc(k)}">Delete</button></div>
-    <div class="row" style="gap:4px;margin-top:2px">${['pool','proj','entries'].map(x=>{ const f = (r.files||{})[x];
-      return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(k)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(k)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
-        : `<button class="sm chip" data-addf="${esc(k)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(k)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
-    <div class="tiny muted" style="margin-top:2px">Tap a ✓ file to replace it, ↓ to download.${Object.values(r.contests||{}).length ? ` <a href="#" data-add="${esc(k)}|">+ contest standings</a>` : ''}</div>
+    ${filesRow(k, r, true)}
     ${Object.values(r.contests||{}).map(x=>contestRow(k, x, false)).join('')}${r.site==='DK' || SETS.some(([s])=>(r.files||{})[s]) ? setsRow(k, r, false) : ''}</div>`).join('');
   box.innerHTML = h;
   const split = s => s.split('|');
