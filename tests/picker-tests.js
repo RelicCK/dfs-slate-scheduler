@@ -92,6 +92,14 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   t('FanDuel single game: STAR and PRO count toward the total', fdo('5-1').cpt===10 && fdo('5-1').flex===54);
   const clo = P.parseProjections(csv([['Name','DFS ID','Salary','Proj','Own'],['B','77','5000','20','12.5%']]), k=>k);
   t('classic projections: one Own column', clo('77').flex===12.5 && isNaN(clo('77').cpt)); }
+// entries files synced between devices: index keeps newest first, no duplicates, 7 days, 40 files
+{ const ES = require('../js/entry-sync.js'), now = 1e12, day = 86400e3;
+  let f = ES.addToIndex([{name:'a',hash:'h1',at:now-day},{name:'old',hash:'h0',at:now-8*day}], {name:'b',hash:'h2',at:now}, now);
+  t('entries index: newest first, old files dropped', f.map(x=>x.hash).join()==='h2,h1', f);
+  f = ES.addToIndex(f, {name:'a2',hash:'h1',at:now+1}, now+1);
+  t('entries index: same file again moves to the top once', f.map(x=>x.hash).join()==='h1,h2' && f[0].name==='a2', f);
+  let big = []; for(let i=0;i<45;i++) big = ES.addToIndex(big, {name:'f'+i, hash:'x'+i, at:now+i}, now+i);
+  t('entries index: newest 40 kept', big.length===40 && big[0].hash==='x44'); }
 if(process.argv[4]){
   const [pf, ef, xf] = process.argv.slice(2);
   const p = P.parsePool(fs.readFileSync(pf,'utf8')), e = P.parseEntries(fs.readFileSync(ef,'utf8'));

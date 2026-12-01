@@ -112,6 +112,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=22"></script>
 <script src="js/ledger.js?v=1"></script>
+<script src="js/entry-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
@@ -170,7 +171,24 @@ function useSaved(){
   if(typeof PC.matchSavedEntries !== 'function') return; // an old cached script: skip auto-match instead of failing
   let m = null; try{ m = PC.matchSavedEntries(S.pool, saved); }catch(e){}
   if(m){ S.ent = m.ent; S.entName = m.file.name; S.entText = m.file.text; S.entAuto = true; if(!$('oN').dataset.user) $('oN').value = m.ent.entries.length || ''; }
-  else if(S.entAuto){ S.ent = null; S.entName = ''; S.entText = ''; S.entAuto = false; }
+  else { if(S.entAuto){ S.ent = null; S.entName = ''; S.entText = ''; S.entAuto = false; } useRemote(saved); }
+}
+// nothing on this device matches: look in the sync repo for entries files added on your other devices
+async function useRemote(saved){
+  if(!window.EntrySync || !EntrySync.configured() || !S.pool) return;
+  const pool = S.pool; S.remoteLook = 'Looking for the entries file in your synced files…'; renderFiles();
+  try{
+    const files = await EntrySync.remoteFiles(saved.map(x=>x.text));
+    if(S.pool!==pool || (S.ent && !S.entAuto)) return; // a different pool or a file you chose meanwhile
+    const m = files.length ? PC.matchSavedEntries(S.pool, files) : null;
+    if(m){
+      S.ent = m.ent; S.entName = m.file.name; S.entText = m.file.text; S.entAuto = true; if(!$('oN').dataset.user) $('oN').value = m.ent.entries.length || '';
+      try{ let a = JSON.parse(localStorage.getItem('entryFiles')||'[]').filter(x=>x.text!==m.file.text); a.unshift({name:m.file.name, text:m.file.text, at:m.file.at||Date.now(), synced:true});
+        a = a.filter(x=>x.at > Date.now()-4*86400e3).slice(0,12); while(a.length){ try{ localStorage.setItem('entryFiles', JSON.stringify(a)); break; }catch(e){ a.pop(); } } }catch(e){}
+      applySport(); queueLedger(); run();
+    }
+  }catch(e){ console.warn('Synced entries lookup failed:', e.message); }
+  finally{ if(S.pool===pool){ S.remoteLook = ''; renderFiles(); } }
 }
 function sniff(name, text){
   const head = text.slice(0, 2000);
@@ -218,6 +236,7 @@ function renderFiles(){
   u('uPool', !!S.pool, S.pool ? S.poolName+' · '+S.pool.rows.length.toLocaleString()+' lineups · '+S.pool.slots.join(' ') : '');
   const contests = S.ent ? new Set(S.ent.entries.map(e=>e.contestId)).size : 0;
   u('uEnt', !!S.ent, S.ent ? (S.entAuto?'From Slate Locks: ':'')+S.entName+' · '+S.ent.entries.length+' entries in '+contests+' contest'+(contests===1?'':'s') : '');
+  if(!S.ent && S.remoteLook) $('uEnt').querySelector('.fn').textContent = S.remoteLook;
 }
 
 function run(){
@@ -236,7 +255,7 @@ function run(){
   if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
   if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
   if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
-  if(!S.ent) warns.push('No entries file for this slate yet. Add it on the Slate Locks page (on this device) or here, to fill in entry IDs and show player names.');
+  if(!S.ent) warns.push('No entries file for this slate yet. Add it on Slate Locks (on any device once Dupe Checker History sync is on) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
   $('sportNote').textContent = S.sport ? S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 75%, Uniqueness floor and field rule off by default, from the NBA backtest.' : 'the defaults below.') : '';
   $('status').textContent = (S.sport ? S.sport+' · ' : '')+res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
