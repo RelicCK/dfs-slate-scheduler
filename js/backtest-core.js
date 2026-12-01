@@ -202,6 +202,6 @@ function leaveOneOut(results, by){
   return {rows, picks, slates: slates.length};
 }
 
-const api = {parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

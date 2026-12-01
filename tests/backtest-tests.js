@@ -37,4 +37,9 @@ t('played ROI is a number, cost = 2 x $5', out[0].played.cost===10 && isFinite(o
 const mx = B.runSlate(slate, [Cn], [rec], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'max');
 t('max mode picks the contest max (3)', mx[0].picker.n===3 && mx[0].want===3, mx[0].picker);
 const s = B.summarize(out, 'played'); t('summary', s.contests===1 && s.n===2 && Math.abs(s.roi - out[0].played.roi)<1e-9);
+// leave one slate out: rules and a Sim Savant set as candidates
+const R_ = (roi, n=1) => ({n, cost:n, pay:n*(1+roi), roi, cashed:0, top1:0, best:1});
+const cand = (name, a, b) => ({rules:{name}, rows:[{slate:'A', key:'A|1', played:R_(0), picker:R_(a)}, {slate:'B', key:'B|1', played:R_(0), picker:R_(b)}]});
+const L1 = B.leaveOneOut([cand('rules',0.5,-0.5), cand('set',-0.2,0.4)], 'roi');
+t('leave one out: slate A judged by B (set wins B), slate B by A (rules win A)', L1.picks.map(p=>p.slate+':'+p.rules.name).join()==='A:set,B:rules' && Math.abs(B.summarize(L1.rows,'picker').roi - (-0.35))<1e-9, L1.picks);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

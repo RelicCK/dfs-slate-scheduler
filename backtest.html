@@ -135,7 +135,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=23"></script>
 <script src="js/ledger.js?v=7"></script>
-<script src="js/backtest-core.js?v=3"></script>
+<script src="js/backtest-core.js?v=4"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -313,7 +313,7 @@ function downloadCSV(){
 
 // ---------- find best settings ----------
 function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
-const short = r => `${r.cap}% / ${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`;
+const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${r.cap}% / ${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`;
 // how many rules differ from the sport's defaults (ties go to the setting closest to the defaults)
 const dist = (sp, r) => { const d = BC.defaults(sp); return ['cap','player','uniques','floor','fieldMult'].filter(k=>String(d[k]==null?'':d[k] || (k==='floor'?0:''))!==String(r[k]==null?'':r[k] || (k==='floor'?0:''))).length; };
 let FIND = null;
@@ -326,15 +326,26 @@ async function loadItems(sport, say){
       const s = await slateOf(r); if(s.skip){ continue; }
       if((s.sport||r.sport)!==sport) continue;
       const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){} }
-      if(cs.length) items.push({r, s, cs, recs: Object.values(r.contests||{}), cache: new Map()});
+      if(cs.length) items.push({r, s, cs, recs: Object.values(r.contests||{}), cache: new Map(), sets: await setsOf(r)});
     }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
   }
   return {items, notes};
 }
-function scoreSet(items, rules, mode){
+function scoreRules(items, rules, mode){
   const rows = [];
-  for(const it of items) for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.r.key, played: x.played, picker: x.picker});
+  for(const it of items) for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.r.key, key: it.r.key+'|'+x.C.id, played: x.played, picker: x.picker});
   return rows;
+}
+// each saved Sim Savant set as a candidate: its lineups in the contests it has entries for (always "as played", so the lineup count is the set's)
+function setCandidates(items){
+  const out = [];
+  for(const [k] of (window.Ledger ? Ledger.SETS : [])){
+    const rows = [];
+    for(const it of items){ const st = it.sets.find(x=>x[0]===k); if(!st) continue;
+      for(const C of it.cs){ const sc = BC.scoreSet(st[1], C, it.s); if(sc && sc.n) rows.push({slate: it.r.key, key: it.r.key+'|'+C.id, played: BC.playedOf(C), picker: sc}); } }
+    if(rows.length) out.push({rules: {set: k}, rows});
+  }
+  return out;
 }
 $('find').onclick = async ()=>{
   if(busy) return; busy = true; $('find').disabled = $('run').disabled = true; saveRules();
@@ -346,11 +357,11 @@ $('find').onclick = async ()=>{
     if(!items.length){ $('fmsg').textContent = 'No '+sport+' slates with a pool and standings to search.'; $('fout').innerHTML = ''; return; }
     const combos = BC.grid(sport), results = []; let t0 = Date.now();
     for(let i=0;i<combos.length;i++){
-      results.push({rules: combos[i], rows: scoreSet(items, combos[i], mode)});
+      results.push({rules: combos[i], rows: scoreRules(items, combos[i], mode)});
       if(Date.now()-t0 > 120){ say(`Testing settings ${i+1} of ${combos.length} on ${items.length} slates…`, 0.2+0.8*i/combos.length); await tick(); t0 = Date.now(); }
     }
-    const def = BC.defaults(sport), defRows = scoreSet(items, def, mode);
-    FIND = {sport, by, mode, items: items.length, results, def, defRows, loo: BC.leaveOneOut(results, by)};
+    const def = BC.defaults(sport), defRows = scoreRules(items, def, mode), sets = setCandidates(items);
+    FIND = {sport, by, mode, items: items.length, results, def, defRows, sets, loo: BC.leaveOneOut(results, by)};
     say('', 1); renderFind();
   }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('find').disabled = $('run').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
@@ -364,7 +375,7 @@ function renderFind(){
     const g = groupsM.get(k); const d = dist(F.sport, R.rules);
     if(!g) groupsM.set(k, {R, sum, d, same: 1}); else { g.same++; if(d < g.d){ g.R = R; g.d = d; } } }
   const list = [...groupsM.values()].sort((a,b)=>(BC.metricOf(b.sum, F.by)??-1e9)-(BC.metricOf(a.sum, F.by)??-1e9) || a.d-b.d);
-  const beatDef = R => { let w=0, of=0; const dm = new Map(F.defRows.map((x,i)=>[i,x])); R.rows.forEach((x,i)=>{ const d = dm.get(i); if(!d || !x.picker.n || !d.picker.n) return; of++; if(x.picker.roi > d.picker.roi + 1e-9) w++; }); return w+'/'+of; };
+  const beatDef = R => { let w=0, of=0; const dm = new Map(F.defRows.map(x=>[x.key,x])); R.rows.forEach(x=>{ const d = dm.get(x.key); if(!d || !x.picker.n || !d.picker.n) return; of++; if(x.picker.roi > d.picker.roi + 1e-9) w++; }); return w+'/'+of; };
   const row = (name, R, sum, extra, cls2) => `<tr${cls2?' class="'+cls2+'"':''}><td>${name}</td><td class="n"><b class="${cls(sum.roi)}">${pct(sum.roi)}</b></td><td class="n">${pct(sum.median)}</td><td class="n">${sum.top1}</td><td class="n">${R ? beatDef(R) : '–'}</td><td class="n">${R ? (w=>w.w+'/'+w.of)(BC.wins(R.rows,'picker')) : '–'}</td><td class="n">${extra||''}</td></tr>`;
   const top = list.slice(0, 12).map((g,i)=>row(`<b>${esc(short(g.R.rules))}</b>${g.same>1?`<span class="tiny">same result as ${g.same-1} other setting${g.same===2?'':'s'}</span>`:''}`, g.R, g.sum,
     `<button class="sm${i===0?' primary':''}" data-use="${esc(JSON.stringify(g.R.rules))}">Use</button>`)).join('');
@@ -389,7 +400,50 @@ function renderFind(){
     ${verdict ? '<div class="small" style="margin-top:8px"><b>'+esc(verdict)+'</b></div>' : ''}
     ${stable.length ? `<div class="note">Winners in the leave-one-slate-out check: ${stable.slice(0,4).map(([k,n])=>esc(k)+' ('+n+' of '+L.picks.length+')').join(', ')}. The same winner most of the time means the result is steady.</div>` : ''}
     ${small}
-    <div class="msg" id="useMsg"></div>`;
+    <div class="msg" id="useMsg"></div>
+    ${setsVsRules(F, list[0] && list[0].R, beatDef)}`;
+}
+/* The saved Sim Savant sets against the rule search: head to head on the contests every set has, with its own
+   leave-one-slate-out check, then each set on all of its own contests. */
+function setsVsRules(F, best, beatDef){
+  if(!F.sets.length) return `<div class="note" style="margin-top:10px">No Sim Savant sets saved on these ${esc(F.sport)} slates yet. Add them in the Contest ledger on the Picker and they'll be compared here too.</div>`;
+  const only = (R, keys) => ({rules: R.rules, rows: R.rows.filter(x=>keys.has(x.key))});
+  const name = k => (SETCOL[k]||{}).short||k;
+  const row = (label, R, extra) => { const sum = BC.summarize(R.rows, 'picker'); return `<tr><td>${label}</td><td class="n"><b class="${cls(sum.roi)}">${pct(sum.roi)}</b></td><td class="n">${pct(sum.median)}</td><td class="n">${sum.top1}</td><td class="n">${R.def ? '–' : beatDef(R)}</td><td class="n">${(w=>w.w+'/'+w.of)(BC.wins(R.rows,'picker'))}</td><td class="n">${extra||''}</td></tr>`; };
+  const youRow = rows => { const y = BC.summarize(rows, 'played'); return `<tr><td><b>You</b> <span class="tiny">your real entries</span></td><td class="n"><b class="${cls(y.roi)}">${pct(y.roi)}</b></td><td class="n">${pct(y.median)}</td><td class="n">${y.top1}</td><td class="n">–</td><td class="n">–</td><td></td></tr>`; };
+  const head = '<thead><tr><th>Lineups from</th><th class="n">ROI</th><th class="n">Median</th><th class="n">Top 1%</th><th class="n">Beat defaults</th><th class="n">Beat you</th><th class="n">Rank</th></tr></thead>';
+  let h = `<h3 style="margin-top:18px">Sim Savant sets vs the rules</h3>`;
+  // head to head: contests that every saved set has lineups in
+  let common = null; for(const S of F.sets){ const k = new Set(S.rows.map(x=>x.key)); common = common ? new Set([...common].filter(x=>k.has(x))) : k; }
+  if(common && common.size){
+    const grid = F.results.map(R=>only(R, common)), sets = F.sets.map(R=>only(R, common)), all = grid.concat(sets);
+    const m = R => BC.metricOf(BC.summarize(R.rows,'picker'), F.by) ?? -1e9;
+    const ranked = all.map(R=>({R, v:m(R)})).sort((a,b)=>b.v-a.v);
+    const rankOf = R => { const v = m(R); return 1 + ranked.filter(x=>x.v > v + 1e-12).length; }; // ties share the best rank
+    const topGrid = grid.slice().sort((a,b)=>m(b)-m(a) || dist(F.sport,a.rules)-dist(F.sport,b.rules))[0];
+    const def = only({rules: F.def, rows: F.defRows}, common); def.def = true;
+    const slates = new Set([...common].map(k=>k.split('|').slice(0,-1).join('|'))).size;
+    const L = BC.leaveOneOut(all, F.by), lsum = L.rows.length ? {rules:{}, rows:L.rows, def:true} : null;
+    const lp = {}; for(const p of L.picks){ const k = short(p.rules); lp[k] = (lp[k]||0)+1; }
+    h += `<div class="small">Head to head on the ${common.size} contest${common.size===1?'':'s'} (${slates} slate${slates===1?'':'s'}) that have all ${F.sets.length} saved set${F.sets.length===1?'':'s'}, ranked by ${F.by==='median'?'median contest ROI':'ROI'} among all ${all.length} candidates (every rule setting plus the sets).</div>
+      <div class="tw" style="margin-top:8px"><table>${head}<tbody>
+      ${sets.slice().sort((a,b)=>m(b)-m(a)).map(R=>row('<b>'+esc(name(R.rules.set))+'</b> <span class="tiny">'+esc((SETCOL[R.rules.set]||{}).name||'')+'</span>', R, '#'+rankOf(R)+' of '+all.length)).join('')}
+      ${row('<b>Best rules</b> <span class="tiny">'+esc(short(topGrid.rules))+'</span>', topGrid, '#'+rankOf(topGrid))}
+      ${row('<b>Picker defaults</b> <span class="tiny">'+esc(short(F.def))+'</span>', def, '')}
+      ${youRow(def.rows)}
+      ${lsum && slates>=2 ? row('<b>Leave-one-slate-out</b> <span class="tiny">best of rules and sets, picked without each slate</span>', lsum, '') : ''}
+      </tbody></table></div>
+      ${slates>=2 && L.picks.length ? `<div class="note">Leave-one-slate-out winners: ${Object.entries(lp).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k,n])=>esc(k)+' ('+n+' of '+L.picks.length+')').join(', ')}.</div>` : ''}`;
+  } else h += `<div class="small">No contest has all ${F.sets.length} saved sets yet, so there's no head to head. Each set on its own contests:</div>`;
+  // each set on all of its own contests, against the rules on the same contests
+  const defAll = {rules: F.def, rows: F.defRows};
+  h += `<div class="tw" style="margin-top:8px"><table><thead><tr><th>Set (its own contests)</th><th class="n">Contests</th><th class="n">Set ROI</th><th class="n">Best rules</th><th class="n">Defaults</th><th class="n">You</th><th class="n">Beat defaults</th></tr></thead><tbody>${
+    F.sets.map(S=>{ const keys = new Set(S.rows.map(x=>x.key)), ss = BC.summarize(S.rows,'picker');
+      const b = best ? BC.summarize(only(best, keys).rows,'picker') : null, d = BC.summarize(only(defAll, keys).rows,'picker'), y = BC.summarize(only(defAll, keys).rows,'played');
+      const c = v => `<td class="n"><b class="${cls(v)}">${pct(v)}</b></td>`;
+      return `<tr><td><b>${esc(name(S.rules.set))}</b></td><td class="n">${ss.contests}</td>${c(ss.roi)}${c(b && b.roi)}${c(d.roi)}${c(y.roi)}<td class="n">${beatDef(S)}</td></tr>`; }).join('')}</tbody></table></div>
+    <div class="note">Sets are scored with the lineups Sim Savant filled for your entries, each taking the place of one of your entries, the same way as the Picker's. "Best rules" is the top rule setting above. A set saved on only a few slates says little yet.</div>`;
+  return h;
 }
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
   const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
