@@ -63,6 +63,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
 .apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
 @keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+#ledgerBox a{color:var(--accent)}
 .lgs{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
 .lgdue{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:10px;padding:9px 11px;margin-top:4px}
 .lgdue .lgs:first-of-type{border-top:none;margin-top:0;padding-top:0}
@@ -113,7 +114,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=22"></script>
-<script src="js/ledger.js?v=3"></script>
+<script src="js/ledger.js?v=4"></script>
 <script src="js/entry-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
