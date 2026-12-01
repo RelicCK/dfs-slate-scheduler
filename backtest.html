@@ -65,6 +65,15 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .gbox .opts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 input[type=text]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
 input.bad{border-color:var(--warn)}
+.m3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:760px){.m3{grid-template-columns:minmax(0,1fr)}}
+.mcol{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.mcol.on{border-color:var(--accent)}
+.mcol .mh{font-weight:700;font-size:13.5px}
+.mcall{font-size:13px;font-weight:600;margin-top:4px}.mcall.switch{color:var(--good)}.mcall.few{color:var(--warn)}
+.mcol ol{margin:6px 0 0;padding-left:20px;font-size:12px}
+.mcol li{margin:4px 0}.mcol .mr{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.mcol .mr em{font-style:normal;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mcol li.star{background:var(--soft);border-radius:4px}
 textarea.exptxt{display:block;width:100%;height:220px;margin-top:6px;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px}
 details.more{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
 details.more[open] summary{margin-bottom:8px}
@@ -522,17 +531,23 @@ function renderFind(){
     ${ref('<b>Picker defaults</b>', V.dst)}${ref('<b>You</b> <span class="tiny">your real entries</span>', yst)}</tbody></table></div>
     <div class="note">${V.cands.length.toLocaleString()} distinct results from ${FIND.results.length.toLocaleString()} settings on ${you.contests} contests over ${H.slates} slate${H.slates===1?'':'s'} (${FIND.mode==='max'?'contest max entries':'your entries'}). "Holdout picks" counts how often a setting won when one slate was hidden: a setting picked most of the time is steady; picks spread over many settings means the ranking is mostly noise.</div>
     <div class="msg" id="useMsg"></div>`;
-  // 3. which ranking holds up
-  const mrows = BC.METHODS.map(([m, t])=>{ const h = m===V.meth ? H : BC.holdout(V.cands, V.defAgg, m, V.tie);
-    return `<tr${m===V.meth?' class="hi"':''}><td>${esc(t)}${m===V.meth?' <span class="tiny">(showing)</span>':''}</td><td class="n"><b class="${cls(h.roi)}">${pct(h.roi)}</b></td><td class="n">${pct(h.def.roi)}</td><td class="n">${h.of?h.beat+' / '+h.of:'–'}</td></tr>`; }).join('');
-  const methods = H.slates >= 2 ? `<h3 style="margin-top:16px">Which ranking holds up</h3>
-    <div class="tw"><table><thead><tr><th>Rank by</th><th class="n">Holdout ROI</th><th class="n">Defaults, same slates</th><th class="n">Slates beat defaults</th></tr></thead><tbody>${mrows}</tbody></table></div>
-    <div class="note">Each row hides one slate at a time, picks the top setting from the rest with that ranking, and scores it on the hidden slate. Use the ranking that does best here in "Rank by".</div>` : '';
+  // 3. all three rankings side by side (showdown is boom or bust, so each tells a different story)
+  const T = threeWays(V), mval = (c, m) => m==='slates' ? c.st.slatesBeat+'/'+c.st.slatesOf : pct(m==='roi' ? c.st.roi : c.st.trim);
+  const callTxt = v => v.kind==='switch' ? 'Switch ('+v.conf.toLowerCase()+' confidence)' : v.kind==='few' ? 'Not enough slates' : 'Keep defaults';
+  const cols = BC.METHODS.map(([m, t])=>{ const W = T.by[m], h = W.H;
+    return `<div class="mcol${m===V.meth?' on':''}"><div class="mh">${esc(t)}</div>
+      <div class="tiny muted">${h.slates>=2 ? `Holdout <b class="${cls(h.roi)}">${pct(h.roi)}</b> vs ${pct(h.def.roi)} defaults · beat ${h.beat}/${h.of} slates` : 'Holdout needs 2+ slates'}</div>
+      <div class="mcall ${W.ver.kind}">${callTxt(W.ver)}</div>
+      <ol>${W.list.slice(0,10).map(c=>`<li${T.all3.includes(c)?' class="star"':''}><div class="mr"><span>${T.all3.includes(c)?'★ ':''}${label(V.sport, c.rules)}</span><em class="${m==='slates'?'':cls(m==='roi'?c.st.roi:c.st.trim)}">${mval(c, m)}</em></div></li>`).join('')}</ol></div>`; }).join('');
+  const agree = T.all3.length ? `<div class="small" style="margin-top:8px"><b>★ In the top 10 of all three:</b></div><div class="tw" style="margin-top:4px"><table><thead><tr><th>Settings</th><th class="n">ROI</th><th class="n">ROI w/o best</th><th class="n">Slates beat</th><th class="n">Top 1%</th><th></th></tr></thead><tbody>${T.all3.map(c=>`<tr><td>${label(V.sport, c.rules)}</td><td class="n">${pct(c.st.roi)}${jackTag(c.st)}</td><td class="n">${pct(c.st.trim)}</td><td class="n">${c.st.slatesBeat}/${c.st.slatesOf}</td><td class="n">${c.st.top1}</td><td class="n">${useBtn(c.rules, false)}</td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="small" style="margin-top:8px">No setting is in the top 10 of all three. When the rankings disagree, the leaders are mostly riding one or two big finishes.</div>`;
+  const methods = `<h3 style="margin-top:16px">All three rankings</h3><div class="m3">${cols}</div>${agree}
+    <div class="note">Plain ROI rewards the big hits; ROI without the best contest takes each setting's single biggest finish out; slates beating the defaults counts how often it did better, however small. Each holdout hides one slate at a time, picks that ranking's winner from the rest, and scores it on the hidden slate. A setting near the top of all three is the steadiest bet. "Rank by" sets which one leads the page.</div>`;
   const small = H.slates < 10 ? `<div class="note warn">Only ${H.slates} ${esc(V.sport)}${esc(sizeLbl)} slate${H.slates===1?'':'s'}. One big finish can decide the ranking; give it 10 or more slates before trusting a switch.</div>` : '';
   // 4. details, folded
   const fold = (title, html) => html ? `<details class="more"><summary>${title}</summary>${html}</details>` : '';
   const exp = `<div class="row" style="margin-top:12px"><button class="sm primary" data-exp="copy">Copy results</button><button class="sm" data-exp="csv">Download CSV</button><span class="tiny muted">Copy gives a short summary to paste into the chat; the CSV has every setting.</span></div><div class="msg" id="expMsg"></div>`;
-  $('fout').innerHTML = exp + verdict + small + table + methods +
+  $('fout').innerHTML = exp + verdict + small + methods + table +
     (V.size==='all' ? fold('By contest size', sizeOverview(FIND, V.meth)) : '') +
     fold('Min salary', minSalTable(V)) +
     fold('Sim Savant sets vs the rules', setsVsRules(V));
@@ -596,6 +611,19 @@ function setsVsRules(V){
   h += `<div class="note">Sets are scored with the lineups Sim Savant filled for your entries, each taking the place of one of your entries, the same way as the Picker's. A set saved on only a few slates says little yet.</div>`;
   return h;
 }
+// the three rankings over the same candidates: each one's order, holdout and call, plus settings in every top 10
+function threeWays(V){
+  const by = {};
+  for(const [m] of BC.METHODS){
+    const list = V.cands.slice().sort((a,b)=>BC.scoreOf(b.st,m)-BC.scoreOf(a.st,m) || a.d-b.d);
+    const H = m===V.meth ? V.H : BC.holdout(V.cands, V.defAgg, m, V.tie);
+    by[m] = {list, H, ver: verdictOf({...V, cands: list, H})};
+  }
+  const tops = BC.METHODS.map(([m])=>by[m].list.slice(0,10));
+  const rank = c => tops.reduce((s,t)=>s+t.indexOf(c), 0);
+  const all3 = tops[0].filter(c=>tops.every(t=>t.includes(c))).sort((a,b)=>rank(a)-rank(b));
+  return {by, all3};
+}
 /* --- export: a compact text summary to paste into a chat, and a CSV of every setting --- */
 const txtRules = (sp, r) => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : label(sp, r).replace(/<[^>]+>/g,'');
 const p0 = v => v==null || !isFinite(v) ? '-' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
@@ -611,10 +639,12 @@ function exportText(V){
   out.push(`CALL: ${ver.kind==='switch' ? 'SWITCH ('+ver.conf+' confidence) to '+txtRules(F.sport, ver.top.rules) : ver.kind==='few' ? 'NOT ENOUGH SLATES' : 'KEEP DEFAULTS'}`);
   if(H.slates>=2) out.push(`Holdout: ${p0(H.roi)} vs defaults ${p0(H.def.roi)} on the same slates; beat defaults ${H.beat}/${H.of} slates.`);
   out.push(`Defaults all slates: ROI ${p0(V.dst.roi)}, w/o best ${p0(V.dst.trim)}, top1% ${V.dst.top1}. You: ROI ${p0(you.roi)}, top1% ${you.top1}.`);
-  if(H.slates>=2){ out.push('', 'WHICH RANKING HOLDS UP (holdout ROI | defaults same slates | slates beat)');
-    for(const [m] of BC.METHODS){ const h = m===V.meth ? H : BC.holdout(V.cands, V.defAgg, m, V.tie); out.push(`- ${methName(m)}: ${p0(h.roi)} | ${p0(h.def.roi)} | ${h.beat}/${h.of}`); } }
-  out.push('', `TOP 20 (ROI w/o best | ROI | slates beat defaults | top1% | % payout from best contest | holdout picks | same-lineup settings)`);
-  V.cands.slice(0,20).forEach((c,i)=>out.push(`${i+1}. ${txtRules(F.sport, c.rules)} | ${p0(c.st.trim)} | ${p0(c.st.roi)} | ${c.st.slatesBeat}/${c.st.slatesOf} | ${c.st.top1} | ${c.st.pay>0?Math.round(c.st.jackpot*100)+'%':'-'} | ${V.picks.get(c)||0} | ${c.same}`));
+  const T = threeWays(V);
+  for(const [m] of BC.METHODS){ const W = T.by[m], h = W.H;
+    out.push('', `RANKED BY ${methName(m).toUpperCase()}: ${W.ver.kind==='switch' ? 'switch ('+W.ver.conf+')' : W.ver.kind==='few' ? 'not enough slates' : 'keep defaults'}`+(h.slates>=2 ? `; holdout ${p0(h.roi)} vs defaults ${p0(h.def.roi)}, beat ${h.beat}/${h.of} slates` : ''));
+    out.push('  # settings | ROI | ROI w/o best | slates beat defaults | top1% | % payout from best contest | same-lineup settings');
+    W.list.slice(0,10).forEach((c,i)=>out.push(`  ${i+1}. ${T.all3.includes(c)?'* ':''}${txtRules(F.sport, c.rules)} | ${p0(c.st.roi)} | ${p0(c.st.trim)} | ${c.st.slatesBeat}/${c.st.slatesOf} | ${c.st.top1} | ${c.st.pay>0?Math.round(c.st.jackpot*100)+'%':'-'} | ${c.same}`)); }
+  out.push('', 'IN THE TOP 10 OF ALL THREE (*): '+(T.all3.length ? T.all3.map(c=>txtRules(F.sport, c.rules)).join(' || ') : 'none'));
   // per slate: defaults, the top setting and you
   const top = V.cands[0], youAgg = BC.slateAgg(V.defRows.map(x=>({...x, picker:x.played})));
   out.push('', 'PER SLATE (defaults | top setting | you | contests)');
