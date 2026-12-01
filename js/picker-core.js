@@ -101,7 +101,7 @@ function identity(pool, ent){
 }
 
 function pick(pool, ent, opt){
-  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, own:null}, opt||{});
+  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, own:null}, opt||{});
   // identity, sort order and per-row player keys don't depend on the options: kept on the pool for repeat runs (Backtest search)
   const memo = pool._memo || (pool._memo = new Map()); // ent -> {idf, ps}
   let mm = memo.get(ent||null); if(!mm){ mm = {idf: identity(pool, ent), ps: new Map(), pid: new Map()}; memo.set(ent||null, mm); }
@@ -128,7 +128,9 @@ function pick(pool, ent, opt){
       totMemo.set(k,c); } return totMemo.get(k); };
   const sorted = pool._sorted || (pool._sorted = pool.rows.slice().sort((a,b)=>
     (isNaN(b.top1)?-1e9:b.top1)-(isNaN(a.top1)?-1e9:a.top1) || (isNaN(b.top01)?-1e9:b.top01)-(isNaN(a.top01)?-1e9:a.top01) || a.i-b.i));
-  const order = o.uFloor>0 ? sorted.filter(r=>!(r.uniq < o.uFloor)) : sorted;
+  // Uniqueness floor and min salary (a lineup with no salary in the file is kept)
+  const ms = Number(o.minSal)||0;
+  const order = o.uFloor>0 || ms>0 ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms)) : sorted;
   const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1);
   for(const r of order){
     let pe = mm.ps.get(r.i); if(!pe){ const a = r.ids.map(key); pe = {ps:a, s:new Set(a), ix:a.map(k=>{ let v = mm.pid.get(k); if(v==null) mm.pid.set(k, v = mm.pid.size); return v; })}; mm.ps.set(r.i, pe); }

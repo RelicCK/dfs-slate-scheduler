@@ -134,13 +134,13 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=22"></script>
-<script src="js/picker-core.js?v=23"></script>
+<script src="js/picker-core.js?v=24"></script>
 <script src="js/ledger.js?v=10"></script>
-<script src="js/backtest-core.js?v=5"></script>
+<script src="js/backtest-core.js?v=6"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FIELDS = [['cap','Captain cap %'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %']];
+const FIELDS = [['cap','Captain cap %'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['minSal','Min salary $']];
 const RUNS = []; // {label, rules, mode, rows, notes}
 const textCache = new Map(); // file hash -> text
 const prepCache = new Map(); // slate/contest cache keys -> prepared objects
@@ -314,9 +314,10 @@ function downloadCSV(){
 
 // ---------- find best settings ----------
 function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
-const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${r.cap}% / ${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`;
+const kSal = v => '$'+(v/1000).toFixed(1).replace(/[.]0$/,'')+'K';
+const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${r.cap}% / ${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`+(r.minSal ? ' / min '+kSal(r.minSal) : '');
 // how many rules differ from the sport's defaults (ties go to the setting closest to the defaults)
-const dist = (sp, r) => { const d = BC.defaults(sp); return ['cap','player','uniques','floor','fieldMult'].filter(k=>String(d[k]==null?'':d[k] || (k==='floor'?0:''))!==String(r[k]==null?'':r[k] || (k==='floor'?0:''))).length; };
+const dist = (sp, r) => { const d = BC.defaults(sp); return ['cap','player','uniques','floor','fieldMult','minSal'].filter(k=>String(d[k]==null?'':d[k] || (k==='floor'?0:''))!==String(r[k]==null?'':r[k] || (k==='floor'?0:''))).length; };
 let FIND = null;
 async function loadItems(sport, say){
   const e = eligible(), items = [], notes = [];
@@ -362,7 +363,17 @@ $('find').onclick = async ()=>{
       if(Date.now()-t0 > 120){ say(`Testing settings ${i+1} of ${combos.length} on ${items.length} slates…`, 0.2+0.8*i/combos.length); await tick(); t0 = Date.now(); }
     }
     const def = BC.defaults(sport), defRows = scoreRules(items, def, mode), sets = setCandidates(items);
-    FIND = {sport, by, mode, items: items.length, results, def, defRows, sets};
+    // min salary: each floor on top of the defaults and of the 10 best distinct rule settings
+    const seen = new Set(), base = [def];
+    for(const R of results.map(R=>({R, v: BC.metricOf(BC.summarize(R.rows,'picker'), by) ?? -1e9})).sort((a,b)=>b.v-a.v)){
+      if(seen.has(R.v)) continue; seen.add(R.v); base.push(R.R.rules); if(base.length>10) break; }
+    const msal = [];
+    for(let i=0;i<base.length;i++) for(const ms of BC.MIN_SALS){
+      const rules = {...base[i], minSal: ms}, rows = scoreRules(items, rules, mode);
+      results.push({rules, rows}); if(i===0) msal.push({ms, rows});
+      if(Date.now()-t0 > 120){ say(`Testing min salary on the top settings (${i+1} of ${base.length})…`, 0.95); await tick(); t0 = Date.now(); }
+    }
+    FIND = {sport, by, mode, items: items.length, results, def, defRows, sets, msal};
     say('', 1); renderFind();
   }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('find').disabled = $('run').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
@@ -371,7 +382,7 @@ $('find').onclick = async ()=>{
 function viewOf(F0, g, by){
   const keep = rows => g==='all' ? rows : rows.filter(x=>x.size===g);
   const results = F0.results.map(R=>({rules:R.rules, rows:keep(R.rows)}));
-  return {...F0, by, size: g, results, defRows: keep(F0.defRows), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length), loo: BC.leaveOneOut(results, by)};
+  return {...F0, by, size: g, results, defRows: keep(F0.defRows), msal: (F0.msal||[]).map(m=>({ms:m.ms, rows:keep(m.rows)})), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length), loo: BC.leaveOneOut(results, by)};
 }
 // the dropdown lists every group from the start; after a search each shows its contest count (empty groups greyed out)
 function sizeOptions(){
@@ -430,8 +441,25 @@ function renderFind(){
     ${stable.length ? `<div class="note">Winners in the leave-one-slate-out check: ${stable.slice(0,4).map(([k,n])=>esc(k)+' ('+n+' of '+L.picks.length+')').join(', ')}. The same winner most of the time means the result is steady.</div>` : ''}
     ${small}
     <div class="msg" id="useMsg"></div>
+    ${minSalTable(F)}
     ${setsVsRules(F, list[0] && list[0].R, beatDef)}
     ${F.size==='all' ? sizeOverview(FIND, F.by) : ''}`;
+}
+/* Min salary floors on top of the Picker defaults, against no floor, with a leave-one-slate-out pick of the floor. */
+function minSalTable(F){
+  if(!F.msal || !F.msal.length) return '';
+  const cands = [{rules:{minSal:0}, rows:F.defRows}].concat(F.msal.map(m=>({rules:{minSal:m.ms}, rows:m.rows})));
+  const off = new Map(F.defRows.map(x=>[x.key, x]));
+  const rowsH = cands.map(c=>{ const sm = BC.summarize(c.rows,'picker'); let w=0, l=0, sh=0;
+    for(const x of c.rows){ const o = off.get(x.key); if(!o) continue; if(x.picker.n < o.picker.n) sh++; if(!x.picker.n || !o.picker.n) continue; if(x.picker.roi > o.picker.roi+1e-9) w++; else if(x.picker.roi < o.picker.roi-1e-9) l++; }
+    return `<tr><td>${c.rules.minSal ? '$'+c.rules.minSal.toLocaleString() : '<b>None</b>'}</td><td class="n"><b class="${cls(sm.roi)}">${pct(sm.roi)}</b></td><td class="n">${pct(sm.median)}</td><td class="n">${sm.top1}</td><td class="n">${c.rules.minSal ? w+' / '+l : '–'}</td><td class="n">${sh||''}</td></tr>`; }).join('');
+  const L = BC.leaveOneOut(cands, F.by), ls = L.rows.length ? BC.summarize(L.rows,'picker') : null, d = BC.summarize(F.defRows,'picker');
+  const lv = ls ? BC.metricOf(ls, F.by) : null, dv = BC.metricOf(d, F.by);
+  const verdict = !ls || L.slates < 2 ? 'Needs 2 or more slates for the honest check.' : lv > dv + 0.02 ? `Choosing a floor from the other slates beat no floor on unseen slates (${pct(lv)} vs ${pct(dv)}), so a minimum may help.` : `Choosing a floor from the other slates did not beat no floor on unseen slates (${pct(lv)} vs ${pct(dv)}), so keep it at 0.`;
+  return `<h3 style="margin-top:14px">Min salary <span class="muted tiny" style="font-weight:400">on top of the Picker defaults</span></h3>
+    <div class="tw"><table><thead><tr><th>Min salary</th><th class="n">ROI</th><th class="n">Median</th><th class="n">Top 1%</th><th class="n" title="Contests better / worse than no minimum">Won / lost vs none</th><th class="n" title="Contests where too few lineups were left to fill every entry">Short fills</th></tr></thead><tbody>${rowsH}</tbody></table></div>
+    <div class="small" style="margin-top:6px"><b>${esc(verdict)}</b></div>
+    <div class="note">The pool is cut to lineups with at least that total salary before the Picker runs, like setting it in Sim Savant. The ranking above also tries each floor on the 10 best settings (shown as "/ min $47K"). Use saves the min salary to the Picker too.</div>`;
 }
 /* The saved Sim Savant sets against the rule search: head to head on the contests every set has, with its own
    leave-one-slate-out check, then each set on all of its own contests. */
@@ -478,8 +506,8 @@ function setsVsRules(F, best, beatDef){
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
   const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
   try{
-    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:5, oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), src:'backtest', at:Date.now()}));
-    const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor};
+    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:5, oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), src:'backtest', at:Date.now()}));
+    const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null};
     localStorage.setItem('backtestRules', JSON.stringify(saved)); renderRules();
     $('useMsg').innerHTML = `<span class="good">Saved as your ${esc(sp)} Picker settings on this device (${esc(short(r))}). The Picker uses them for ${esc(sp)} slates; Reset rules there goes back to the built-in defaults. Do this on each device you pick on.</span>`;
   }catch(e){ $('useMsg').innerHTML = '<span class="warn">Could not save: '+esc(e.message)+'</span>'; }

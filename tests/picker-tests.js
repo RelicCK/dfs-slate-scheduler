@@ -107,4 +107,7 @@ if(process.argv[4]){
   const exp = fs.readFileSync(xf,'utf8').trim().split(/\r?\n/);
   t('real slate reproduces the reference build exactly', JSON.stringify(got)===JSON.stringify(exp), got.filter(x=>exp.includes(x)).length);
 }
+// min salary: lineups below the floor are skipped (no salary column -> kept)
+{ const sp = P.parsePool(csv([['PG','SG','SF','Proj','Top 1%','Salary'],['1','2','3','1','3%','48000'],['4','5','6','1','2%','49500'],['7','8','9','1','1%','50000']]));
+  t('min salary floor', P.pick(sp,null,{n:3, minSal:49000}).picks.map(x=>x.i).join()==='1,2' && P.pick(sp,null,{n:3}).picks.length===3); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
