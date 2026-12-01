@@ -25,8 +25,8 @@ const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
-const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5};
-const SPORT = {NBA:{cap:75, floor:0, fieldMult:null}};
+const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null};
+const SPORT = {NBA:{cap:75, floor:0, fieldMult:null}, NFL:{fieldMult:2}}; // same as picker.html SPORT_DEF
 const defaults = sp => Object.assign({}, BASE, SPORT[sp]||{});
 const RAKE = 13;
 
@@ -117,7 +117,7 @@ function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=
 function pickOpts(slate, rules, n){
   const r = Object.assign({}, defaults(slate.sport), rules||{});
   const fieldOn = slate.own && (r.fieldMult!=null || r.fieldPlus!=null);
-  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0,
+  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0,
     limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own};
 }
 
@@ -125,7 +125,7 @@ function pickOpts(slate, rules, n){
    allRecs: every contest record on the slate (for the hand-out order in "entries" mode).
    cache (optional Map): reuses Picker runs whose effective options are the same (settings search).
    Returns [{contest C, played, picker, missing, fieldRule}] */
-function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-'].join('|'); }
+function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-'].join('|'); }
 function pickCached(slate, o, cache){
   if(!cache) return PC.pick(slate.pool, slate.ent, o);
   const k = effKey(slate, o); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
@@ -181,9 +181,11 @@ function grid(sport){
     out.push({cap, player, uniques, floor, fieldMult, fieldPlus:null, fieldFloor: d.fieldFloor});
   return out;
 }
-const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor].join('/');
+const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off'].join('/');
+// min salary floors tried on top of the best rule settings (DraftKings $50K cap)
+const MIN_SALS = [45000, 46000, 47000, 48000, 49000, 49500];
 // metric used to rank settings: 'roi' (fee-weighted) or 'median' (middle contest)
-const metricOf = (sum, by) => by==='median' ? sum.median : sum.roi;
+const metricOf = (sum, by) => !sum ? null : by==='median' ? sum.median : sum.roi;
 /* Leave one slate out: for each slate, choose the best settings on all the other slates and score that
    choice on the left-out slate only. The pooled result estimates how well "pick the backtest winner"
    does on slates it has not seen, which the winner's own in-sample ROI overstates.
@@ -206,6 +208,6 @@ function leaveOneOut(results, by){
 const SIZES = [['single','Single entry'], ['small','Small multi-entry (under 5,000 entries)'], ['large','Large GPP (5,000+ entries)']];
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {MIN_SALS, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
