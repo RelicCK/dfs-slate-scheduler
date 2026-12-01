@@ -25,7 +25,7 @@ const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
-const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null};
+const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null};
 const SPORT = {NBA:{cap:75, floor:0, fieldMult:null}, NFL:{fieldMult:2}}; // same as picker.html SPORT_DEF
 const defaults = sp => Object.assign({}, BASE, SPORT[sp]||{});
 const RAKE = 13;
@@ -117,7 +117,7 @@ function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=
 function pickOpts(slate, rules, n){
   const r = Object.assign({}, defaults(slate.sport), rules||{});
   const fieldOn = slate.own && (r.fieldMult!=null || r.fieldPlus!=null);
-  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0,
+  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0, sortBy: r.sort||'top1',
     limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own};
 }
 
@@ -125,7 +125,7 @@ function pickOpts(slate, rules, n){
    allRecs: every contest record on the slate (for the hand-out order in "entries" mode).
    cache (optional Map): reuses Picker runs whose effective options are the same (settings search).
    Returns [{contest C, played, picker, missing, fieldRule}] */
-function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-'].join('|'); }
+function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-'].join('|'); }
 function pickCached(slate, o, cache){
   if(!cache) return PC.pick(slate.pool, slate.ent, o);
   const k = effKey(slate, o); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
@@ -174,16 +174,21 @@ function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.
 /* ---------- settings search ----------
    Grid of Picker rules for one sport. Captain cap only matters on showdown slates and the field rule only
    with a projections file; identical Picker runs are reused, so those cost nothing extra. */
-const GRID = {cap:[25,35,50,75,100], player:[70,90,100], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4]};
-function grid(sport){
-  const d = defaults(sport), out = [];
-  for(const cap of GRID.cap) for(const player of GRID.player) for(const uniques of GRID.uniques) for(const floor of GRID.floor) for(const fieldMult of GRID.fieldMult)
-    out.push({cap, player, uniques, floor, fieldMult, fieldPlus:null, fieldFloor: d.fieldFloor});
+const GRID = {cap:[25,35,50,75,100], player:[70,90,100], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4], fieldFloor:[5], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
+const GRID_KEYS = ['cap','player','uniques','floor','fieldMult','fieldFloor','sort'];
+// every mix of the value lists in g (missing lists use GRID); minSal is tried separately on the best settings
+function grid(sport, g){
+  const G = Object.assign({}, GRID, g||{}), out = [];
+  const lists = GRID_KEYS.map(k=>G[k] && G[k].length ? G[k] : GRID[k]);
+  const rec = (i, r) => { if(i===GRID_KEYS.length){ out.push({...r, fieldPlus:null, sort: r.sort==='top1' ? null : r.sort}); return; }
+    for(const v of lists[i]) rec(i+1, {...r, [GRID_KEYS[i]]: v}); };
+  rec(0, {});
   return out;
 }
-const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off'].join('/');
+const gridSize = g => GRID_KEYS.reduce((n,k)=>n*((g&&g[k]&&g[k].length) || GRID[k].length), 1);
+const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1'].join('/');
 // min salary floors tried on top of the best rule settings (DraftKings $50K cap)
-const MIN_SALS = [45000, 46000, 47000, 48000, 49000, 49500];
+const MIN_SALS = GRID.minSal;
 // metric used to rank settings: 'roi' (fee-weighted) or 'median' (middle contest)
 const metricOf = (sum, by) => !sum ? null : by==='median' ? sum.median : sum.roi;
 /* Leave one slate out: for each slate, choose the best settings on all the other slates and score that
@@ -204,10 +209,60 @@ function leaveOneOut(results, by){
   return {rows, picks, slates: slates.length};
 }
 
+/* ---------- robust ranking ----------
+   A setting's raw ROI over a few slates is often one big finish. Rank instead by:
+   - 'robust': ROI with its single best contest (largest profit) taken out
+   - 'slates': share of slates where it beat the Picker defaults (ties: robust ROI)
+   - 'roi': plain fee-weighted ROI
+   Per-slate totals are kept so the holdout (leave one slate out) check is fast with thousands of settings. */
+const METHODS = [['robust','ROI without its best contest'], ['slates','Slates beating the defaults'], ['roi','Plain ROI']];
+function slateAgg(rows){
+  const m = new Map();
+  for(const x of rows){ const p = x.picker; if(!p || !p.n) continue;
+    let a = m.get(x.slate); if(!a) m.set(x.slate, a = {pay:0, cost:0, top1:0, contests:0, best:null});
+    a.pay += p.pay; a.cost += p.cost; a.top1 += p.top1; a.contests++;
+    if(!a.best || p.pay-p.cost > a.best.pay-a.best.cost) a.best = {pay:p.pay, cost:p.cost}; }
+  return m;
+}
+// stats of one candidate over its slates (skipping one slate, for the holdout), against the defaults' slate totals
+function aggStats(agg, defAgg, skip){
+  let pay = 0, cost = 0, top1 = 0, contests = 0, best = null, sw = 0, so = 0, slates = 0;
+  for(const [s, a] of agg){ if(s===skip) continue; slates++;
+    pay += a.pay; cost += a.cost; top1 += a.top1; contests += a.contests;
+    if(!best || a.best.pay-a.best.cost > best.pay-best.cost) best = a.best;
+    const d = defAgg && defAgg.get(s); if(d && d.cost && a.cost){ so++; if(a.pay/a.cost > d.pay/d.cost + 1e-9) sw++; } }
+  const roi = cost ? pay/cost-1 : null;
+  const trim = best && cost-best.cost > 0 ? (pay-best.pay)/(cost-best.cost)-1 : roi;
+  return {roi, trim, top1, contests, slates, slatesBeat: sw, slatesOf: so, jackpot: pay>0 && best ? best.pay/pay : 0, pay, cost};
+}
+function scoreOf(st, method){
+  if(!st || st.roi==null) return -Infinity;
+  if(method==='roi') return st.roi;
+  if(method==='slates') return (st.slatesOf ? st.slatesBeat/st.slatesOf : 0) + 1e-4*Math.max(-1, Math.min(5, st.trim));
+  return st.trim;
+}
+/* Holdout check of a ranking method: for each slate, choose the top setting by that method on the other
+   slates only, then score that choice on the slate it never saw. cands: [{rules, agg}], tie -> lower tie(c).
+   Returns {pay, cost, roi, def:{pay,cost,roi}, beat, of, picks:[{slate, c}]}. */
+function holdout(cands, defAgg, method, tie){
+  const slates = [...defAgg.keys()], picks = [];
+  let pay = 0, cost = 0, dp = 0, dc = 0, beat = 0, of = 0;
+  if(slates.length < 2) return {slates: slates.length, picks, roi:null, def:{roi:null}, beat, of};
+  for(const s of slates){
+    let best = null, bv = -Infinity, bt = Infinity;
+    for(const c of cands){ const v = scoreOf(aggStats(c.agg, defAgg, s), method), t = tie ? tie(c) : 0;
+      if(v > bv + 1e-12 || (Math.abs(v-bv)<=1e-12 && t < bt)){ best = c; bv = v; bt = t; } }
+    if(!best) continue; picks.push({slate: s, c: best});
+    const a = best.agg.get(s), d = defAgg.get(s); if(!a || !d) continue;
+    pay += a.pay; cost += a.cost; dp += d.pay; dc += d.cost; of++; if(a.pay/a.cost > d.pay/d.cost + 1e-9) beat++;
+  }
+  return {slates: slates.length, picks, pay, cost, roi: cost ? pay/cost-1 : null, def:{pay:dp, cost:dc, roi: dc ? dp/dc-1 : null}, beat, of};
+}
+
 /* Contest size groups: single entry (max 1 entry per user), then multi-entry by field size. */
 const SIZES = [['single','Single entry'], ['small','Small multi-entry (under 5,000 entries)'], ['large','Large GPP (5,000+ entries)']];
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {MIN_SALS, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
