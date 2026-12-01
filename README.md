@@ -32,6 +32,7 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Lineup count defaults to the number of entries. Contests where you have fewer entries get the top lineups first.
 - Players are matched by name from the entries file's player list; without it, by the showdown captain ID offset.
 - Single entry only (checkbox, remembered on this device): the Picker fills only entries in contests with "Single Entry" in the name (DraftKings and FanDuel), and the upload file copies every other entry exactly as it is in the entries file (for example Sim Savant Top 1% Coverage lineups already in the GPPs). Other entries that are blank are left out, so they keep whatever they have on the site. Lineups defaults to the number of single-entry entries. It has its own saved rules per sport (`pickerRules:SE:<sport>`): the sport defaults, except NFL uses Uniqueness floor 60 (ledger backtest: best holdout setting for single entry).
+- "Rules for every sport" (folded section under Files) lists the rules this device uses for NFL, NBA and NHL, regular and single entry, with values that differ from the default in bold and where they came from (defaults, your changes, or the Backtest tab).
 - `js/picker-core.js`: calculations (no DOM). picker.html loads it with `?v=N`; bump N whenever the script changes so phones don't run a cached copy. `node tests/picker-tests.js [pool.csv entries.csv expected.txt]` runs the checks.
 
 ## Contest ledger (`js/ledger.js`, shown on the Picker)
