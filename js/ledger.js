@@ -258,7 +258,7 @@ async function addResult(file, target){
       for(const d of dueList(L)) if(d.noContests){ const m = await playerMatch(d.rec, info.players); if(m!==null && m > bs){ bs = m; bk = d.key; } }
       if(bk) hit = await newContest(bk);
     }
-    if(!hit) return {ok:false, msg: `${file.name}: no contest in your ledger has your entries in it.`};
+    if(!hit) return {ok:false, msg: `${file.name}: no saved slate has this contest. Use "Start a slate from standings" in the Contest ledger box to log it.`};
   }
   const f = await storeBytes(file.name, bytes);
   L = load(); const r = L.slates[hit.key]; if(!r) throw new Error('That slate is gone from the ledger.');
@@ -305,6 +305,35 @@ function backfill(){
     return n;
   })().finally(()=>{ backfilling = null; });
   return backfilling;
+}
+/* A slate that wasn't saved from the Picker, started by hand (from its standings files). */
+function createSlate({date, sport, label, site}){
+  date = /^\d{4}-\d{2}-\d{2}$/.test(date||'') ? date : addDays(etDate(), -1);
+  site = site || 'DK'; sport = String(sport||'').toUpperCase(); label = String(label||'').trim().toUpperCase().replace(/\s*@\s*/g,'@') || 'Slate';
+  const L = load(), key = [date, site, sport, label].join('|'), now = Date.now();
+  if(!L.slates[key]) L.slates[key] = {key, date, site, sport, label, games: /@/.test(label) ? [label] : [], createdAt: now, files:{}, contests:{}, manual: true, updatedAt: now};
+  delete L.deleted[key]; save(L);
+  return key;
+}
+/* Add a pool, projections or entries file to a saved slate (e.g. re-exported from Sim Savant afterwards).
+   An entries file also fills in contest names, fees and your entry IDs. */
+const KIND_CHECK = {pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
+async function addSlateFile(key, kind, file){
+  const text = await file.text();
+  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)'})[kind]}.`);
+  const f = await storeBytes(file.name, enc(text));
+  const L = load(), r = L.slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
+  const out = {...r, files:{...r.files, [kind]: f}, updatedAt: Date.now()};
+  if(kind==='entries' && root.PickerCore){
+    const ent = root.PickerCore.parseEntries(text), cs = {...(out.contests||{})};
+    for(const [id, c] of Object.entries(contestsFrom(ent))){ const p = cs[id];
+      cs[id] = p ? {...p, name: c.name || p.name, fee: c.fee || p.fee, entries: c.entries.length ? c.entries : p.entries, fromStandings: false, at: Date.now()} : {...c, result: null, skip: 0, at: Date.now()}; }
+    out.contests = cs; if(ent.site) out.site = ent.site;
+    const meta = slateMeta({site: out.site, sport: out.sport, entText: text, entName: file.name});
+    if(meta.games.length){ out.date = meta.date; out.label = meta.label; out.games = meta.games; }
+  }
+  L.slates[key] = out; save(L);
+  return `Added ${KINDS[kind].toLowerCase()} to ${out.label}.`;
 }
 function skipSlate(key){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, skipAll: Date.now(), updatedAt: Date.now()}; save(L); }
 function skipContest(key, cid, on=true){ const L = load(), r = L.slates[key]; if(!r || !r.contests[cid]) return;
@@ -397,7 +426,7 @@ function markDue(){
 }
 
 // ---------- ledger card on the Picker ----------
-let box = null, showAll = false, note = {text:'', bad:false};
+let box = null, showAll = false, showNew = false, note = {text:'', bad:false};
 function mount(el){ box = el; paint(); const p = backfill(); paint(); p.then(()=>paint()); root.addEventListener('ledger-synced', ()=>backfill().then(n=>{ if(n) paint(); })); }
 function say(text, bad){ note = {text, bad}; paint(); }
 const dkLink = cid => `https://www.draftkings.com/contest/exportfullstandingscsv/${encodeURIComponent(cid)}`;
@@ -429,14 +458,21 @@ function paint(){
     h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
   if(note.text) h += `<div class="msg ${note.bad?'warn':'good'}">${esc(note.text)}</div>`;
   h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
-  if(all.length) h += `<div style="margin-top:6px"><a href="#" id="lgAll" class="small">${showAll?'Hide':'Show'} all slates</a></div>`;
+  h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgNew">${showNew?'Cancel new slate':'Start a slate from standings'}</a></div>`;
+  if(showNew){ const sp = ['NFL','NBA','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','F1','OTHER'];
+    h += `<div class="lgs"><div class="note" style="margin:0 0 6px">For a slate that wasn't loaded here. Pick the day the games were played, then choose its DraftKings contest standings files (one per contest). Your entries are found by your DraftKings name (${esc(myName())}). You can add the pool, projections and entries file to it afterwards under Show all slates.</div>
+      <div class="row"><input type="date" id="lgD" value="${addDays(etDate(), -1)}" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
+      <select id="lgS" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">${sp.map(x=>`<option${x==='NFL'?' selected':''}>${x}</option>`).join('')}</select>
+      <input type="text" id="lgL" placeholder="Slate, e.g. PHI@GB" autocapitalize="characters" spellcheck="false" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:150px">
+      <button class="sm primary" id="lgGo">Choose standings files</button></div></div>`; }
   if(showAll) h += all.map(([k, r])=>`<div class="lgs"><div class="row" style="justify-content:space-between"><div class="small">${slateTitle(r)}</div><button class="sm" data-del="${esc(k)}">Delete</button></div>
-    <div class="tiny">${Object.entries(r.files||{}).filter(([,f])=>f).map(([kind,f])=>`<a href="#" data-dl="${esc(k)}|f|${esc(kind)}" title="${esc(f.name)}">${esc(KINDS[kind]||kind)} (${esc(kb(f.size))})</a>`).join(' · ') || '<span class="muted">no files</span>'}</div>
+    <div class="tiny">${Object.entries(r.files||{}).filter(([,f])=>f).map(([kind,f])=>`<a href="#" data-dl="${esc(k)}|f|${esc(kind)}" title="${esc(f.name)}">${esc(KINDS[kind]||kind)} (${esc(kb(f.size))})</a>`).join(' · ') || '<span class="muted">no files</span>'}
+    ${['pool','proj','entries'].filter(x=>!(r.files||{})[x]).map(x=>` · <a href="#" data-addf="${esc(k)}|${x}">+ ${esc(KINDS[x].toLowerCase())}</a>`).join('')}${Object.values(r.contests||{}).length ? ` · <a href="#" data-add="${esc(k)}|">+ contest standings</a>` : ''}</div>
     ${Object.values(r.contests||{}).map(x=>contestRow(k, x, false)).join('')}</div>`).join('');
   box.innerHTML = h;
   const split = s => s.split('|');
   const keyOf = parts => parts.slice(0, -1).join('|');
-  box.querySelectorAll('[data-add]').forEach(b=>b.onclick = ()=>{ const p = split(b.dataset.add), key = keyOf(p), cid = p[p.length-1];
+  box.querySelectorAll('[data-add]').forEach(b=>b.onclick = ev=>{ ev.preventDefault(); const p = split(b.dataset.add), key = keyOf(p), cid = p[p.length-1];
     const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.zip,text/csv,application/zip';
     i.onchange = async ()=>{ const f = i.files[0]; if(!f) return; say('Reading '+f.name+'…'); try{ const r = await addResult(f, {key, cid}); say(r.msg, !r.ok); }catch(e){ say(e.message, true); } };
     i.click(); });
@@ -448,6 +484,19 @@ function paint(){
     if(!f) return; try{ await download(f); }catch(err){ say(err.message, true); } });
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick = ()=>{ if(b.dataset.confirm!=='1'){ b.dataset.confirm='1'; b.textContent='Delete this slate?'; b.classList.add('primary'); return; } removeSlate(b.dataset.del); });
   const al = box.querySelector('#lgAll'); if(al) al.onclick = e=>{ e.preventDefault(); showAll = !showAll; paint(); };
+  const nw = box.querySelector('#lgNew'); if(nw) nw.onclick = e=>{ e.preventDefault(); showNew = !showNew; paint(); };
+  const pick = (accept, multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
+  const go = box.querySelector('#lgGo'); if(go) go.onclick = ()=>{
+    const date = box.querySelector('#lgD').value, sport = box.querySelector('#lgS').value, label = box.querySelector('#lgL').value;
+    if(!label.trim()){ say('Type the slate first, e.g. PHI@GB.', true); return; }
+    pick('.csv,.zip,text/csv,application/zip', true, async files=>{ if(!files.length) return;
+      const key = createSlate({date, sport: sport==='OTHER' ? '' : sport, label}), msgs = []; let bad = false;
+      for(const f of files){ try{ const r = await addResult(f, {key, cid:''}); msgs.push(r.msg); if(!r.ok) bad = true; }catch(e){ msgs.push(f.name+': '+e.message); bad = true; } }
+      skipSlate(key); // logged by hand just now: nothing left to ask for
+      showNew = false; showAll = true; say(msgs.join(' '), bad); });
+  };
+  box.querySelectorAll('[data-addf]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const p = split(a.dataset.addf), kind = p[p.length-1], key = keyOf(p);
+    pick('.csv,text/csv', false, async ([f])=>{ if(!f) return; try{ say(await addSlateFile(key, kind, f)); }catch(err){ say(err.message, true); } }); });
 }
 
 // ---------- start ----------
@@ -458,7 +507,7 @@ if(hasDOM){
   if(syncCfg()) setTimeout(syncNow, 800);
 }
 
-const api = {recordSlate, attachFile, addResult, skipContest, skipSlate, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
