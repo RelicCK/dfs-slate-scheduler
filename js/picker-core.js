@@ -102,7 +102,10 @@ function identity(pool, ent){
 
 function pick(pool, ent, opt){
   const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, own:null}, opt||{});
-  const idf = identity(pool, ent), key = idf.key, size = pool.slots.length;
+  // identity, sort order and per-row player keys don't depend on the options: kept on the pool for repeat runs (Backtest search)
+  const memo = pool._memo || (pool._memo = new Map()); // ent -> {idf, ps}
+  let mm = memo.get(ent||null); if(!mm){ mm = {idf: identity(pool, ent), ps: new Map(), pid: new Map()}; memo.set(ent||null, mm); }
+  const idf = mm.idf, key = idf.key, size = pool.slots.length;
   const N = Math.max(1, Math.floor(o.n));
   const CC = Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
   const maxShared = size - Math.max(0, Math.floor(o.uniques));
@@ -123,17 +126,24 @@ function pick(pool, ent, opt){
       if(L && L.total!=null && L.total!=='') c = Math.min(c, lim(L.total));
       if(plus!=null || mult!=null){ const w = o.own(k); if(w){ const t = (isNaN(w.cpt)?0:w.cpt)+(isNaN(w.flex)?0:w.flex); c = Math.min(c, lim(fieldCap(t))); } }
       totMemo.set(k,c); } return totMemo.get(k); };
-  const order = pool.rows.filter(r=>!(o.uFloor>0) || !(r.uniq < o.uFloor)).slice().sort((a,b)=>
-    (isNaN(b.top1)?-1e9:b.top1)-(isNaN(a.top1)?-1e9:a.top1) || (isNaN(b.top01)?-1e9:b.top01)-(isNaN(a.top01)?-1e9:a.top01) || a.i-b.i);
-  const picks=[], pset=[], cc=new Map(), pc=new Map();
+  const sorted = pool._sorted || (pool._sorted = pool.rows.slice().sort((a,b)=>
+    (isNaN(b.top1)?-1e9:b.top1)-(isNaN(a.top1)?-1e9:a.top1) || (isNaN(b.top01)?-1e9:b.top01)-(isNaN(a.top01)?-1e9:a.top01) || a.i-b.i));
+  const order = o.uFloor>0 ? sorted.filter(r=>!(r.uniq < o.uFloor)) : sorted;
+  const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1);
   for(const r of order){
-    const ps = r.ids.map(key), s = new Set(ps);
+    let pe = mm.ps.get(r.i); if(!pe){ const a = r.ids.map(key); pe = {ps:a, s:new Set(a), ix:a.map(k=>{ let v = mm.pid.get(k); if(v==null) mm.pid.set(k, v = mm.pid.size); return v; })}; mm.ps.set(r.i, pe); }
+    const ps = pe.ps, s = pe.s, ix = pe.ix;
     if(s.size < ps.length) continue; // same player twice: not a legal lineup
     const cap = pool.capIdx===0 ? ps[0] : null;
     if(cap && (cc.get(cap)||0) >= capFor(cap)) continue;
     if(ps.some(p=>(pc.get(p)||0) >= totFor(p))) continue;
-    let bad=false; for(const t of pset){ let k=0; for(const p of ps) if(t.has(p)) k++; if(k>maxShared){ bad=true; break; } }
+    // shared players with each earlier pick: count through each player's list of picks holding him
+    let bad=false;
+    if(maxShared < ps.length){ const touched=[];
+      for(let q=0;q<ix.length;q++){ const L = withP[ix[q]]; if(!L) continue; for(let z=0;z<L.length;z++){ const j = L[z]; if(shared[j]===0) touched.push(j); if(++shared[j] > maxShared){ bad=true; break; } } if(bad) break; }
+      for(const j of touched) shared[j]=0; }
     if(bad) continue;
+    for(const q of ix){ (withP[q] || (withP[q]=[])).push(picks.length); }
     picks.push(r); pset.push(s); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
     if(picks.length===N) break;
   }

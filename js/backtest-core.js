@@ -88,7 +88,7 @@ function scoreRows(list, C, inserted){
   return {n, cost, pay, roi: cost ? pay/cost-1 : null, cashed, top1, best};
 }
 
-function playedResult(C){ return scoreRows(C.my.map(e=>({points:e.points})), C, false); }
+function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=>({points:e.points})), C, false)); }
 
 function pickOpts(slate, rules, n){
   const r = Object.assign({}, defaults(slate.sport), rules||{});
@@ -99,14 +99,22 @@ function pickOpts(slate, rules, n){
 
 /* Run the Picker on one slate and score each contest. contests: prepared contests that have results;
    allRecs: every contest record on the slate (for the hand-out order in "entries" mode).
+   cache (optional Map): reuses Picker runs whose effective options are the same (settings search).
    Returns [{contest C, played, picker, missing, fieldRule}] */
-function runSlate(slate, contests, allRecs, rules, mode){
+function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-'].join('|'); }
+function pickCached(slate, o, cache){
+  if(!cache) return PC.pick(slate.pool, slate.ent, o);
+  const k = effKey(slate, o); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
+}
+// lineup points per pool row, kept on the contest (the same row is scored many times in a search)
+function rowPoints(r, slate, C){ const m = C._pts || (C._pts = new Map()); if(!m.has(r.i)) m.set(r.i, lineupPoints(r, slate, C)); return m.get(r.i); }
+function runSlate(slate, contests, allRecs, rules, mode, cache){
   const out = [];
   const fieldRule = !!slate.own;
   if(mode==='max'){
     for(const C of contests){
-      const res = PC.pick(slate.pool, slate.ent, pickOpts(slate, rules, C.maxN));
-      const sc = res.picks.map(r=>lineupPoints(r, slate, C));
+      const res = pickCached(slate, pickOpts(slate, rules, C.maxN), cache);
+      const sc = res.picks.map(r=>rowPoints(r, slate, C));
       out.push({C, played: playedResult(C), picker: scoreRows(sc, C, true), want: C.maxN, missing: sc.reduce((s,x)=>s+x.missing,0), fieldRule});
     }
     return out;
@@ -115,13 +123,13 @@ function runSlate(slate, contests, allRecs, rules, mode){
   const recs = (allRecs||[]).filter(r=>r.entries && r.entries.length);
   const total = recs.reduce((s,r)=>s+r.entries.length, 0);
   if(!total) return out;
-  const res = PC.pick(slate.pool, slate.ent, pickOpts(slate, rules, total));
+  const res = pickCached(slate, pickOpts(slate, rules, total), cache);
   const order = recs.map((r,i)=>({r,i})).sort((a,b)=>a.r.entries.length-b.r.entries.length || a.i-b.i);
   const given = new Map(); let k = 0;
   for(const {r} of order){ given.set(String(r.id), res.picks.slice(k, k+r.entries.length)); k += r.entries.length; }
   for(const C of contests){
     const mine = given.get(String(C.id)) || [];
-    const sc = mine.map(r=>lineupPoints(r, slate, C));
+    const sc = mine.map(r=>rowPoints(r, slate, C));
     out.push({C, played: playedResult(C), picker: scoreRows(sc, C, true), want: C.entries, missing: sc.reduce((s,x)=>s+x.missing,0), fieldRule});
   }
   return out;
@@ -138,6 +146,38 @@ function summarize(rows, side){
 // contests where the Picker's ROI beat yours (both scored)
 function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.played, b = x[side]; if(!a || !a.n || !b || !b.n) continue; of++; if(b.roi > a.roi + 1e-9) w++; } return {w, of}; }
 
-const api = {BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+
+/* ---------- settings search ----------
+   Grid of Picker rules for one sport. Captain cap only matters on showdown slates and the field rule only
+   with a projections file; identical Picker runs are reused, so those cost nothing extra. */
+const GRID = {cap:[25,35,50,75,100], player:[70,90,100], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4]};
+function grid(sport){
+  const d = defaults(sport), out = [];
+  for(const cap of GRID.cap) for(const player of GRID.player) for(const uniques of GRID.uniques) for(const floor of GRID.floor) for(const fieldMult of GRID.fieldMult)
+    out.push({cap, player, uniques, floor, fieldMult, fieldPlus:null, fieldFloor: d.fieldFloor});
+  return out;
+}
+const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor].join('/');
+// metric used to rank settings: 'roi' (fee-weighted) or 'median' (middle contest)
+const metricOf = (sum, by) => by==='median' ? sum.median : sum.roi;
+/* Leave one slate out: for each slate, choose the best settings on all the other slates and score that
+   choice on the left-out slate only. The pooled result estimates how well "pick the backtest winner"
+   does on slates it has not seen, which the winner's own in-sample ROI overstates.
+   results: [{rules, rows}] with rows carrying .slate; returns {rows, picks:[{slate, rules}]} */
+function leaveOneOut(results, by){
+  const slates = [...new Set(results[0] ? results[0].rows.map(x=>x.slate) : [])];
+  const rows = [], picks = [];
+  if(slates.length < 2) return {rows, picks, slates: slates.length};
+  for(const s of slates){
+    let best = null, bv = -Infinity;
+    for(const R of results){ const v = metricOf(summarize(R.rows.filter(x=>x.slate!==s), 'picker'), by); if(v!=null && v > bv + 1e-12){ bv = v; best = R; } }
+    if(!best) continue;
+    picks.push({slate: s, rules: best.rules});
+    for(const x of best.rows) if(x.slate===s) rows.push(x);
+  }
+  return {rows, picks, slates: slates.length};
+}
+
+const api = {GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
