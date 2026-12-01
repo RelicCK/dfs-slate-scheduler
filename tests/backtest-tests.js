@@ -42,4 +42,6 @@ const R_ = (roi, n=1) => ({n, cost:n, pay:n*(1+roi), roi, cashed:0, top1:0, best
 const cand = (name, a, b) => ({rules:{name}, rows:[{slate:'A', key:'A|1', played:R_(0), picker:R_(a)}, {slate:'B', key:'B|1', played:R_(0), picker:R_(b)}]});
 const L1 = B.leaveOneOut([cand('rules',0.5,-0.5), cand('set',-0.2,0.4)], 'roi');
 t('leave one out: slate A judged by B (set wins B), slate B by A (rules win A)', L1.picks.map(p=>p.slate+':'+p.rules.name).join()==='A:set,B:rules' && Math.abs(B.summarize(L1.rows,'picker').roi - (-0.35))<1e-9, L1.picks);
+const fake = (maxN, n) => ({maxN, std:{entries:{length:n}}});
+t('contest size groups', B.sizeOf(fake(1, 90000))==='single' && B.sizeOf(fake(20, 4999))==='small' && B.sizeOf(fake(150, 5000))==='large');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

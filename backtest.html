@@ -120,6 +120,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <h3>Find best settings</h3>
     <div class="row">
       <label class="small">Sport <select id="fSport"></select></label>
+      <label class="small">Contest size <select id="fSize"><option value="all">All contests</option></select></label>
       <label class="small">Rank by <select id="fBy"><option value="roi">ROI (fee-weighted)</option><option value="median">Median contest ROI</option></select></label>
       <button class="primary" id="find">Search</button>
     </div>
@@ -135,7 +136,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=23"></script>
 <script src="js/ledger.js?v=10"></script>
-<script src="js/backtest-core.js?v=4"></script>
+<script src="js/backtest-core.js?v=5"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -333,7 +334,7 @@ async function loadItems(sport, say){
 }
 function scoreRules(items, rules, mode){
   const rows = [];
-  for(const it of items) for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.r.key, key: it.r.key+'|'+x.C.id, played: x.played, picker: x.picker});
+  for(const it of items) for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.r.key, key: it.r.key+'|'+x.C.id, size: BC.sizeOf(x.C), played: x.played, picker: x.picker});
   return rows;
 }
 // each saved Sim Savant set as a candidate: its lineups in the contests it has entries for (always "as played", so the lineup count is the set's)
@@ -342,7 +343,7 @@ function setCandidates(items){
   for(const [k] of (window.Ledger ? Ledger.SETS : [])){
     const rows = [];
     for(const it of items){ const st = it.sets.find(x=>x[0]===k); if(!st) continue;
-      for(const C of it.cs){ const sc = BC.scoreSet(st[1], C, it.s); if(sc && sc.n) rows.push({slate: it.r.key, key: it.r.key+'|'+C.id, played: BC.playedOf(C), picker: sc}); } }
+      for(const C of it.cs){ const sc = BC.scoreSet(st[1], C, it.s); if(sc && sc.n) rows.push({slate: it.r.key, key: it.r.key+'|'+C.id, size: BC.sizeOf(C), played: BC.playedOf(C), picker: sc}); } }
     if(rows.length) out.push({rules: {set: k}, rows});
   }
   return out;
@@ -361,13 +362,39 @@ $('find').onclick = async ()=>{
       if(Date.now()-t0 > 120){ say(`Testing settings ${i+1} of ${combos.length} on ${items.length} slates…`, 0.2+0.8*i/combos.length); await tick(); t0 = Date.now(); }
     }
     const def = BC.defaults(sport), defRows = scoreRules(items, def, mode), sets = setCandidates(items);
-    FIND = {sport, by, mode, items: items.length, results, def, defRows, sets, loo: BC.leaveOneOut(results, by)};
+    FIND = {sport, by, mode, items: items.length, results, def, defRows, sets};
     say('', 1); renderFind();
   }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('find').disabled = $('run').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
 };
+// the search results limited to one contest-size group (all of them when g is 'all')
+function viewOf(F0, g, by){
+  const keep = rows => g==='all' ? rows : rows.filter(x=>x.size===g);
+  const results = F0.results.map(R=>({rules:R.rules, rows:keep(R.rows)}));
+  return {...F0, by, size: g, results, defRows: keep(F0.defRows), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length), loo: BC.leaveOneOut(results, by)};
+}
+function sizeOptions(){
+  const F0 = FIND, cur = $('fSize').value || 'all';
+  const n = g => new Set(F0.defRows.filter(x=>g==='all' || x.size===g).map(x=>x.key)).size;
+  $('fSize').innerHTML = [['all','All contests']].concat(BC.SIZES).map(([g, l])=>`<option value="${g}"${g===cur?' selected':''}${g!=='all' && !n(g)?' disabled':''}>${esc(l)} (${n(g)})</option>`).join('');
+}
+// one line per contest size: does a different setting win there, and does it hold up on unseen slates?
+function sizeOverview(F0, by){
+  const rowsH = BC.SIZES.map(([g, l])=>{ const V = viewOf(F0, g, by); const y = BC.summarize(V.defRows,'played'); if(!y.contests) return '';
+    const d = BC.summarize(V.defRows,'picker'); let best = null, bv = -Infinity, bd = 99;
+    for(const R of V.results){ const v = BC.metricOf(BC.summarize(R.rows,'picker'), by); const dd = dist(F0.sport, R.rules); if(v!=null && (v > bv + 1e-12 || (Math.abs(v-bv)<=1e-12 && dd < bd))){ bv = v; best = R; bd = dd; } }
+    const bs = best ? BC.summarize(best.rows,'picker') : null, L = V.loo, ls = L.slates>=2 ? BC.summarize(L.rows,'picker') : null;
+    const slates = new Set(V.defRows.map(x=>x.slate)).size;
+    const c = (v, txt) => `<td class="n"><b class="${cls(v)}">${pct(v)}</b>${txt?'<span class="tiny">'+txt+'</span>':''}</td>`;
+    return `<tr><td>${esc(l)}<span class="tiny">${y.contests} contest${y.contests===1?'':'s'}, ${slates} slate${slates===1?'':'s'}${slates<10?' · small sample':''}</span></td>${c(BC.metricOf(bs,by), best?esc(short(best.rules)):'')}${c(BC.metricOf(d,by))}${c(BC.metricOf(y,by))}${ls ? c(BC.metricOf(ls,by), 'honest check') : '<td class="n">–<span class="tiny">needs 2+ slates</span></td>'}</tr>`; }).join('');
+  return `<h3 style="margin-top:14px">By contest size</h3><div class="tw"><table><thead><tr><th>Contests</th><th class="n">Best rules</th><th class="n">Defaults</th><th class="n">You</th><th class="n">Leave-one-out</th></tr></thead><tbody>${rowsH}</tbody></table></div>
+    <div class="note">${by==='median'?'Median contest ROI':'ROI'} per group. Single entry = max 1 entry per user; the rest split at 5,000 entries. If the leave-one-out number beats the defaults in a group, different rules there may be real; if not, the group's winner is likely luck. Choose a group in "Contest size" to see its full ranking. The Picker keeps one setting per sport, so Use applies a group's winner to all that sport's contests.</div>`;
+}
 function renderFind(){
-  const F = FIND; if(!F) return;
+  if(!FIND) return; sizeOptions();
+  const F = viewOf(FIND, $('fSize').value || 'all', $('fBy').value || FIND.by);
+  const sizeLbl = F.size==='all' ? '' : ' '+((BC.SIZES.find(x=>x[0]===F.size)||[])[1]||'').toLowerCase();
+  if(!F.defRows.length){ $('fout').innerHTML = `<div class="small" style="margin-top:8px">No ${esc(F.sport)}${esc(sizeLbl)} contests in this search.</div>`; return; }
   const you = BC.summarize(F.defRows, 'played'), dsum = BC.summarize(F.defRows, 'picker');
   // one row per distinct result; the setting closest to the defaults stands for its group
   const groupsM = new Map();
@@ -388,9 +415,9 @@ function renderFind(){
   else if(lm==null || dm==null) verdict = '';
   else if(lm > dm + 0.02) verdict = `On slates it had not seen, searching beat the defaults (${pct(lm)} vs ${pct(dm)}${F.by==='median'?' median':''}), so the winner is worth trying.`;
   else verdict = `On slates it had not seen, searching did not beat the defaults (${pct(lm)} vs ${pct(dm)}${F.by==='median'?' median':''}). The top settings above mostly fit past luck, so keeping the defaults is the safer call.`;
-  const small = L.slates < 10 ? `<div class="note warn">Only ${L.slates} ${esc(F.sport)} slate${L.slates===1?'':'s'}. One big finish can decide the ranking; give it 10 or more slates before trusting a winner.</div>` : '';
+  const small = L.slates < 10 ? `<div class="note warn">Only ${L.slates} ${esc(F.sport)}${esc(sizeLbl)} slate${L.slates===1?'':'s'}. One big finish can decide the ranking; give it 10 or more slates before trusting a winner.</div>` : '';
   $('fout').innerHTML = `
-    <div class="small" style="margin-top:8px">${esc(F.sport)}: ${F.results.length} settings on ${you.contests} contests over ${L.slates} slate${L.slates===1?'':'s'} (${F.mode==='max'?'contest max entries':'your entries'}). Columns: captain / player / uniques / floor / field.</div>
+    <div class="small" style="margin-top:8px">${esc(F.sport)}${F.size==='all'?'':' · '+esc(((BC.SIZES.find(x=>x[0]===F.size)||[])[1]||''))}: ${F.results.length} settings on ${you.contests} contests over ${L.slates} slate${L.slates===1?'':'s'} (${F.mode==='max'?'contest max entries':'your entries'}). Columns: captain / player / uniques / floor / field.</div>
     <div class="tw" style="margin-top:8px"><table><thead><tr><th>Settings</th><th class="n">ROI</th><th class="n">Median</th><th class="n">Top 1%</th><th class="n" title="Contests where it beat the Picker defaults">Beat defaults</th><th class="n" title="Contests where it beat your real entries">Beat you</th><th></th></tr></thead><tbody>
       ${top}
       ${row('<b>Picker defaults</b> <span class="tiny">'+esc(short(F.def))+'</span>', null, dsum, '', '')}
@@ -401,7 +428,8 @@ function renderFind(){
     ${stable.length ? `<div class="note">Winners in the leave-one-slate-out check: ${stable.slice(0,4).map(([k,n])=>esc(k)+' ('+n+' of '+L.picks.length+')').join(', ')}. The same winner most of the time means the result is steady.</div>` : ''}
     ${small}
     <div class="msg" id="useMsg"></div>
-    ${setsVsRules(F, list[0] && list[0].R, beatDef)}`;
+    ${setsVsRules(F, list[0] && list[0].R, beatDef)}
+    ${F.size==='all' ? sizeOverview(FIND, F.by) : ''}`;
 }
 /* The saved Sim Savant sets against the rule search: head to head on the contests every set has, with its own
    leave-one-slate-out check, then each set on all of its own contests. */
@@ -455,6 +483,7 @@ $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use
   }catch(e){ $('useMsg').innerHTML = '<span class="warn">Could not save: '+esc(e.message)+'</span>'; }
 });
 renderSportPick();
+$('fSize').onchange = renderFind; $('fBy').onchange = renderFind;
 
 renderRules(); renderData();
 let shownSports = sportsInLedger().join();
