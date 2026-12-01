@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backtest</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:520px){.apptabs a{font-size:14px;padding:5px 7px}}
+@media (max-width:430px){.apptabs{max-width:100%;overflow-x:auto;scrollbar-width:none}.apptabs a{font-size:12.5px;padding:5px 4px}}
+@media (max-width:385px){.apptabs{gap:0}.apptabs a{font-size:12px;padding:5px 3px}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button.sm{padding:4px 9px;font-size:13px}
+input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.warn{color:var(--warn)}.good{color:var(--good)}
+.upl{display:flex;align-items:center;gap:8px;min-width:0;border:1px dashed var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px}
+.upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
+.upl .fn{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upl b{font-size:13px;flex:none;width:62px}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+input.lim{width:58px;padding:3px 5px;font-size:13px;text-align:right}
+input.lim.set{border-color:var(--accent);background:var(--soft)}
+td.capped{color:var(--warn)}
+@media (max-width:600px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.over main{outline:3px dashed var(--accent);outline-offset:-6px}
+.msg{font-size:13px;margin-top:8px}.msg:empty{display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
+.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media (max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.tw{overflow:auto;max-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted);font-weight:600;border-top:none;box-shadow:inset 0 -1px 0 var(--line);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 90px 52px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t{height:9px;background:var(--soft);border-radius:5px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+.lgs{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.lgdue{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:10px;padding:9px 11px;margin-top:4px}
+.lgdue .lgs:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.lgc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;padding:5px 0;font-size:13px}
+.lgc .lgn{min-width:0;flex:1 1 220px}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sp{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.sp:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.sp h4{margin:0;font-size:14px}
+td.g1{font-weight:600}
+td.g2{padding-left:20px}
+.pos{color:var(--good)}.neg{color:var(--warn)}
+td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
+.prog{height:6px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;background:var(--accent);width:0}
+.nw{white-space:nowrap}
+.runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
+
+</style>
+</head>
+<body>
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html" class="on" aria-current="page">Backtest</a></nav>
+<script>/* Bankroll tab pulses until yesterday's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
+markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
+    </div>
+    <div class="small muted statusline" id="status">Reruns the Picker on every slate in your contest ledger and scores it against the real standings.</div>
+  </header>
+
+  <section class="card">
+    <h3>Data</h3>
+    <div class="small" id="data"></div>
+    <div class="tiny muted" id="sync" style="margin-top:4px"></div>
+  </section>
+
+  <section class="card">
+    <h3>Picker rules to test</h3>
+    <div id="rules"></div>
+    <div class="row" style="margin-top:12px">
+      <label class="small">Lineups per contest
+        <select id="mode"><option value="entries">Your entries (as you played)</option><option value="max">Contest max entries</option></select></label>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="run">Run backtest</button><button class="sm" id="reset">Picker defaults</button><button class="sm" id="clearRuns" hidden>Clear runs</button></div>
+    <div class="prog" id="prog" hidden><i></i></div>
+    <div class="msg" id="msg"></div>
+    <div class="note">Each run adds a column, so you can change a rule and run again to compare. Your lineups are your real entries in the standings. Picker lineups are scored from the standings' player points and each one takes the place of one of your entries. Payouts are estimates (the Dupe Checker model: 13% rake, 20% paid), the same for both. The field rule needs the projections file; slates without one run with it off. Only DraftKings contests have standings in the ledger.</div>
+  </section>
+
+  <div id="out"></div>
+</main>
+
+<script src="js/dupe-core.js?v=22"></script>
+<script src="js/picker-core.js?v=22"></script>
+<script src="js/ledger.js?v=2"></script>
+<script src="js/backtest-core.js?v=1"></script>
+<script>
+const $ = id => document.getElementById(id), BC = window.BacktestCore;
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const FIELDS = [['cap','Captain cap %'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %']];
+const RUNS = []; // {label, rules, mode, rows, notes}
+const textCache = new Map(); // file hash -> text
+const prepCache = new Map(); // slate/contest cache keys -> prepared objects
+
+// ---------- rules form ----------
+function sportsInLedger(){ const s = new Set(); for(const r of Object.values(Ledger.load().slates)) if(r.sport) s.add(r.sport); if(!s.size){ s.add('NFL'); s.add('NBA'); } return [...s].sort(); }
+function savedRules(){ try{ return JSON.parse(localStorage.getItem('backtestRules')||'{}'); }catch(e){ return {}; } }
+function renderRules(){
+  const saved = savedRules(), sports = sportsInLedger();
+  $('rules').innerHTML = sports.map(sp=>{ const d = BC.defaults(sp), v = Object.assign({}, d, saved[sp]||{});
+    return `<div class="sp" data-sp="${esc(sp)}"><h4>${esc(sp)} <span class="muted tiny" style="font-weight:400">${BC.SPORT[sp]?'own defaults from the '+esc(sp)+' backtest':'Picker defaults'}</span></h4><div class="opts">${FIELDS.map(([k,l])=>
+      `<label class="f">${l}<input type="number" data-k="${k}" min="0" step="any" value="${v[k]==null?'':v[k]}" placeholder="off"></label>`).join('')}</div></div>`; }).join('');
+  if(saved.mode) $('mode').value = saved.mode;
+}
+function readRules(){
+  const out = {};
+  $('rules').querySelectorAll('.sp').forEach(el=>{ const r = {}; el.querySelectorAll('input').forEach(i=>{ const v = i.value.trim(); r[i.dataset.k] = v==='' ? null : Number(v); }); out[el.dataset.sp] = r; });
+  return out;
+}
+function saveRules(){ try{ localStorage.setItem('backtestRules', JSON.stringify(Object.assign(readRules(), {mode: $('mode').value}))); }catch(e){} }
+$('rules').addEventListener('input', saveRules); $('mode').onchange = saveRules;
+$('reset').onclick = ()=>{ try{ localStorage.removeItem('backtestRules'); }catch(e){} $('mode').value = 'entries'; renderRules(); };
+const ruleText = (sp, r) => { const d = Object.assign({}, BC.defaults(sp), r||{});
+  return `${sp}: captain ${d.cap}%, player ${d.player}%, ${d.uniques} uniques, floor ${d.floor||0}`+(d.fieldMult!=null||d.fieldPlus!=null ? ', field '+[d.fieldMult!=null?d.fieldMult+'x':'', d.fieldPlus!=null?'+'+d.fieldPlus+' pts':''].filter(Boolean).join(' / ')+' (floor '+d.fieldFloor+'%)' : ', no field rule'); };
+
+// ---------- data ----------
+function eligible(){
+  const L = Ledger.load(), slates = [];
+  let withRes = 0, pending = 0;
+  for(const [key, r] of Object.entries(L.slates)){
+    const cs = Object.values(r.contests||{}), res = cs.filter(c=>c.result);
+    withRes += res.length; pending += cs.filter(c=>!c.result && !c.skip && r.site==='DK').length;
+    if(res.length && r.files && r.files.pool) slates.push({key, r, res});
+  }
+  slates.sort((a,b)=>a.r.date<b.r.date?-1:a.r.date>b.r.date?1:0);
+  return {slates, total: Object.keys(L.slates).length, withRes, pending};
+}
+function renderData(){
+  const e = eligible();
+  $('data').innerHTML = e.total ? `${e.total} slate${e.total===1?'':'s'} in your contest ledger. <b>${e.slates.length}</b> ready to backtest (pool and finished standings), ${e.withRes} contest${e.withRes===1?'':'s'} with standings${e.pending ? ', '+e.pending+' still waiting for standings on the Picker' : ''}.`
+    : 'Your contest ledger is empty on this device. Slates are saved when you load a pool on the Picker, and the standings are added there the next day.';
+  const c = Ledger.syncCfg();
+  $('sync').textContent = c ? 'Ledger syncs through '+c.repo+', so slates from your other devices are included.' : 'Sync is off, so only slates saved in this browser are included. Turn it on in Dupe Checker, History.';
+  $('run').disabled = !e.slates.length;
+}
+async function text(f){
+  if(textCache.has(f.hash)) return textCache.get(f.hash);
+  const bytes = await Ledger.fileBytes(f);
+  const t = bytes[0]===0x50 && bytes[1]===0x4b ? (await Ledger.unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
+  textCache.set(f.hash, t); return t;
+}
+async function slateOf(r){
+  const k = 's|'+r.files.pool.hash+'|'+(r.files.entries?r.files.entries.hash:'')+'|'+(r.files.proj?r.files.proj.hash:'')+'|'+r.sport;
+  if(!prepCache.has(k)) prepCache.set(k, BC.prepareSlate({poolText: await text(r.files.pool), poolName: r.files.pool.name, entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.proj ? await text(r.files.proj) : '', sport: r.sport}));
+  return prepCache.get(k);
+}
+async function contestOf(c){
+  const k = 'c|'+c.result.hash+'|'+c.id+'|'+c.fee+'|'+c.entries.join(',');
+  if(!prepCache.has(k)) prepCache.set(k, BC.prepareContest(await text(c.result), c.result.name, c));
+  return prepCache.get(k);
+}
+const tick = () => new Promise(r=>setTimeout(r, 0));
+
+// ---------- run ----------
+let busy = false;
+$('run').onclick = async ()=>{
+  if(busy) return; busy = true; $('run').disabled = true; saveRules();
+  const rules = readRules(), mode = $('mode').value, e = eligible(), rows = [], notes = [];
+  const bar = $('prog'); bar.hidden = false; const fill = bar.querySelector('i');
+  try{
+    for(let i=0;i<e.slates.length;i++){
+      const {r, res} = e.slates[i];
+      $('msg').textContent = `Slate ${i+1} of ${e.slates.length}: ${r.label} (${r.date})…`; fill.style.width = (i/e.slates.length*100)+'%'; await tick();
+      try{
+        const s = await slateOf(r);
+        if(s.skip){ notes.push(`${r.date} ${r.label}: skipped, ${s.skip}.`); continue; }
+        const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label}, ${c.name||c.id}: standings unreadable (${err.message}).`); } }
+        const out = BC.runSlate(s, cs, Object.values(r.contests||{}), rules[s.sport] || rules[r.sport] || {}, mode);
+        const d = Object.assign({}, BC.defaults(s.sport), rules[s.sport]||{});
+        if(!s.own && (d.fieldMult!=null || d.fieldPlus!=null)) notes.push(`${r.date} ${r.label}: no projections file, so the field rule was off.`);
+        for(const x of out){
+          if(x.missing) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: ${x.missing} Picker player slot${x.missing===1?'':'s'} had no points in the standings (counted as 0).`);
+          if(x.picker.n < x.want) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: the rules only fit ${x.picker.n} of ${x.want} lineups.`);
+          if(!x.played.n) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: none of your entry IDs are in the standings.`);
+          rows.push({key: r.key+'|'+x.C.id, date: r.date, label: r.label, site: r.site, sport: s.sport || r.sport || '?', format: x.C.format, contest: x.C.name || 'Contest '+x.C.id, cid: x.C.id,
+            field: x.C.std.entries.length, fee: x.C.free ? 0 : x.C.fee, played: x.played, picker: x.picker});
+        }
+      }catch(err){ console.error(err); notes.push(`${r.date} ${r.label}: ${err.message}`); }
+    }
+    fill.style.width = '100%';
+    const used = [...new Set(rows.map(x=>x.sport))].sort();
+    RUNS.push({label: 'Run '+(RUNS.length ? RUNS[RUNS.length-1].no+1 : 1), no: RUNS.length ? RUNS[RUNS.length-1].no+1 : 1, mode, rules: used.map(sp=>ruleText(sp, rules[sp])), rows, notes});
+    if(RUNS.length>4) RUNS.shift();
+    $('msg').textContent = rows.length ? '' : 'No contests could be scored.';
+  }catch(err){ $('msg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
+  finally{ busy = false; $('run').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); render(); }
+};
+$('clearRuns').onclick = ()=>{ RUNS.length = 0; render(); };
+$('out').addEventListener('click', ev=>{ const b = ev.target.closest('[data-drop]'); if(b){ RUNS.splice(+b.dataset.drop, 1); render(); } if(ev.target.id==='csv') downloadCSV(); });
+
+// ---------- results ----------
+const pct = v => v==null || !isFinite(v) ? '–' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
+const cls = v => v==null ? '' : v>=0 ? 'pos' : 'neg';
+function groups(rows){
+  const g = [{name:'All contests', lvl:1, f:()=>true}];
+  const sports = [...new Set(rows.map(r=>r.sport))].sort();
+  for(const sp of sports){
+    g.push({name: sp, lvl:1, f:r=>r.sport===sp});
+    const types = [...new Set(rows.filter(r=>r.sport===sp).map(r=>r.site+' '+r.format))].sort();
+    if(types.length>1 || sports.length>1) for(const t of types) g.push({name: sp+' · '+t, lvl:2, f:r=>r.sport===sp && r.site+' '+r.format===t});
+  }
+  const types = [...new Set(rows.map(r=>r.site+' '+r.format))].sort();
+  if(sports.length>1 && types.length>1) for(const t of types) g.push({name: t+' (all sports)', lvl:1, f:r=>r.site+' '+r.format===t});
+  return g;
+}
+function render(){
+  $('clearRuns').hidden = !RUNS.length;
+  if(!RUNS.length){ $('out').innerHTML = ''; $('status').textContent = 'Reruns the Picker on every slate in your contest ledger and scores it against the real standings.'; return; }
+  // "You" comes from the newest run (same contests every run unless the ledger changed)
+  const base = RUNS[RUNS.length-1].rows;
+  const all = BC.summarize(base, 'played'), last = BC.summarize(base, 'picker');
+  $('status').textContent = `${all.contests} contests · you ${pct(all.roi)} · ${RUNS[RUNS.length-1].label} ${pct(last.roi)} (est.)`;
+  const runHead = RUNS.map((R,i)=>`<th class="n" title="${esc(R.rules.join('\n'))}">${esc(R.label)}<button class="runx" data-drop="${i}" title="Remove this run">×</button></th>`).join('');
+  const byKey = RUNS.map(R=>new Map(R.rows.map(x=>[x.key, x])));
+  const cell = (s, w) => !s || !s.contests ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">median ${pct(s.median)} · ${s.top1} top 1%${w ? ' · beat you '+w.w+'/'+w.of : ''}</span></td>`;
+  const sumRows = groups(base).map(g=>{ const rows = base.filter(g.f), you = BC.summarize(rows, 'played');
+    return `<tr><td class="${g.lvl===1?'g1':'g2'}">${esc(g.name)}<span class="tiny">${you.contests} contest${you.contests===1?'':'s'}, ${you.n} of your entries</span></td>${cell(you)}${RUNS.map((R,i)=>{ const rr = R.rows.filter(g.f); return cell(BC.summarize(rr,'picker'), BC.wins(rr,'picker')); }).join('')}</tr>`; }).join('');
+  const one = s => !s || !s.n ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">${s.n} · best ${s.best==null?'–':s.best.toLocaleString()}</span></td>`;
+  const detail = base.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).map(x=>`<tr><td class="nw">${esc(x.date.slice(5))}</td><td>${esc(x.label)} <span class="tiny">${esc(x.sport)} ${esc(x.site)} ${esc(x.format)} · ${esc(x.contest)} · ${x.fee?'$'+x.fee:'free'} · ${x.field.toLocaleString()} entries</span></td>${one(x.played)}${byKey.map(m=>one((m.get(x.key)||{}).picker)).join('')}</tr>`).join('');
+  const notes = [...new Set(RUNS[RUNS.length-1].notes)];
+  $('out').innerHTML = `
+    <section class="card"><h3>Estimated ROI <span class="muted tiny" style="font-weight:400">all contests weighted by entry fees</span></h3>
+      <div class="tw"><table><thead><tr><th>Group</th><th class="n">You</th>${runHead}</tr></thead><tbody>${sumRows}</tbody></table></div>
+      <div class="note">Median is the middle contest's ROI. "Beat you" counts contests where that run's ROI was higher than yours. Top 1% = lineups that finished in the top 1% of the field.</div>
+      <div class="note">${RUNS.map(R=>`<b>${esc(R.label)}</b> (${R.mode==='max'?'contest max entries':'your entries'}): ${R.rules.map(esc).join('; ')}`).join('<br>')}</div>
+    </section>
+    <section class="card"><h3>By contest <span class="muted tiny" style="font-weight:400">ROI, then lineups and best rank</span></h3>
+      <div class="tw"><table><thead><tr><th>Date</th><th>Slate</th><th class="n">You</th>${runHead}</tr></thead><tbody>${detail}</tbody></table></div>
+      <div class="row" style="margin-top:8px"><button class="sm" id="csv">Download CSV</button></div>
+      ${notes.length ? '<div class="note">'+notes.map(esc).join('<br>')+'</div>' : ''}
+    </section>`;
+}
+function downloadCSV(){
+  const base = RUNS[RUNS.length-1].rows, byKey = RUNS.map(R=>new Map(R.rows.map(x=>[x.key, x])));
+  const head = ['Date','Slate','Sport','Site','Format','Contest','Contest ID','Fee','Field','Your entries','Your est. ROI %','Your best rank','Your top 1%'];
+  for(const R of RUNS) head.push(R.label+' lineups', R.label+' est. ROI %', R.label+' best rank', R.label+' top 1%');
+  const r1 = v => v==null ? '' : +(v*100).toFixed(1);
+  const rows = [head, ...base.map(x=>{ const a = [x.date, x.label, x.sport, x.site, x.format, x.contest, x.cid, x.fee, x.field, x.played.n, r1(x.played.roi), x.played.best, x.played.top1];
+    for(const m of byKey){ const p = (m.get(x.key)||{}).picker || {}; a.push(p.n, r1(p.roi), p.best, p.top1); } return a; })];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([DupeCore.toCSV(rows)+'\r\n'], {type:'text/csv'})); a.download = 'backtest.csv';
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+renderRules(); renderData();
+let shownSports = sportsInLedger().join();
+window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInLedger().join(); if(s!==shownSports){ shownSports = s; renderRules(); } });
+</script>
+</body>
+</html>

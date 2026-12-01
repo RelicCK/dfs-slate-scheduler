@@ -40,3 +40,12 @@ A record of every slate you load into the Picker, for backtesting.
 - Saved when a Sim Savant pool is loaded with the projections or the entries file: date and slate (from the entries file's Game Info, e.g. MIN@SAC), site, sport, each contest with your entry IDs, the Picker rules, and the files (pool, projections, entries, and the upload CSV when you download it). A newer file of the same kind for the same slate replaces the older one.
 - From the day after the slate, the Picker tab pulses on every page until each DraftKings contest has its finished standings (contest-standings-<id>.zip or .csv) added or skipped. Add them per contest, or drop them anywhere on the Picker: they're matched by the contest ID in the file name, then by your entry IDs. A file that holds none of your entries for that contest is refused. Asks for three weeks, then stops.
 - Storage: index in localStorage `ledger`; files wait in IndexedDB `dfsLedger`. With Dupe Checker History sync on, it syncs through the same private repo (`ledger/index.json.gz`, `ledger/files/<sha256>.gz`) and local copies are dropped once uploaded. Every file can be downloaded again from "Show all slates".
+
+## Backtest (`backtest.html`)
+
+Reruns the Lineup Picker on every slate in the contest ledger that has its pool and finished DraftKings standings, and compares it with what you actually played.
+
+- Rules per sport (Picker defaults to start; NBA has its own). Each run adds a column, so you can change a rule and compare. Lineups per contest: your entries (one Picker run per slate, handed out like the upload file: contests with fewer entries get the top lineups first) or the contest max ("(k/M)" in the standings).
+- Your lineups: your entry IDs in the standings. Picker lineups: points from the standings' player results (CPT 1.5x when nobody captained that player; undrafted players score 0 and are listed), each taking the place of one of your entries in the field.
+- Estimated payouts from the Dupe Checker model (13% rake, 20% paid), the same for both. Results by sport and by site + format (showdown / classic), plus per contest, with a CSV download.
+- With sync on, files come from the sync repo. `js/backtest-core.js` (no DOM); `node tests/backtest-tests.js` runs the checks.

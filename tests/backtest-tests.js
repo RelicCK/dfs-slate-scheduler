@@ -1,0 +1,40 @@
+// Backtest checks.   node tests/backtest-tests.js
+const B = require('../js/backtest-core.js'), C = require('../js/dupe-core.js');
+let pass=0, fail=0; const t=(n,c,x)=>{ if(c){pass++;console.log('  ok  ',n);} else {fail++;console.log('  FAIL',n,x!==undefined?JSON.stringify(x):'');} };
+const csv = rows => C.toCSV(rows);
+// players 1..8 named P1..P8; captain IDs = id + 100
+const H=['CPT','FLEX','FLEX','FLEX','FLEX','FLEX','Proj','Actual','Own','Top 1% (displayed)','Top 0.1%','Uniqueness'];
+const L=(c,f,top)=>[String(c+100),...f.map(String),'80','','150%',top+'%','0.1%','50'];
+const poolText = csv([H, L(1,[2,3,4,5,6],3), L(2,[1,3,4,5,7],2.9), L(8,[1,2,3,4,5],2.8)]);
+const EH=['Entry ID','Contest Name','Contest ID','Entry Fee','CPT','FLEX','FLEX','FLEX','FLEX','FLEX','','Instructions'];
+const plist = []; for(let i=1;i<=8;i++){ plist.push(['','','','','','','','','','','','CPT','P'+i+' ('+(i+100)+')','P'+i,String(i+100),'CPT']); plist.push(['','','','','','','','','','','','FLEX','P'+i+' ('+i+')','P'+i,String(i),'FLEX']); }
+const entText = csv([EH, ['11','Big','900','$5','','','','','','','',''], ['12','Big','900','$5','','','','','','','',''], ['13','Single','901','$10','','','','','','','',''], ...plist]);
+const slate = B.prepareSlate({poolText, poolName:'nfl-dk-x.csv', entText, projText:'', sport:'NFL'});
+t('slate prepared with names', !slate.skip && slate.sport==='NFL', slate.skip);
+// standings: 10 entries; P1..P7 points; P8 nobody drafted
+const pts = {P1:10,P2:8,P3:6,P4:4,P5:2,P6:1,P7:0};
+const lu = (c, f) => 'CPT '+c+' '+f.map(x=>'FLEX '+x).join(' ');
+const pointsOf = (c, f) => pts[c]*1.5 + f.reduce((s,x)=>s+pts[x],0);
+const SH = ['Rank','EntryId','EntryName','TimeRemaining','Points','Lineup','','Player','Roster Position','%Drafted','FPTS'];
+const field = [];
+for(let i=0;i<8;i++){ const c='P'+(1+i%3), f=['P4','P5','P6','P7', i%2?'P2':'P3'].filter(x=>x!==c); while(f.length<5) f.push('P3'); field.push(['', String(500+i), 'u'+i+' (1/3)', '0', '', lu(c,f.slice(0,5))]); }
+field.push(['', '11', 'me (1/2)', '0', '', lu('P7',['P1','P2','P3','P4','P5'])]);
+field.push(['', '12', 'me (2/2)', '0', '', lu('P6',['P1','P2','P3','P4','P5'])]);
+for(const r of field){ const s = C.parseLineupString(r[5]); r[4] = String(pointsOf(s[0].name, s.slice(1).map(x=>x.name))); }
+const prow = Object.entries(pts).map(([n,v])=>[n,'FLEX','50%',String(v)]);
+const rows = [SH, ...field.map((r,i)=>[...r, '', ...(prow[i]||['','','',''])])];
+const rec = {id:'900', name:'Big', fee:'$5', entries:['11','12']};
+const Cn = B.prepareContest(csv(rows), 'contest-standings-900.csv', rec);
+t('contest: my 2 entries found, max entries 3', Cn.my.length===2 && Cn.maxN===3 && Cn.fee===5, [Cn.my.length, Cn.maxN]);
+// Picker: 3 lineups total (2 in Big, 1 in Single). Single gets pick #1, Big gets #2 and #3.
+const out = B.runSlate(slate, [Cn], [rec, {id:'901', name:'Single', fee:'$10', entries:['13']}], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'entries');
+t('entries mode: Big gets 2 lineups', out.length===1 && out[0].picker.n===2, out[0] && out[0].picker);
+// pick #3 has P8 at captain: nobody drafted him, counted as missing (0 points)
+t('undrafted player counted as missing', out[0].missing===1, out[0].missing);
+const r2 = slate.pool.rows[1];
+t('CPT points = 1.5x FLEX when nobody captained him', B.lineupPoints(r2, slate, Cn).points===pointsOf('P2',['P1','P3','P4','P5','P7']), B.lineupPoints(r2, slate, Cn));
+t('played ROI is a number, cost = 2 x $5', out[0].played.cost===10 && isFinite(out[0].played.roi));
+const mx = B.runSlate(slate, [Cn], [rec], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'max');
+t('max mode picks the contest max (3)', mx[0].picker.n===3 && mx[0].want===3, mx[0].picker);
+const s = B.summarize(out, 'played'); t('summary', s.contests===1 && s.n===2 && Math.abs(s.roi - out[0].played.roi)<1e-9);
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
