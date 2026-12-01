@@ -114,4 +114,12 @@ if(process.argv[4]){
 { const sp = P.parsePool(csv([['PG','SG','SF','Proj','Top 1%','Top 0.1%','ROI'],['1','2','3','1','3%','0.1%','5'],['4','5','6','1','2%','0.3%','9'],['7','8','9','1','1%','0.2%','7']]));
   const o = s => P.pick(sp,null,{n:1, sortBy:s}).picks[0].i;
   t('sort by Top 1% / Top 0.1% / ROI', o()===0 && o('top01')===1 && o('roi')===1 && P.pick(sp,null,{n:3, sortBy:'roi'}).picks.map(x=>x.i).join()==='1,2,0'); }
+// single entry only: SE rows get picks, filled multi-entry rows copied untouched, blank ones left out
+{ const se = P.parseEntries(csv([EH, ['11','Big GPP','900','$5','901','902','903','904','905','906','',''], ['12','Big GPP','900','$5','','','','','','','',''],
+    ['13','Huddle [Single Entry]','901','$5','','','','','','','',''], ['14','Dribbler (Single Entry)','902','$5','','','','','','','','']]));
+  t('single entry detected by contest name', se.entries.map(P.isSingleEntry).join()==='false,false,true,true');
+  const rr = P.pick(pool, null, {n:2, capPct:100, playerPct:100});
+  const u = P.uploadCSV(pool, se, rr.picks, {only: P.isSingleEntry}), uu = C.parseCSV(u.csv.trim());
+  t('single entry only: GPP lineup kept exactly, blank GPP row left out, SE rows filled', uu.slice(1).map(x=>x[0]).join()==='11,13,14' && uu[1].slice(4).join()==='901,902,903,904,905,906'
+    && uu[2].slice(4).join()===rr.picks[0].ids.join() && uu[3].slice(4).join()===rr.picks[1].ids.join() && u.filled===2 && u.kept===1 && u.blank===1 && u.toFill===2, u); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

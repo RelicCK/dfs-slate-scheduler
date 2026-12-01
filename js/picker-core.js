@@ -182,10 +182,16 @@ function summarize(pool, ent, res){
 /* DraftKings upload CSV: the entries file's first columns + roster IDs.
    Contests with fewer of your entries get the highest-priority lineups first
    (so a single-entry contest gets lineup #1), then file order. */
-function uploadCSV(pool, ent, picks){
-  const entries = ent.entries.slice();
+/* Single-entry contests ("Single Entry" in the contest name, DraftKings and FanDuel). */
+const isSingleEntry = e => /single[\s-]*entry/i.test(String(e && e.contest || ''));
+
+/* Upload file. opt.only(entry) limits which entries get picks (e.g. single entry only); the other entries
+   are copied exactly as they are in the entries file when they already hold a lineup, and left out when blank. */
+function uploadCSV(pool, ent, picks, opt){
+  const only = opt && opt.only;
+  const entries = ent.entries.slice(), fill = entries.map(e=>!only || only(e));
   const per = new Map(); entries.forEach(e=>per.set(e.contestId, (per.get(e.contestId)||0)+1));
-  const order = entries.map((e,i)=>({e,i})).sort((a,b)=>per.get(a.e.contestId)-per.get(b.e.contestId) || a.i-b.i);
+  const order = entries.map((e,i)=>({e,i})).filter(o=>fill[o.i]).sort((a,b)=>per.get(a.e.contestId)-per.get(b.e.contestId) || a.i-b.i);
   // map pool slot order to entries slot order by name when they differ
   const ps = pool.slots.map(s=>s.toUpperCase()), es = ent.slots.map(s=>s.toUpperCase());
   let map = es.map((_,j)=>j);
@@ -193,10 +199,17 @@ function uploadCSV(pool, ent, picks){
     const used = new Set(); map = es.map(s=>{ const j = ps.findIndex((p,k)=>p===s && !used.has(k)); if(j>=0) used.add(j); return j; });
     if(map.some(j=>j<0)) map = es.map((_,j)=>j);
   }
+  const H = ent.head.length;
   const rows = [[...ent.head, ...ent.slots]], assigned = new Array(entries.length).fill(null);
   order.forEach((o,k)=>{ if(k<picks.length) assigned[o.i] = picks[k]; });
-  entries.forEach((e,i)=>{ const p = assigned[i]; if(!p) return; rows.push([...ent.head.map((_,j)=>e.cells[j]), ...map.map(j=>p.ids[j])]); });
-  return {csv: DC.toCSV(rows)+'\r\n', filled: rows.length-1, entries: entries.length};
+  let filled = 0, kept = 0, blank = 0;
+  entries.forEach((e,i)=>{
+    const head = ent.head.map((_,j)=>e.cells[j]);
+    if(fill[i]){ const p = assigned[i]; if(!p) return; rows.push([...head, ...map.map(j=>p.ids[j])]); filled++; return; }
+    const cur = ent.slots.map((_,j)=>e.cells[H+j]==null ? '' : e.cells[H+j]);
+    if(cur.some(c=>String(c).trim()!=='')){ rows.push([...head, ...cur]); kept++; } else blank++;
+  });
+  return {csv: DC.toCSV(rows)+'\r\n', filled, kept, blank, toFill: order.length, entries: entries.length};
 }
 
 /* Pick the saved entries file (newest first) whose player list covers the pool's IDs. */
@@ -247,6 +260,6 @@ function detectSport(poolName, pool, ent){
   return '';
 }
 
-const api = {detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, roundHalfEven};
+const api = {detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
