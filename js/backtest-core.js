@@ -63,6 +63,10 @@ function prepareContest(stdText, fileName, rec){
 function lineupPoints(row, slate, C){
   const pool = slate.pool, names = slate.ent.idName; let pts = 0, missing = 0;
   const slots = row.ids.map((id, j)=>({role: j===0 && pool.capIdx===0 ? 'CPT' : 'FLEX', name: names.get(id) || id}));
+  return slotsPoints(slots, C);
+}
+function slotsPoints(slots, C){
+  let pts = 0, missing = 0;
   // exact: the same lineup in the field
   const g = C.A.groups.get(DC.lineupKey(slots, s=>DC.normName(s.name)));
   if(g && g.points!==null) return {points: g.points, missing: 0};
@@ -73,6 +77,26 @@ function lineupPoints(row, slate, C){
     missing++;
   }
   return {points: Math.round(pts*100)/100, missing};
+}
+
+/* A Sim Savant set (DraftKings upload file filled by Sim Savant): its lineups for this contest, scored like
+   Picker lineups (each takes the place of one of your entries). Player names from the set's own player list,
+   else the slate's entries file. Returns a scoreRows result plus .missing, or null when the set has no
+   lineups for this contest. */
+const CAPS = ['CPT','MVP','CAPTAIN'];
+function parseSet(text){ return PC.parseEntries(text); }
+function scoreSet(set, C, slate){
+  const s0 = set.head.length, names = id => set.idName.get(id) || (slate && slate.ent && slate.ent.idName.get(id)) || id;
+  const list = []; let missing = 0;
+  for(const e of set.entries){
+    if(String(e.contestId).trim()!==String(C.id)) continue;
+    const ids = set.slots.map((_, j)=>String(e.cells[s0+j]==null?'':e.cells[s0+j]).trim());
+    if(ids.some(x=>!x)) continue; // an entry Sim Savant left empty
+    const p = slotsPoints(set.slots.map((sl, j)=>({role: CAPS.includes(String(sl).toUpperCase()) ? 'CPT' : 'FLEX', name: names(ids[j])})), C);
+    missing += p.missing; list.push(p);
+  }
+  if(!list.length) return null;
+  const r = scoreRows(list, C, true); r.missing = missing; return r;
 }
 
 function scoreRows(list, C, inserted){
@@ -178,6 +202,6 @@ function leaveOneOut(results, by){
   return {rows, picks, slates: slates.length};
 }
 
-const api = {GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

@@ -134,8 +134,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=23"></script>
-<script src="js/ledger.js?v=4"></script>
-<script src="js/backtest-core.js?v=2"></script>
+<script src="js/ledger.js?v=5"></script>
+<script src="js/backtest-core.js?v=3"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -202,6 +202,15 @@ async function contestOf(c){
   return prepCache.get(k);
 }
 const tick = () => new Promise(r=>setTimeout(r, 0));
+// Sim Savant sets saved on the slate (Contest ledger), parsed once per file
+async function setsOf(r){
+  const out = [];
+  for(const [k] of Ledger.SETS){ const f = r.files && r.files[k]; if(!f) continue;
+    const ck = 'set|'+f.hash; if(!prepCache.has(ck)){ try{ prepCache.set(ck, BC.parseSet(await text(f))); }catch(e){ prepCache.set(ck, null); } }
+    if(prepCache.get(ck)) out.push([k, prepCache.get(ck)]); }
+  return out;
+}
+const SETCOL = Object.fromEntries((window.Ledger ? Ledger.SETS : []).map(([k, name, short])=>[k, {name, short: 'SS '+short}]));
 
 // ---------- run ----------
 let busy = false;
@@ -218,14 +227,17 @@ $('run').onclick = async ()=>{
         if(s.skip){ notes.push(`${r.date} ${r.label}: skipped, ${s.skip}.`); continue; }
         const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label}, ${c.name||c.id}: standings unreadable (${err.message}).`); } }
         const out = BC.runSlate(s, cs, Object.values(r.contests||{}), rules[s.sport] || rules[r.sport] || {}, mode);
+        const sets = await setsOf(r);
         const d = Object.assign({}, BC.defaults(s.sport), rules[s.sport]||{});
         if(!s.own && (d.fieldMult!=null || d.fieldPlus!=null)) notes.push(`${r.date} ${r.label}: no projections file, so the field rule was off.`);
         for(const x of out){
           if(x.missing) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: ${x.missing} Picker player slot${x.missing===1?'':'s'} had no points in the standings (counted as 0).`);
           if(x.picker.n < x.want) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: the rules only fit ${x.picker.n} of ${x.want} lineups.`);
           if(!x.played.n) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: none of your entry IDs are in the standings.`);
-          rows.push({key: r.key+'|'+x.C.id, date: r.date, label: r.label, site: r.site, sport: s.sport || r.sport || '?', format: x.C.format, contest: x.C.name || 'Contest '+x.C.id, cid: x.C.id,
-            field: x.C.std.entries.length, fee: x.C.free ? 0 : x.C.fee, played: x.played, picker: x.picker});
+          const row = {key: r.key+'|'+x.C.id, date: r.date, label: r.label, site: r.site, sport: s.sport || r.sport || '?', format: x.C.format, contest: x.C.name || 'Contest '+x.C.id, cid: x.C.id,
+            field: x.C.std.entries.length, fee: x.C.free ? 0 : x.C.fee, played: x.played, picker: x.picker};
+          for(const [k, set] of sets){ const sc = BC.scoreSet(set, x.C, s); if(sc){ row[k] = sc; if(sc.missing) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: ${sc.missing} ${SETCOL[k].short} player slot${sc.missing===1?'':'s'} had no points in the standings (counted as 0).`); } }
+          rows.push(row);
         }
       }catch(err){ console.error(err); notes.push(`${r.date} ${r.label}: ${err.message}`); }
     }
@@ -262,22 +274,25 @@ function render(){
   const base = RUNS[RUNS.length-1].rows;
   const all = BC.summarize(base, 'played'), last = BC.summarize(base, 'picker');
   $('status').textContent = `${all.contests} contests · you ${pct(all.roi)} · ${RUNS[RUNS.length-1].label} ${pct(last.roi)} (est.)`;
+  const setKeys = Object.keys(SETCOL).filter(k=>base.some(x=>x[k]));
+  const setHead = setKeys.map(k=>`<th class="n" title="Sim Savant ${esc(SETCOL[k].name)}">${esc(SETCOL[k].short)}</th>`).join('');
   const runHead = RUNS.map((R,i)=>`<th class="n" title="${esc(R.rules.join('\n'))}">${esc(R.label)}<button class="runx" data-drop="${i}" title="Remove this run">×</button></th>`).join('');
   const byKey = RUNS.map(R=>new Map(R.rows.map(x=>[x.key, x])));
   const cell = (s, w) => !s || !s.contests ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">median ${pct(s.median)} · ${s.top1} top 1%${w ? ' · beat you '+w.w+'/'+w.of : ''}</span></td>`;
   const sumRows = groups(base).map(g=>{ const rows = base.filter(g.f), you = BC.summarize(rows, 'played');
-    return `<tr><td class="${g.lvl===1?'g1':'g2'}">${esc(g.name)}<span class="tiny">${you.contests} contest${you.contests===1?'':'s'}, ${you.n} of your entries</span></td>${cell(you)}${RUNS.map((R,i)=>{ const rr = R.rows.filter(g.f); return cell(BC.summarize(rr,'picker'), BC.wins(rr,'picker')); }).join('')}</tr>`; }).join('');
+    return `<tr><td class="${g.lvl===1?'g1':'g2'}">${esc(g.name)}<span class="tiny">${you.contests} contest${you.contests===1?'':'s'}, ${you.n} of your entries</span></td>${cell(you)}${setKeys.map(k=>cell(BC.summarize(rows,k), BC.wins(rows,k))).join('')}${RUNS.map((R,i)=>{ const rr = R.rows.filter(g.f); return cell(BC.summarize(rr,'picker'), BC.wins(rr,'picker')); }).join('')}</tr>`; }).join('');
   const one = s => !s || !s.n ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">${s.n} · best ${s.best==null?'–':s.best.toLocaleString()}</span></td>`;
-  const detail = base.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).map(x=>`<tr><td class="nw">${esc(x.date.slice(5))}</td><td>${esc(x.label)} <span class="tiny">${esc(x.sport)} ${esc(x.site)} ${esc(x.format)} · ${esc(x.contest)} · ${x.fee?'$'+x.fee:'free'} · ${x.field.toLocaleString()} entries</span></td>${one(x.played)}${byKey.map(m=>one((m.get(x.key)||{}).picker)).join('')}</tr>`).join('');
+  const detail = base.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).map(x=>`<tr><td class="nw">${esc(x.date.slice(5))}</td><td>${esc(x.label)} <span class="tiny">${esc(x.sport)} ${esc(x.site)} ${esc(x.format)} · ${esc(x.contest)} · ${x.fee?'$'+x.fee:'free'} · ${x.field.toLocaleString()} entries</span></td>${one(x.played)}${setKeys.map(k=>one(x[k])).join('')}${byKey.map(m=>one((m.get(x.key)||{}).picker)).join('')}</tr>`).join('');
   const notes = [...new Set(RUNS[RUNS.length-1].notes)];
   $('out').innerHTML = `
     <section class="card"><h3>Estimated ROI <span class="muted tiny" style="font-weight:400">all contests weighted by entry fees</span></h3>
-      <div class="tw"><table><thead><tr><th>Group</th><th class="n">You</th>${runHead}</tr></thead><tbody>${sumRows}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th>Group</th><th class="n">You</th>${setHead}${runHead}</tr></thead><tbody>${sumRows}</tbody></table></div>
+      ${setKeys.length ? '<div class="note">SS columns are the Sim Savant sets saved on the slate (Picker, Contest ledger): each set\'s lineups for a contest are scored like the Picker\'s, taking the place of your entries. They don\'t change between runs.</div>' : ''}
       <div class="note">Median is the middle contest's ROI. "Beat you" counts contests where that run's ROI was higher than yours. Top 1% = lineups that finished in the top 1% of the field.</div>
       <div class="note">${RUNS.map(R=>`<b>${esc(R.label)}</b> (${R.mode==='max'?'contest max entries':'your entries'}): ${R.rules.map(esc).join('; ')}`).join('<br>')}</div>
     </section>
     <section class="card"><h3>By contest <span class="muted tiny" style="font-weight:400">ROI, then lineups and best rank</span></h3>
-      <div class="tw"><table><thead><tr><th>Date</th><th>Slate</th><th class="n">You</th>${runHead}</tr></thead><tbody>${detail}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th>Date</th><th>Slate</th><th class="n">You</th>${setHead}${runHead}</tr></thead><tbody>${detail}</tbody></table></div>
       <div class="row" style="margin-top:8px"><button class="sm" id="csv">Download CSV</button></div>
       ${notes.length ? '<div class="note">'+notes.map(esc).join('<br>')+'</div>' : ''}
     </section>`;
@@ -285,9 +300,12 @@ function render(){
 function downloadCSV(){
   const base = RUNS[RUNS.length-1].rows, byKey = RUNS.map(R=>new Map(R.rows.map(x=>[x.key, x])));
   const head = ['Date','Slate','Sport','Site','Format','Contest','Contest ID','Fee','Field','Your entries','Your est. ROI %','Your best rank','Your top 1%'];
+  const setKeys = Object.keys(SETCOL).filter(k=>base.some(x=>x[k]));
+  for(const k of setKeys) head.push(SETCOL[k].short+' lineups', SETCOL[k].short+' est. ROI %', SETCOL[k].short+' best rank', SETCOL[k].short+' top 1%');
   for(const R of RUNS) head.push(R.label+' lineups', R.label+' est. ROI %', R.label+' best rank', R.label+' top 1%');
   const r1 = v => v==null ? '' : +(v*100).toFixed(1);
   const rows = [head, ...base.map(x=>{ const a = [x.date, x.label, x.sport, x.site, x.format, x.contest, x.cid, x.fee, x.field, x.played.n, r1(x.played.roi), x.played.best, x.played.top1];
+    for(const k of setKeys){ const p = x[k] || {}; a.push(p.n, r1(p.roi), p.best, p.top1); }
     for(const m of byKey){ const p = (m.get(x.key)||{}).picker || {}; a.push(p.n, r1(p.roi), p.best, p.top1); } return a; })];
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([DupeCore.toCSV(rows)+'\r\n'], {type:'text/csv'})); a.download = 'backtest.csv';
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
