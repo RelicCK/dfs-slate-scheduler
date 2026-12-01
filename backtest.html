@@ -65,6 +65,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .gbox .opts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 input[type=text]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
 input.bad{border-color:var(--warn)}
+textarea.exptxt{display:block;width:100%;height:220px;margin-top:6px;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px}
 details.more{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
 details.more[open] summary{margin-bottom:8px}
 .verdict{margin-top:12px;border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:10px;padding:10px 12px;background:var(--card)}
@@ -454,7 +455,7 @@ $('find').onclick = async ()=>{
       results.push({rules, rows}); if(i===0) msal.push({ms, rows});
       if(Date.now()-t0 > 120){ say(`Testing min salary on the top settings (${i+1} of ${base.length})…`, 0.97); await tick(); t0 = Date.now(); }
     }
-    FIND = {sport, mode, items: items.length, results, def, defRows, sets, msal};
+    FIND = {sport, mode, items: items.length, results, def, defRows, sets, msal, grid: g, slateInfo: items.map(it=>({key: it.key, date: it.r.date, label: it.r.label}))};
     say('', 1); renderFind();
   }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('run').disabled = false; gridCount(); setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
@@ -530,7 +531,8 @@ function renderFind(){
   const small = H.slates < 10 ? `<div class="note warn">Only ${H.slates} ${esc(V.sport)}${esc(sizeLbl)} slate${H.slates===1?'':'s'}. One big finish can decide the ranking; give it 10 or more slates before trusting a switch.</div>` : '';
   // 4. details, folded
   const fold = (title, html) => html ? `<details class="more"><summary>${title}</summary>${html}</details>` : '';
-  $('fout').innerHTML = verdict + small + table + methods +
+  const exp = `<div class="row" style="margin-top:12px"><button class="sm primary" data-exp="copy">Copy results</button><button class="sm" data-exp="csv">Download CSV</button><span class="tiny muted">Copy gives a short summary to paste into the chat; the CSV has every setting.</span></div><div class="msg" id="expMsg"></div>`;
+  $('fout').innerHTML = exp + verdict + small + table + methods +
     (V.size==='all' ? fold('By contest size', sizeOverview(FIND, V.meth)) : '') +
     fold('Min salary', minSalTable(V)) +
     fold('Sim Savant sets vs the rules', setsVsRules(V));
@@ -594,6 +596,64 @@ function setsVsRules(V){
   h += `<div class="note">Sets are scored with the lineups Sim Savant filled for your entries, each taking the place of one of your entries, the same way as the Picker's. A set saved on only a few slates says little yet.</div>`;
   return h;
 }
+/* --- export: a compact text summary to paste into a chat, and a CSV of every setting --- */
+const txtRules = (sp, r) => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : label(sp, r).replace(/<[^>]+>/g,'');
+const p0 = v => v==null || !isFinite(v) ? '-' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
+function exportText(V){
+  const F = FIND, out = [], you = BC.summarize(V.defRows,'played'), H = V.H, ver = verdictOf(V);
+  const sizeName = V.size==='all' ? 'All contests' : ((BC.SIZES.find(x=>x[0]===V.size)||[])[1]||V.size);
+  const g = F.grid || {};
+  out.push(`BACKTEST ${F.sport} | ${sizeName} | rank by ${methName(V.meth)} | lineups: ${F.mode==='max'?'contest max entries':'your entries'} | ${new Date().toISOString().slice(0,10)}`);
+  out.push(`Data: ${H.slates} slates, ${you.contests} contests. ${F.results.length.toLocaleString()} settings searched (${V.cands.length.toLocaleString()} distinct results).`);
+  out.push('Values: '+['cap','player','uniques','floor','fieldMult','fieldFloor','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
+  out.push(`Defaults: ${txtRules(F.sport, V.def)}`);
+  out.push('');
+  out.push(`CALL: ${ver.kind==='switch' ? 'SWITCH ('+ver.conf+' confidence) to '+txtRules(F.sport, ver.top.rules) : ver.kind==='few' ? 'NOT ENOUGH SLATES' : 'KEEP DEFAULTS'}`);
+  if(H.slates>=2) out.push(`Holdout: ${p0(H.roi)} vs defaults ${p0(H.def.roi)} on the same slates; beat defaults ${H.beat}/${H.of} slates.`);
+  out.push(`Defaults all slates: ROI ${p0(V.dst.roi)}, w/o best ${p0(V.dst.trim)}, top1% ${V.dst.top1}. You: ROI ${p0(you.roi)}, top1% ${you.top1}.`);
+  if(H.slates>=2){ out.push('', 'WHICH RANKING HOLDS UP (holdout ROI | defaults same slates | slates beat)');
+    for(const [m] of BC.METHODS){ const h = m===V.meth ? H : BC.holdout(V.cands, V.defAgg, m, V.tie); out.push(`- ${methName(m)}: ${p0(h.roi)} | ${p0(h.def.roi)} | ${h.beat}/${h.of}`); } }
+  out.push('', `TOP 20 (ROI w/o best | ROI | slates beat defaults | top1% | % payout from best contest | holdout picks | same-lineup settings)`);
+  V.cands.slice(0,20).forEach((c,i)=>out.push(`${i+1}. ${txtRules(F.sport, c.rules)} | ${p0(c.st.trim)} | ${p0(c.st.roi)} | ${c.st.slatesBeat}/${c.st.slatesOf} | ${c.st.top1} | ${c.st.pay>0?Math.round(c.st.jackpot*100)+'%':'-'} | ${V.picks.get(c)||0} | ${c.same}`));
+  // per slate: defaults, the top setting and you
+  const top = V.cands[0], youAgg = BC.slateAgg(V.defRows.map(x=>({...x, picker:x.played})));
+  out.push('', 'PER SLATE (defaults | top setting | you | contests)');
+  for(const s of (F.slateInfo||[])){ const d = V.defAgg.get(s.key); if(!d) continue; const t = top && top.agg.get(s.key), y = youAgg.get(s.key);
+    const r = a => a && a.cost ? p0(a.pay/a.cost-1) : '-';
+    out.push(`- ${s.date} ${s.label}: ${r(d)} | ${r(t)} | ${r(y)} | ${d.contests}`); }
+  if(V.size==='all'){ out.push('', 'BY CONTEST SIZE (call | holdout | defaults | you)');
+    for(const [sg, l] of BC.SIZES){ const W = viewOf(F, sg, V.meth); if(!W.defRows.length) continue; const v2 = verdictOf(W), y = BC.summarize(W.defRows,'played');
+      out.push(`- ${l}, ${y.contests} contests / ${W.H.slates} slates: ${v2.kind==='switch' ? 'switch ('+v2.conf+') to '+txtRules(F.sport, v2.top.rules) : v2.kind==='few' ? 'not enough slates' : 'keep defaults'} | ${p0(W.H.roi)} | ${p0(W.H.def.roi)} | ${p0(y.roi)}`); } }
+  if(V.msal && V.msal.length){ out.push('', 'MIN SALARY on defaults (ROI w/o best | ROI | slates beat no floor)');
+    out.push(`- none: ${p0(V.dst.trim)} | ${p0(V.dst.roi)}`);
+    for(const m of V.msal){ const st = BC.aggStats(BC.slateAgg(m.rows), V.defAgg); out.push(`- $${m.ms}: ${p0(st.trim)} | ${p0(st.roi)} | ${st.slatesBeat}/${st.slatesOf}`); } }
+  if(V.sets.length){ out.push('', 'SIM SAVANT SETS, each on its own contests (ROI w/o best | ROI | slates beat defaults | contests | defaults same contests | you same contests)');
+    for(const S of V.sets){ const keys = new Set(S.rows.map(x=>x.key)), dRows = V.defRows.filter(x=>keys.has(x.key)), dA = BC.slateAgg(dRows), st = BC.aggStats(BC.slateAgg(S.rows), dA);
+      out.push(`- ${(SETCOL[S.rules.set]||{}).name||S.rules.set}: ${p0(st.trim)} | ${p0(st.roi)} | ${st.slatesBeat}/${st.slatesOf} | ${st.contests} | ${p0(BC.summarize(dRows,'picker').roi)} | ${p0(BC.summarize(dRows,'played').roi)}`); } }
+  return out.join('\n');
+}
+function exportCSV(V){
+  const keys = ['cap','player','uniques','floor','fieldMult','fieldFloor','sort','minSal'];
+  const head = ['Rank', ...keys, 'ROI w/o best %', 'ROI %', 'Slates beat defaults', 'Slates', 'Top 1%', 'Contests', 'Best contest share of payout %', 'Holdout picks', 'Same-lineup settings', 'Changes from defaults'];
+  const r1 = v => v==null || !isFinite(v) ? '' : +(v*100).toFixed(1);
+  const rows = [head, ...V.cands.map((c,i)=>[i+1, ...keys.map(k=>k==='sort' ? (c.rules.sort||'top1') : c.rules[k]==null ? (k==='fieldMult'?'off':'') : c.rules[k]),
+    r1(c.st.trim), r1(c.st.roi), c.st.slatesBeat, c.st.slatesOf, c.st.top1, c.st.contests, c.st.pay>0 ? Math.round(c.st.jackpot*100) : '', V.picks.get(c)||0, c.same, c.d])];
+  rows.push([], ['Picker defaults', ...keys.map(k=>V.def[k]==null?'':V.def[k]), r1(V.dst.trim), r1(V.dst.roi), '', V.dst.slates, V.dst.top1, V.dst.contests]);
+  return DupeCore.toCSV(rows)+'\r\n';
+}
+async function copyText(t){
+  try{ await navigator.clipboard.writeText(t); return true; }catch(e){}
+  const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+  let ok = false; try{ ok = document.execCommand('copy'); }catch(e){} document.body.removeChild(ta); return ok;
+}
+$('fout').addEventListener('click', async ev=>{
+  const b = ev.target.closest('[data-exp]'); if(!b || !FIND) return;
+  const V = viewOf(FIND, $('fSize').value || 'all', $('fRank').value || 'robust');
+  if(b.dataset.exp==='copy'){ const t = exportText(V), ok = await copyText(t);
+    $('expMsg').innerHTML = ok ? `<span class="good">Copied (${t.split('\n').length} lines). Paste it into the chat.</span>` : `<span class="warn">Couldn't copy automatically. Select the text below and copy it.</span><textarea class="exptxt" readonly>${esc(t)}</textarea>`; }
+  else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportCSV(V)], {type:'text/csv'})); a.download = `backtest-${FIND.sport.toLowerCase()}-${V.size}-${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000); }
+});
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
   const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
   try{
