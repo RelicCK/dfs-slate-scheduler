@@ -28,6 +28,10 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button:disabled{opacity:.45;cursor:default}
 button.sm{padding:4px 9px;font-size:13px}
 input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+#allRules tr.cur td{background:var(--hl, rgba(80,140,255,.10))}
+#allRulesD summary{cursor:pointer}
+#allRules td:first-child{white-space:nowrap}
+#allRules td.n{white-space:nowrap}
 label.se{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:13px;line-height:1.35}
 label.se input{margin-top:2px}
 label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
@@ -119,6 +123,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to neither and to a 75% captain cap (NBA backtest). The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single entry only keeps its own rules per sport; NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
   </section>
 
+  <section class="card"><details id="allRulesD"><summary><b>Rules for every sport</b> <span class="muted tiny">NFL, NBA and NHL, regular and single entry</span></summary><div id="allRules" style="margin-top:8px"></div></details></section>
+
   <div id="out"></div>
 </main>
 
@@ -139,24 +145,45 @@ const SE_DEF = {NFL:{oF:60}};
 const defFor = (sp, se=S.se) => Object.assign({}, DEF, SPORT_DEF[sp]||{}, se ? SE_DEF[sp]||{} : {});
 // a sport gets its own saved rules when it has its own defaults, or once you apply settings from the Backtest tab
 const hasOwnRules = sp => { try{ return localStorage.getItem('pickerRules:'+sp)!=null; }catch(e){ return false; } };
-const rulesKey = sp => S.se ? 'pickerRules:SE:'+(sp||'') : sp && (SPORT_DEF[sp] || hasOwnRules(sp)) ? 'pickerRules:'+sp : 'pickerRules';
+const rulesKey = (sp, se=S.se) => se ? 'pickerRules:SE:'+(sp||'') : sp && (SPORT_DEF[sp] || hasOwnRules(sp)) ? 'pickerRules:'+sp : 'pickerRules';
 const fromBacktest = sp => { try{ const o = JSON.parse(localStorage.getItem('pickerRules:'+sp)||'{}'); return o.src==='backtest' ? o : null; }catch(e){ return null; } };
 S.sport = ''; S.rulesSport = null;
 S.se = (()=>{ try{ return localStorage.getItem('pickerSE')==='1'; }catch(e){ return false; } })();
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
+// the rules a sport uses (single entry or not): defaults plus what's saved on this device
+function rulesFor(sp, se=S.se){
+  const d = defFor(sp, se), v = Object.assign({}, d); let saved = null;
+  try{ const key = rulesKey(sp, se); let raw = localStorage.getItem(key), shared = key==='pickerRules';
+    if(!se){
+      // NFL used to share the plain "pickerRules" with NHL: carry your NFL settings over the first time
+      if(raw==null && sp==='NFL'){ raw = localStorage.getItem('pickerRules'); shared = true; }
+      const o = JSON.parse(raw||'{}');
+      if(sp==='NFL' && o.src!=='backtest' && !(o.rv>=6) && String(o.oFM)==='3') delete o.oFM; /* old NFL default 3x becomes 2x */
+      if(shared){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
+      else if(sp==='NBA' && !(o.rv>=5) && String(o.oCap)==='35') delete o.oCap; /* old NBA captain cap 35 becomes 75 */
+      saved = o;
+    } else saved = JSON.parse(raw||'{}');
+    for(const k in d) if(saved[k]!=null) v[k] = saved[k]; }catch(e){}
+  return {v, d, bt: saved && saved.src==='backtest' ? saved : null};
+}
 function loadRules(sp){
-  const d = defFor(sp); for(const k in d) $(k).value = d[k];
-  try{ const key = rulesKey(sp); let raw = localStorage.getItem(key), shared = key==='pickerRules';
-    // NFL used to share the plain "pickerRules" with NHL: carry your NFL settings over the first time
-    if(S.se){ const o = JSON.parse(raw||'{}'); for(const k in d) if(o[k]!=null) $(k).value = o[k]; S.rulesSport = sp; return; }
-    if(raw==null && sp==='NFL'){ raw = localStorage.getItem('pickerRules'); shared = true; }
-    const o = JSON.parse(raw||'{}');
-    if(sp==='NFL' && o.src!=='backtest' && !(o.rv>=6) && String(o.oFM)==='3') delete o.oFM; /* old NFL default 3x becomes 2x */
-    if(shared){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
-    else if(sp==='NBA' && !(o.rv>=5) && String(o.oCap)==='35') delete o.oCap; /* old NBA captain cap 35 becomes 75 */
-    for(const k in d) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
+  const {v} = rulesFor(sp); for(const k in v) $(k).value = v[k];
   S.rulesSport = sp;
+}
+// every sport's rules side by side (what this device would use)
+function renderAllRules(){
+  const box = $('allRules'); if(!box) return;
+  const cols = [['oCap','CPT cap %'],['oPl','Player cap %'],['oU','Uniques'],['oF','Uniq. floor'],['oFP','Pts over field'],['oFM','x field'],['oFF','Field floor %'],['oMS','Min salary'],['oSort','Sort']];
+  const show = (k,x) => x==null || String(x)==='' ? 'off' : k==='oSort' ? ({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[x]||x) : k==='oMS' ? Number(x).toLocaleString() : k==='oFM' ? x+'x' : String(x);
+  const rows = [];
+  for(const sp of ['NFL','NBA','NHL']) for(const se of [false,true]){
+    const r = rulesFor(sp, se), cur = S.sport===sp && !!S.se===se;
+    const src = r.bt ? 'from Backtest '+new Date(r.bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'}) : cols.some(([k])=>String(r.v[k])!==String(r.d[k])) ? 'your changes' : 'defaults';
+    rows.push(`<tr${cur?' class="cur"':''}><td><b>${sp}</b>${se?' SE':''}${cur?' <span class="muted tiny">now</span>':''}</td>${cols.map(([k])=>{ const ch = String(r.v[k])!==String(r.d[k]); return `<td class="n"${ch?' title="Default: '+esc(show(k,r.d[k]))+'"':''}>${ch?'<b>':''}${esc(show(k,r.v[k]))}${ch?'</b>':''}</td>`; }).join('')}<td class="muted small">${src}</td></tr>`);
+  }
+  box.innerHTML = `<div class="tw"><table><thead><tr><th>Rules</th>${cols.map(([,t])=>`<th class="n">${t}</th>`).join('')}<th>Source</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <div class="note">What this device uses for each sport (SE = Single entry only). Bold = different from the default (hover or tap for the default). To change a sport's rules, load one of its pools (tick Single entry only for the single entry rules) and edit the boxes above; Reset rules goes back to the defaults.</div>`;
 }
 function saveRules(){ try{ const o={rv:6}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
 // switch to the slate's sport rules when the files tell us the sport
@@ -269,7 +296,7 @@ function renderFiles(){
 }
 
 function run(){
-  renderFiles();
+  renderFiles(); renderAllRules();
   const out = $('out'); S.res = null; $('dl').disabled = true;
   if(!S.pool){ out.innerHTML=''; $('sportNote').textContent=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.'; return; }
   const seN = S.ent ? S.ent.entries.filter(PC.isSingleEntry).length : 0;
