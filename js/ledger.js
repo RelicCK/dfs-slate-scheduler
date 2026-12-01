@@ -95,6 +95,7 @@ function slateMeta({site, sport, entText, entName, poolName, today}){
   let label;
   if(games.size===1) label = [...games.keys()][0];
   else if(games.size>1){ const h = +first.slice(11,13), mi = first.slice(14,16); label = `${games.size} games from ${(h%12)||12}:${mi} ${h<12?'AM':'PM'}`; }
+  else if(/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.test(String(entName||'')) && !poolName) label = 'FD slate '+/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.exec(entName)[1];
   else label = String(poolName||'slate').replace(/\.[a-z]+$/i,'').replace(/[-_]+/g,' ').trim().slice(0,40);
   return {date, site: site||'', sport: sport||'', label, games:[...games.keys()]};
 }
@@ -202,7 +203,7 @@ const enc = t => new TextEncoder().encode(t);
 // ---------- recording (called by the Picker) ----------
 /* opts: {site, sport, poolName, poolText, projName, projText, entName, entText, ent (parsed), rules}. Returns the slate key. */
 async function recordSlate(o){
-  const meta = slateMeta({site: o.site || (o.ent && o.ent.site) || 'DK', sport: o.sport, entText: o.entText, entName: o.entName, poolName: o.poolName});
+  const meta = slateMeta({site: o.site || (o.ent && o.ent.site) || 'DK', sport: o.sport, entText: o.entText, entName: o.entName, poolName: o.poolName, today: o.today});
   const contests = contestsFrom(o.ent);
   const add = {};
   if(o.poolText) add.pool = await storeBytes(o.poolName||'pool.csv', enc(o.poolText));
@@ -407,6 +408,20 @@ async function savePending(key){
   say(msgs.join(' ') || 'Choose a set for each file.', bad || !!left);
 }
 function skipSets(key, on=true){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, setsSkip: on ? Date.now() : 0, updatedAt: Date.now()}; save(L); }
+/* Start (or update) a slate from a DraftKings / FanDuel entries file, for slates never loaded on the Picker:
+   date and matchup from the file's Game Info (FanDuel: the date in the file name), sport from the file name or
+   contest names, contests and your entry IDs from the rows. It then asks for standings, pool, projections and
+   the Sim Savant sets like any other slate. */
+async function startFromEntries(file){
+  const PC = root.PickerCore; if(!PC) throw new Error('Reload the page and try again.');
+  const text = await file.text(); let ent;
+  try{ ent = PC.parseEntries(text); }catch(e){ throw new Error(file.name+': '+e.message); }
+  if(!ent.entries.length) throw new Error(file.name+' has no entries in it.');
+  const sport = PC.detectSport(file.name, {slots: ent.slots}, ent);
+  const key = await recordSlate({site: ent.site, sport, entName: file.name, entText: text, ent, today: addDays(etDate(), -1)});
+  const r = load().slates[key], n = Object.keys(r.contests||{}).length;
+  return `Saved ${r.label} (${dayLabel(r.date)}, ${r.site}${r.sport?' '+r.sport:''}): ${n} contest${n===1?'':'s'}, ${ent.entries.length} entries.`+(r.site!=='DK' ? ' Add its pool and projections under Show all slates.' : r.date < etDate() ? ' Add its standings, pool, projections and Sim Savant sets above.' : ' It will ask for the results the day after the games.');
+}
 function skipSlate(key){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, skipAll: Date.now(), updatedAt: Date.now()}; save(L); }
 function skipContest(key, cid, on=true){ const L = load(), r = L.slates[key]; if(!r || !r.contests[cid]) return;
   r.contests[cid] = {...r.contests[cid], skip: on ? Date.now() : 0}; r.updatedAt = Date.now(); save(L); }
@@ -543,6 +558,8 @@ function paint(){
         ${d.added.map(x=>contestRow(d.key, x, false)).join('')}
         <div class="row"><button class="sm primary" data-add="${esc(d.key)}|">Add ${d.added.length?'another contest':'results'}</button><button class="sm" data-skipall="${esc(d.key)}">${d.added.length?'Done with this slate':'Skip this slate'}</button></div>`;
       else h += d.open.map(x=>contestRow(d.key, x, true)).join('');
+      const lack = ['pool','proj'].filter(x=>!(d.rec.files||{})[x]);
+      if(lack.length) h += `<div class="small" style="margin:4px 0">Also for backtests: ${lack.map(x=>`<a href="#" data-addf="${esc(d.key)}|${x}">+ ${esc(KINDS[x].toLowerCase())}</a>`).join(' · ')} <span class="muted tiny">(the Sim Savant pool and projections for this slate)</span></div>`;
       if(d.setsMissing.length) h += setsRow(d.key, d.rec, true);
       h += `</div>`;
     }
@@ -552,7 +569,7 @@ function paint(){
     h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
   if(note.text) h += `<div class="msg ${note.bad?'warn':'good'}">${esc(note.text)}</div>`;
   h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
-  h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgNew">${showNew?'Cancel new slate':'Start a slate from standings'}</a></div>`;
+  h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgEnt">Start a slate from an entries file</a><a href="#" id="lgNew">${showNew?'Cancel':'…or from standings'}</a></div>`;
   if(showNew){ const sp = ['NFL','NBA','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','F1','OTHER'];
     h += `<div class="lgs"><div class="note" style="margin:0 0 6px">For a slate that wasn't loaded here. Pick the day the games were played, then choose its DraftKings contest standings files (one per contest). Your entries are found by your DraftKings name (${esc(myName())}). You can add the pool, projections and entries file to it afterwards under Show all slates.</div>
       <div class="row"><input type="date" id="lgD" value="${addDays(etDate(), -1)}" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
@@ -578,6 +595,8 @@ function paint(){
     if(!f) return; try{ await download(f); }catch(err){ say(err.message, true); } });
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick = ()=>{ if(b.dataset.confirm!=='1'){ b.dataset.confirm='1'; b.textContent='Delete this slate?'; b.classList.add('primary'); return; } removeSlate(b.dataset.del); });
   const al = box.querySelector('#lgAll'); if(al) al.onclick = e=>{ e.preventDefault(); showAll = !showAll; paint(); };
+  const ne = box.querySelector('#lgEnt'); if(ne) ne.onclick = e=>{ e.preventDefault(); pick('.csv,text/csv', false, async ([f])=>{ if(!f) return;
+    try{ say(await startFromEntries(f)); showAll = false; }catch(err){ say(err.message, true); } }); };
   const nw = box.querySelector('#lgNew'); if(nw) nw.onclick = e=>{ e.preventDefault(); showNew = !showNew; paint(); };
   const pick = (accept, multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
   const go = box.querySelector('#lgGo'); if(go) go.onclick = ()=>{
@@ -610,7 +629,7 @@ if(hasDOM){
   if(syncCfg()) setTimeout(syncNow, 800);
 }
 
-const api = {SETS, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {startFromEntries, SETS, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
