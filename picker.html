@@ -113,7 +113,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=22"></script>
-<script src="js/picker-core.js?v=22"></script>
+<script src="js/picker-core.js?v=23"></script>
 <script src="js/ledger.js?v=4"></script>
 <script src="js/entry-sync.js?v=1"></script>
 <script>
@@ -124,7 +124,10 @@ const DEF = {oCap:35, oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5};
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
 const SPORT_DEF = {NBA:{oCap:75, oF:0, oFM:''}}; // NBA captain cap 75%: beat 35% in 8 of 21 contests, lost 3
 const defFor = sp => Object.assign({}, DEF, SPORT_DEF[sp]||{});
-const rulesKey = sp => SPORT_DEF[sp] ? 'pickerRules:'+sp : 'pickerRules';
+// a sport gets its own saved rules when it has its own defaults, or once you apply settings from the Backtest tab
+const hasOwnRules = sp => { try{ return localStorage.getItem('pickerRules:'+sp)!=null; }catch(e){ return false; } };
+const rulesKey = sp => sp && (SPORT_DEF[sp] || hasOwnRules(sp)) ? 'pickerRules:'+sp : 'pickerRules';
+const fromBacktest = sp => { try{ const o = JSON.parse(localStorage.getItem('pickerRules:'+sp)||'{}'); return o.src==='backtest' ? o : null; }catch(e){ return null; } };
 S.sport = ''; S.rulesSport = null;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = (v,d=2) => isNaN(v) ? '–' : v.toFixed(d);
@@ -260,7 +263,8 @@ function run(){
   if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
   if(!S.ent) warns.push('No entries file for this slate yet. Add it on Slate Locks (on any device once Dupe Checker History sync is on) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
-  $('sportNote').textContent = S.sport ? S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 75%, Uniqueness floor and field rule off by default, from the NBA backtest.' : 'the defaults below.') : '';
+  const bt = S.sport && fromBacktest(S.sport);
+  $('sportNote').textContent = !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 75%, Uniqueness floor and field rule off by default, from the NBA backtest.' : 'the defaults below.');
   $('status').textContent = (S.sport ? S.sport+' · ' : '')+res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
   const fOf = e => own && own(e.key);

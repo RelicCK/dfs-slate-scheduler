@@ -116,13 +116,26 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="note">Each run adds a column, so you can change a rule and run again to compare. Your lineups are your real entries in the standings. Picker lineups are scored from the standings' player points and each one takes the place of one of your entries. Payouts are estimates (the Dupe Checker model: 13% rake, 20% paid), the same for both. The field rule needs the projections file; slates without one run with it off. Only DraftKings contests have standings in the ledger.</div>
   </section>
 
+  <section class="card">
+    <h3>Find best settings</h3>
+    <div class="row">
+      <label class="small">Sport <select id="fSport"></select></label>
+      <label class="small">Rank by <select id="fBy"><option value="roi">ROI (fee-weighted)</option><option value="median">Median contest ROI</option></select></label>
+      <button class="primary" id="find">Search</button>
+    </div>
+    <div class="prog" id="fprog" hidden><i></i></div>
+    <div class="msg" id="fmsg"></div>
+    <div id="fout"></div>
+    <div class="note">Tries every mix of captain cap (25, 35, 50, 75, 100%), player cap (70, 90, 100%), uniques (1, 2, 3), Uniqueness floor (0, 20, 40) and field multiple (off, 2x, 3x, 4x) on all that sport's slates, with the "Lineups per contest" choice above. With few slates the top setting is often luck, so it also runs a leave-one-slate-out check: for each slate, pick the winner from the other slates only and score it on the one it never saw. That number is the honest estimate of what searching buys you.</div>
+  </section>
+
   <div id="out"></div>
 </main>
 
 <script src="js/dupe-core.js?v=22"></script>
-<script src="js/picker-core.js?v=22"></script>
+<script src="js/picker-core.js?v=23"></script>
 <script src="js/ledger.js?v=4"></script>
-<script src="js/backtest-core.js?v=1"></script>
+<script src="js/backtest-core.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -280,9 +293,100 @@ function downloadCSV(){
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
+// ---------- find best settings ----------
+function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
+const short = r => `${r.cap}% / ${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`;
+// how many rules differ from the sport's defaults (ties go to the setting closest to the defaults)
+const dist = (sp, r) => { const d = BC.defaults(sp); return ['cap','player','uniques','floor','fieldMult'].filter(k=>String(d[k]==null?'':d[k] || (k==='floor'?0:''))!==String(r[k]==null?'':r[k] || (k==='floor'?0:''))).length; };
+let FIND = null;
+async function loadItems(sport, say){
+  const e = eligible(), items = [], notes = [];
+  for(let i=0;i<e.slates.length;i++){
+    const {r, res} = e.slates[i];
+    say(`Loading slate ${i+1} of ${e.slates.length}: ${r.label}…`, i/e.slates.length*0.2); await tick();
+    try{
+      const s = await slateOf(r); if(s.skip){ continue; }
+      if((s.sport||r.sport)!==sport) continue;
+      const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){} }
+      if(cs.length) items.push({r, s, cs, recs: Object.values(r.contests||{}), cache: new Map()});
+    }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
+  }
+  return {items, notes};
+}
+function scoreSet(items, rules, mode){
+  const rows = [];
+  for(const it of items) for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.r.key, played: x.played, picker: x.picker});
+  return rows;
+}
+$('find').onclick = async ()=>{
+  if(busy) return; busy = true; $('find').disabled = $('run').disabled = true; saveRules();
+  const sport = $('fSport').value, by = $('fBy').value, mode = $('mode').value;
+  const bar = $('fprog'), fill = bar.querySelector('i'); bar.hidden = false;
+  const say = (t, f) => { $('fmsg').textContent = t; fill.style.width = (f*100)+'%'; };
+  try{
+    const {items} = await loadItems(sport, say);
+    if(!items.length){ $('fmsg').textContent = 'No '+sport+' slates with a pool and standings to search.'; $('fout').innerHTML = ''; return; }
+    const combos = BC.grid(sport), results = []; let t0 = Date.now();
+    for(let i=0;i<combos.length;i++){
+      results.push({rules: combos[i], rows: scoreSet(items, combos[i], mode)});
+      if(Date.now()-t0 > 120){ say(`Testing settings ${i+1} of ${combos.length} on ${items.length} slates…`, 0.2+0.8*i/combos.length); await tick(); t0 = Date.now(); }
+    }
+    const def = BC.defaults(sport), defRows = scoreSet(items, def, mode);
+    FIND = {sport, by, mode, items: items.length, results, def, defRows, loo: BC.leaveOneOut(results, by)};
+    say('', 1); renderFind();
+  }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
+  finally{ busy = false; $('find').disabled = $('run').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
+};
+function renderFind(){
+  const F = FIND; if(!F) return;
+  const you = BC.summarize(F.defRows, 'played'), dsum = BC.summarize(F.defRows, 'picker');
+  // one row per distinct result; the setting closest to the defaults stands for its group
+  const groupsM = new Map();
+  for(const R of F.results){ const sum = BC.summarize(R.rows, 'picker'); const k = [sum.roi, sum.median, sum.n].map(v=>v==null?'x':v.toFixed(6)).join('|');
+    const g = groupsM.get(k); const d = dist(F.sport, R.rules);
+    if(!g) groupsM.set(k, {R, sum, d, same: 1}); else { g.same++; if(d < g.d){ g.R = R; g.d = d; } } }
+  const list = [...groupsM.values()].sort((a,b)=>(BC.metricOf(b.sum, F.by)??-1e9)-(BC.metricOf(a.sum, F.by)??-1e9) || a.d-b.d);
+  const beatDef = R => { let w=0, of=0; const dm = new Map(F.defRows.map((x,i)=>[i,x])); R.rows.forEach((x,i)=>{ const d = dm.get(i); if(!d || !x.picker.n || !d.picker.n) return; of++; if(x.picker.roi > d.picker.roi + 1e-9) w++; }); return w+'/'+of; };
+  const row = (name, R, sum, extra, cls2) => `<tr${cls2?' class="'+cls2+'"':''}><td>${name}</td><td class="n"><b class="${cls(sum.roi)}">${pct(sum.roi)}</b></td><td class="n">${pct(sum.median)}</td><td class="n">${sum.top1}</td><td class="n">${R ? beatDef(R) : '–'}</td><td class="n">${R ? (w=>w.w+'/'+w.of)(BC.wins(R.rows,'picker')) : '–'}</td><td class="n">${extra||''}</td></tr>`;
+  const top = list.slice(0, 12).map((g,i)=>row(`<b>${esc(short(g.R.rules))}</b>${g.same>1?`<span class="tiny">same result as ${g.same-1} other setting${g.same===2?'':'s'}</span>`:''}`, g.R, g.sum,
+    `<button class="sm${i===0?' primary':''}" data-use="${esc(JSON.stringify(g.R.rules))}">Use</button>`)).join('');
+  const L = F.loo, lsum = BC.summarize(L.rows, 'picker');
+  const lm = BC.metricOf(lsum, F.by), dm = BC.metricOf(dsum, F.by);
+  const counts = {}; for(const p of L.picks){ const k = short(p.rules); counts[k] = (counts[k]||0)+1; }
+  const stable = Object.entries(counts).sort((a,b)=>b[1]-a[1]);
+  let verdict;
+  if(L.slates < 2) verdict = 'Only one slate, so there is nothing to check the winner against. Add more slates before changing your defaults.';
+  else if(lm==null || dm==null) verdict = '';
+  else if(lm > dm + 0.02) verdict = `On slates it had not seen, searching beat the defaults (${pct(lm)} vs ${pct(dm)}${F.by==='median'?' median':''}), so the winner is worth trying.`;
+  else verdict = `On slates it had not seen, searching did not beat the defaults (${pct(lm)} vs ${pct(dm)}${F.by==='median'?' median':''}). The top settings above mostly fit past luck, so keeping the defaults is the safer call.`;
+  const small = L.slates < 10 ? `<div class="note warn">Only ${L.slates} ${esc(F.sport)} slate${L.slates===1?'':'s'}. One big finish can decide the ranking; give it 10 or more slates before trusting a winner.</div>` : '';
+  $('fout').innerHTML = `
+    <div class="small" style="margin-top:8px">${esc(F.sport)}: ${F.results.length} settings on ${you.contests} contests over ${L.slates} slate${L.slates===1?'':'s'} (${F.mode==='max'?'contest max entries':'your entries'}). Columns: captain / player / uniques / floor / field.</div>
+    <div class="tw" style="margin-top:8px"><table><thead><tr><th>Settings</th><th class="n">ROI</th><th class="n">Median</th><th class="n">Top 1%</th><th class="n" title="Contests where it beat the Picker defaults">Beat defaults</th><th class="n" title="Contests where it beat your real entries">Beat you</th><th></th></tr></thead><tbody>
+      ${top}
+      ${row('<b>Picker defaults</b> <span class="tiny">'+esc(short(F.def))+'</span>', null, dsum, '', '')}
+      ${row('<b>You</b> <span class="tiny">your real entries</span>', null, you, '', '')}
+      ${L.slates>=2 ? row('<b>Leave-one-slate-out</b> <span class="tiny">winner picked without each slate, scored on it</span>', null, lsum, '', '') : ''}
+    </tbody></table></div>
+    ${verdict ? '<div class="small" style="margin-top:8px"><b>'+esc(verdict)+'</b></div>' : ''}
+    ${stable.length ? `<div class="note">Winners in the leave-one-slate-out check: ${stable.slice(0,4).map(([k,n])=>esc(k)+' ('+n+' of '+L.picks.length+')').join(', ')}. The same winner most of the time means the result is steady.</div>` : ''}
+    ${small}
+    <div class="msg" id="useMsg"></div>`;
+}
+$('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
+  const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
+  try{
+    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:5, oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), src:'backtest', at:Date.now()}));
+    const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor};
+    localStorage.setItem('backtestRules', JSON.stringify(saved)); renderRules();
+    $('useMsg').innerHTML = `<span class="good">Saved as your ${esc(sp)} Picker settings on this device (${esc(short(r))}). The Picker uses them for ${esc(sp)} slates; Reset rules there goes back to the built-in defaults. Do this on each device you pick on.</span>`;
+  }catch(e){ $('useMsg').innerHTML = '<span class="warn">Could not save: '+esc(e.message)+'</span>'; }
+});
+renderSportPick();
+
 renderRules(); renderData();
 let shownSports = sportsInLedger().join();
-window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInLedger().join(); if(s!==shownSports){ shownSports = s; renderRules(); } });
+window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInLedger().join(); if(s!==shownSports){ shownSports = s; renderRules(); renderSportPick(); } });
 </script>
 </body>
 </html>
