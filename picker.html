@@ -103,7 +103,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 and Max multiple of field to 3 for NFL and NHL (NFL backtests); NBA defaults to neither (NBA backtest). The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries. Files stay in this browser.</div>
+    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 and Max multiple of field to 3 for NFL and NHL (NFL backtests); NBA defaults to neither and to a 75% captain cap (NBA backtest). The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries. Files stay in this browser.</div>
   </section>
 
   <div id="out"></div>
@@ -118,7 +118,7 @@ const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:fals
 const DEF = {oCap:35, oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5};
 // Sport-specific defaults from the backtests. NBA: plain Top 1% did best (no field rule, no Uniqueness floor).
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
-const SPORT_DEF = {NBA:{oF:0, oFM:''}};
+const SPORT_DEF = {NBA:{oCap:75, oF:0, oFM:''}}; // NBA captain cap 75%: beat 35% in 8 of 21 contests, lost 3
 const defFor = sp => Object.assign({}, DEF, SPORT_DEF[sp]||{});
 const rulesKey = sp => SPORT_DEF[sp] ? 'pickerRules:'+sp : 'pickerRules';
 S.sport = ''; S.rulesSport = null;
@@ -128,10 +128,11 @@ function loadRules(sp){
   const d = defFor(sp); for(const k in d) $(k).value = d[k];
   try{ const o = JSON.parse(localStorage.getItem(rulesKey(sp))||'{}');
     if(rulesKey(sp)==='pickerRules'){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
+    else if(sp==='NBA' && !(o.rv>=5) && String(o.oCap)==='35') delete o.oCap; /* old NBA captain cap 35 becomes 75 */
     for(const k in d) if(o[k]!=null) $(k).value = o[k]; }catch(e){}
   S.rulesSport = sp;
 }
-function saveRules(){ try{ const o={rv:4}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
+function saveRules(){ try{ const o={rv:5}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
 // switch to the slate's sport rules when the files tell us the sport
 function applySport(){
   const sp = S.pool ? PC.detectSport(S.poolName, S.pool, S.ent) : '';
@@ -237,7 +238,7 @@ function run(){
   if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
   if(!S.ent) warns.push('No entries file for this slate yet. Add it on the Slate Locks page (on this device) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
-  $('sportNote').textContent = S.sport ? S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'Uniqueness floor and field rule off by default, because plain Top 1% did best in the NBA backtest.' : 'the defaults below.') : '';
+  $('sportNote').textContent = S.sport ? S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 75%, Uniqueness floor and field rule off by default, from the NBA backtest.' : 'the defaults below.') : '';
   $('status').textContent = (S.sport ? S.sport+' · ' : '')+res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
   const fOf = e => own && own(e.key);
