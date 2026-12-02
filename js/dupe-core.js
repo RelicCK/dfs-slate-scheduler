@@ -450,7 +450,7 @@ function parseEntriesFile(text, fileName){
   const slotCols = []; for(let j=Math.max(iId,iCN,iCI,iFee)+1; j<h.length && h[j] && !/^instructions$/i.test(h[j]); j++) slotCols.push(j);
   if(!slotCols.length) throw new Error('No roster columns (CPT, FLEX, ...) found after Entry Fee.');
   const idName = new Map(), idRole = new Map();
-  for(const r of rows) for(let i=0;i<r.length-2;i++){ const m = /^(.+) \((\d+)\)$/.exec(String(r[i]).trim());
+  for(const r of rows) for(let i=0;i<r.length-2;i++){ const m = /^(.+?) \((\d+)\)(?: \([^()]*\))*$/.exec(String(r[i]).trim());
     if(m && String(r[i+2]).trim()===m[2]){ idName.set(m[2], String(r[i+1]).trim() || m[1]); if(r[i+3]) idRole.set(m[2], String(r[i+3]).trim().toUpperCase()); } }
   const out = [], contests = new Map();
   for(let ri=1; ri<rows.length; ri++){

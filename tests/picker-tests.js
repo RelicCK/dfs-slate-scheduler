@@ -71,7 +71,7 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15, own});
   t('field +15 on a 10% player caps him at 25% (1 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===1 && r.fieldPlus===15, r.picks.map(x=>x.i));
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldFloor:0, own});
-  t('2x field on a 10% player caps him at 20% (0 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===0, r.picks.map(x=>x.i));
+  t('2x field on a 10% player: 20% of 4 rounds to 0, but the field rule never goes below 1 lineup', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldPlus:15, fieldFloor:25, own});
   t('floor 25% keeps him at 1 of 4', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
   { const own1 = k => k===key('101') ? {cpt:50, flex:10} : null, c1 = x => x.picks.filter(y=>y.ids[0]==='101').length;
@@ -148,4 +148,7 @@ if(process.argv[4]){
   t('picks avoid a kept lineup and its captain swap', !r1.picks.some(x=>x.i===0 || x.i===1) && r1.avoided>=2, r1.picks.map(x=>x.i));
   const u = P.uploadCSV(pool, E3, r1.picks, {only: e=>!keep(e)}), uu = C.parseCSV(u.csv.trim());
   t('small contest row copied as is, large rows filled', uu[1][0]==='31' && uu[1][4]==='A (101)' && uu[2].slice(4).join()===r1.picks[0].ids.join() && u.kept===1 && u.filled===2, uu); }
+{ const le = P.parseEntries(csv([EH, ['31','Big','900','$5','101','2','3','4','5','6','',''], ['','','','','','','','','','','','RB','Bucky Irving (101) (LOCKED)','Bucky Irving','101','CPT'], ['','','','','','','','','','','','RB','Bucky Irving (1) (LOCKED)','Bucky Irving','1','FLEX']]));
+  t('entries exported after lock: "Name (id) (LOCKED)" still gives player names', le.idName.get('101')==='Bucky Irving' && le.idName.get('1')==='Bucky Irving', [...le.idName]);
+  t('kept lineup cells with (LOCKED) give IDs', P.entryLineups(P.parseEntries(csv([EH, ['31','Big','900','$5','A (101) (LOCKED)','B (2)','3','4','5','6','','']])))[0].join()==='101,2,3,4,5,6'); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
