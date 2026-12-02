@@ -137,7 +137,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=29"></script>
-<script src="js/ledger.js?v=12"></script>
+<script src="js/ledger.js?v=13"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
@@ -231,7 +231,7 @@ function queueLedger(){
   clearTimeout(ledgerT);
   ledgerT = setTimeout(async ()=>{
     try{ S.ledgerKey = await Ledger.recordSlate({site: S.ent ? S.ent.site : (/[-_ ]fd[-_ ]/i.test(S.poolName) ? 'FD' : 'DK'), sport: S.sport, poolName: S.poolName, poolText: S.poolText,
-      projName: S.projName, projText: S.projText, entName: S.entName, entText: S.entText, ent: S.ent, rules: rulesNow()}); }
+      projName: S.projName, projText: S.projText, entName: S.entName, entText: S.entText, ent: S.ent, pool: S.pool, rules: rulesNow()}); }
     catch(e){ console.error(e); $('msg').innerHTML = '<span class="warn">Contest ledger: '+esc(e.message)+'</span>'; }
   }, 800);
 }

@@ -4,8 +4,8 @@
    is saved: date, site, sport, slate (CAR@TB, or "11 games"), the contests and your entry IDs from the entries
    file, the Picker rules in force, and the raw files themselves (pool, projections, entries, and the upload CSV
    once you download it). Loading a newer file of the same kind for the same slate replaces the older one.
-   Every DraftKings showdown entries file added on Slate Locks also becomes a slate once its games are over (importEntries),
-   so slates that never went through the Picker are asked for too.
+   Every DraftKings entries file added on Slate Locks (showdown, and classic from CLASSIC_FROM on) also becomes a
+   slate once its games are over (importEntries), so slates that never went through the Picker are asked for too.
    From the day after the slate, the Picker tab pulses until the finished DraftKings contest standings
    (contest-standings-<id>.zip or .csv) are added for each contest, or skipped.
 
@@ -34,8 +34,16 @@ const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Uploa
 const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','Coverage + rec dupes','Coverage + rec dupes'],
   ['ss_lowest','Diversified, lowest penalty','Lowest'], ['ss_low','Diversified, low penalty','Low'],
   ['ss_medium','Diversified, medium penalty','Medium'], ['ss_high','Diversified, high penalty','High'], ['ss_highest','Diversified, highest penalty','Highest']];
-/* The sets the ledger asks for: a slate is done once these are in. The Diversified ones stay optional. */
+/* The sets the ledger asks for: a slate is done once these are in.
+   Showdown: the two Coverage sets (the Diversified ones stay optional).
+   Classic: Coverage and the five Diversified sets (no dupe mitigation on classic, so no "Coverage + rec dupes"). */
 const CORE_SETS = ['ss_cov','ss_rec'];
+const CLASSIC_SETS = ['ss_cov','ss_lowest','ss_low','ss_medium','ss_high','ss_highest'];
+const CLASSIC_FROM = '2026-12-02'; // classic slates are tracked from this date's games on
+/* 'showdown' or 'classic': saved on the slate, else one game = showdown, several = classic. */
+const formatOf = r => (r && r.format) || ((r && r.games || []).length > 1 ? 'classic' : 'showdown');
+// the sets the ledger asks for on this slate (older classic slates aren't asked for sets)
+const askSets = r => formatOf(r)==='classic' ? (r.date >= CLASSIC_FROM ? CLASSIC_SETS : []) : CORE_SETS;
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
@@ -149,8 +157,8 @@ function dueList(L, today){
     // (contests added from standings files keep it open until you say you're done with it)
     const noContests = (!cs.length || cs.every(c=>c.fromStandings)) && !r.skipAll;
     const open = noContests ? [] : cs.filter(c=>!c.result && !c.skip && c.id!=='unknown');
-    // the two Coverage sets, until both are added or you skip them (Diversified sets are optional)
-    const setsMissing = r.skipAll || r.setsSkip ? [] : CORE_SETS.filter(k=>!(r.files||{})[k]);
+    // the sets for its slate type (askSets), until they're added or you skip them
+    const setsMissing = r.skipAll || r.setsSkip ? [] : askSets(r).filter(k=>!(r.files||{})[k]);
     if(noContests || open.length || setsMissing.length) out.push({key, rec:r, open, noContests, added: noContests ? cs : [], setsMissing});
   }
   return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
@@ -227,6 +235,8 @@ async function recordSlate(o){
     r.contests = next;
   }
   if(meta.sport && r.sport!==meta.sport){ r.sport = meta.sport; changed = true; }
+  const fmt = o.ent && (o.ent.slots||[]).length ? (isShowdown(o.ent) ? 'showdown' : 'classic') : o.pool && o.pool.capIdx!=null ? (o.pool.capIdx===0 ? 'showdown' : 'classic') : null;
+  if(fmt && r.format!==fmt){ r.format = fmt; changed = true; }
   if(o.rules && JSON.stringify(o.rules)!==JSON.stringify(r.rules||null)){ r.rules = o.rules; changed = true; }
   if(!changed) return key;
   r.updatedAt = now; L.slates[key] = r; delete L.deleted[key];
@@ -327,33 +337,31 @@ function backfill(){
   })().finally(()=>{ backfilling = null; });
   return backfilling;
 }
-/* Every DraftKings showdown entries file added on Slate Locks becomes a ledger slate once its games are over, so the
+/* Every DraftKings entries file added on Slate Locks becomes a ledger slate once its games are over, so the
    next morning asks for its standings and Sim Savant sets even when the slate never went through the Picker.
+   Showdown and classic (classic from CLASSIC_FROM's games on; classic files were passed over before that).
    Looks at the entries files on this device and in the sync repo (Slate Locks keeps them 4 / 7 days).
    A file whose contests are already on a slate only adds the contests that slate lacks. A file is looked at once
    after its games (localStorage "ledgerSeenEntries", hash -> time); a slate you deleted isn't brought back. */
 let importing = null, importedAt = 0;
 const isShowdown = ent => (ent.slots||[]).some(x=>/^(CPT|CAPTAIN|MVP)$/i.test(String(x).trim()));
-/* Classic (multi-game) slates added from Slate Locks before it was limited to showdowns: removed while nothing
-   was added to them (no standings, skips, pool, projections or sets). */
-function dropClassicFromLocks(){
-  const L = load(); let n = 0;
-  for(const [k, r] of Object.entries(L.slates)){
-    if(!r.fromLocks || (r.games||[]).length===1) continue;
-    if(Object.values(r.contests||{}).some(c=>c.result || c.skip) || Object.keys(r.files||{}).some(x=>x!=='entries')) continue;
-    delete L.slates[k]; L.deleted[k] = Date.now(); n++;
-  }
-  if(n) save(L);
-  return n;
+/* Until CLASSIC_FROM only showdown files were taken, and every other file was marked as looked at. Once, those
+   marks move to "ledgerSeenPre": a file marked there is looked at again only if it's a classic slate from
+   CLASSIC_FROM on, so nothing older (or a slate you deleted or skipped) comes back. */
+function seenMigrate(seen){
+  if(LS.get('ledgerClassicV', 0) >= 1) return seen;
+  LS.set('ledgerSeenPre', Object.assign(LS.get('ledgerSeenPre', {}) || {}, seen)); LS.set('ledgerSeenEntries', {}); LS.set('ledgerClassicV', 1);
+  return {};
 }
 function importEntries(){
   if(importing) return importing;
   importing = (async()=>{
     const PC = root.PickerCore; if(!PC || !PC.parseEntries) return 0;
     importedAt = Date.now();
-    dropClassicFromLocks();
-    const today = etDate(), seen = LS.get('ledgerSeenEntries', {}) || {};
+    const today = etDate(), seen = seenMigrate(LS.get('ledgerSeenEntries', {}) || {}), pre = LS.get('ledgerSeenPre', {}) || {};
     for(const h of Object.keys(seen)) if(seen[h] < Date.now()-30*86400e3) delete seen[h];
+    for(const h of Object.keys(pre)) if(pre[h] < Date.now()-30*86400e3) delete pre[h];
+    LS.set('ledgerSeenPre', pre);
     const local = LS.get('entryFiles', []) || [], files = [];
     for(const f of local) if(f && f.text){ const hash = await sha(enc(f.text)); if(!seen[hash]) files.push({...f, hash}); }
     try{ if(root.EntrySync && root.EntrySync.configured()) for(const f of await root.EntrySync.remoteFiles(local.map(x=>x.text), 40, Object.keys(seen))) if(!files.some(x=>x.hash===f.hash)) files.push(f); }
@@ -364,10 +372,12 @@ function importEntries(){
       let ent = null; try{ ent = PC.parseEntries(f.text); }catch(e){}
       const contests = ent && ent.site==='DK' ? contestsFrom(ent) : {}; delete contests.unknown;
       const ids = Object.keys(contests);
-      // showdown slates only (single game, captain slot); classic slates come in through the Picker
-      if(!ids.length || !isShowdown(ent)){ seen[f.hash] = Date.now(); continue; }
+      const fmt = ids.length && isShowdown(ent) ? 'showdown' : 'classic';
+      // looked at before classic slates were taken: only a classic slate from CLASSIC_FROM on is new
+      if(!ids.length || (pre[f.hash] && fmt==='showdown')){ seen[f.hash] = Date.now(); continue; }
       const sport = PC.detectSport(f.name, {slots: ent.slots}, ent);
       const meta = slateMeta({site: 'DK', sport, entText: f.text, entName: f.name, today: etDate(new Date(f.at || Date.now()))});
+      if(fmt==='classic' && meta.date < CLASSIC_FROM){ seen[f.hash] = Date.now(); continue; }
       if(meta.date >= today) continue; // games not over yet: look again tomorrow
       seen[f.hash] = Date.now();
       if(meta.date < addDays(today, -DUE_DAYS)) continue;
@@ -375,7 +385,8 @@ function importEntries(){
       let key = Object.keys(L.slates).find(k=>Object.keys(L.slates[k].contests||{}).some(id=>contests[id]));
       if(!key){ key = [meta.date, 'DK', sport, meta.label].join('|'); if(L.deleted[key]) continue; }
       const old = L.slates[key];
-      const r = old ? {...old, files:{...old.files}, contests:{...old.contests}} : {key, ...meta, sport, createdAt: now, files:{}, contests:{}, fromLocks: true};
+      const r = old ? {...old, files:{...old.files}, contests:{...old.contests}} : {key, ...meta, sport, format: fmt, createdAt: now, files:{}, contests:{}, fromLocks: true};
+      if(!r.format) r.format = fmt;
       const add = ids.filter(id=>!r.contests[id]);
       if(old && !add.length) continue;
       for(const id of add) r.contests[id] = {...contests[id], result: null, skip: old && old.skipAll ? now : 0, at: now};
@@ -593,22 +604,26 @@ function contestRow(key, c, due){
 function pendingRows(key){
   const mine = pending.map((p,i)=>({p,i})).filter(x=>x.p.key===key);
   if(!mine.length) return '';
-  const opts = cur => `<option value="">Which set?</option>`+SETS.map(([k, name])=>`<option value="${k}"${k===cur?' selected':''}>${esc(name)}</option>`).join('');
+  const r = load().slates[key], classic = formatOf(r)==='classic';
+  const opts = cur => `<option value="">Which set?</option>`+SETS.filter(([k])=>!classic || k!=='ss_rec' || k===cur).map(([k, name])=>[k, classic && k==='ss_cov' ? 'Coverage' : name]).map(([k, name])=>`<option value="${k}"${k===cur?' selected':''}>${esc(name)}</option>`).join('');
   return `<div class="lgpend">${mine.map(({p,i})=>`<div class="row" style="gap:6px;margin-top:4px"><span class="tiny" style="flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.file.name)}">${esc(p.file.name)}</span>
       <select data-pk="${i}" style="font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:100%">${opts(p.kind)}</select><a href="#" class="small" data-pdrop="${i}">remove</a></div>`).join('')}
     <div class="row" style="margin-top:6px"><button class="sm primary" data-psave="${esc(key)}">Save sets</button></div></div>`;
 }
 function setsRow(key, r, due){
-  const has = k => !!(r.files||{})[k];
-  const core = SETS.filter(([k])=>CORE_SETS.includes(k)), extra = SETS.filter(([k])=>!CORE_SETS.includes(k));
+  const has = k => !!(r.files||{})[k], classic = formatOf(r)==='classic';
+  // classic: Coverage + the five Diversified sets; "Coverage + rec dupes" only shows if one was saved before
+  const ask = classic ? CLASSIC_SETS : CORE_SETS;
+  const core = SETS.filter(([k])=>ask.includes(k)).map(x=>classic && x[0]==='ss_cov' ? ['ss_cov','Coverage','Coverage'] : x);
+  const extra = SETS.filter(([k])=>!ask.includes(k) && (!classic || has(k)));
   const have = core.filter(([k])=>has(k)).length, extraHave = extra.filter(([k])=>has(k)).length, coreDone = have === core.length;
   const chip = ([k, name, short]) => has(k)
     ? `<span class="chipw"><button class="sm chip ok" data-set="${esc(key)}|${k}" title="${esc(name)}: ${esc(r.files[k].name)}. Tap to replace it with a newer file.">✓ ${esc(short)}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${k}" title="Download ${esc(name)}" aria-label="Download ${esc(name)}">↓</a></span>`
     : `<button class="sm chip" data-set="${esc(key)}|${k}" title="Add ${esc(name)}">+ ${esc(short)}</button>`;
-  const anyMissing = SETS.some(([k])=>!has(k));
-  return `<div class="lgc"><div class="lgn"><span>Sim Savant sets</span> <span class="muted tiny">${have} of ${core.length}${extraHave ? ' · +'+extraHave+' Diversified' : ''}${r.setsSkip && !coreDone ? ' · skipped' : ''}${have || extraHave ? ' · tap a ✓ set to replace it, ↓ to download' : ''}</span></div></div>
+  const anyMissing = core.concat(extra).some(([k])=>!has(k));
+  return `<div class="lgc"><div class="lgn"><span>Sim Savant sets</span> <span class="muted tiny">${classic ? 'classic · ' : ''}${have} of ${core.length}${extraHave ? ' · +'+extraHave+(classic ? ' more' : ' Diversified') : ''}${r.setsSkip && !coreDone ? ' · skipped' : ''}${have || extraHave ? ' · tap a ✓ set to replace it, ↓ to download' : ''}</span></div></div>
     <div class="row" style="gap:4px">${core.map(chip).join('')}</div>
-    <details class="lgmore"${extraHave ? ' open' : ''}><summary class="tiny muted">More sets (Diversified, optional)</summary><div class="row" style="gap:4px;margin-top:4px">${extra.map(chip).join('')}</div></details>
+    ${extra.length ? `<details class="lgmore"${extraHave ? ' open' : ''}><summary class="tiny muted">${classic ? 'More sets' : 'More sets (Diversified, optional)'}</summary><div class="row" style="gap:4px;margin-top:4px">${extra.map(chip).join('')}</div></details>` : ''}
     ${pendingRows(key)}
     <div class="row" style="margin-top:4px">${anyMissing ? `<button class="sm${due && !coreDone && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && !coreDone ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && !coreDone ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
 }
@@ -628,7 +643,7 @@ function paint(){
     : `<span class="muted">Kept in this browser only. To have it on your phone and computer and safe in your private repo, set up sync on Dupe Checker, History (the same sync covers the ledger).</span>`;
   let h = `<h3>Contest ledger <span class="muted tiny" style="font-weight:400">${all.length} slate${all.length===1?'':'s'}</span></h3>`;
   if(due.length){
-    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings from DraftKings (Get from DK, or My Contests, contest, Export) and add the zip or CSV here, plus the slate's two Sim Savant sets: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation. The Diversified sets are optional (under More sets). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
+    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings from DraftKings (Get from DK, or My Contests, contest, Export) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
     for(const d of due){
       h += `<div class="lgs"><div class="small">${slateTitle(d.rec)}</div>`;
       if(d.noContests) h += `<div class="note" style="margin:2px 0 4px">This slate was saved without its entries file, so its contests aren't known${backfilling ? ' (looking for the entries file…)' : ''}. Add each contest's standings here; your entries are found by your DraftKings name (${esc(myName())}).</div>
@@ -707,7 +722,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {startFromEntries, importEntries, SETS, CORE_SETS, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, CLASSIC_FROM, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
