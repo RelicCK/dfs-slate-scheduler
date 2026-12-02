@@ -111,6 +111,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="opts">
       <label class="f">Lineups<input type="number" id="oN" min="1" step="1" placeholder="entries"></label>
       <label class="f">Captain cap %<input type="number" id="oCap" min="1" max="100" step="any" value="35"></label>
+      <label class="f" title="Needs the projections file. 1 = a captain can always go up to his projected captain ownership, even above the captain cap">Captain at least x field<input type="number" id="oCF" min="0" max="10" step="any" placeholder="off"></label>
       <label class="f">Player cap %<input type="number" id="oPl" min="1" max="100" step="any" value="90"></label>
       <label class="f">Uniques (players)<input type="number" id="oU" min="0" max="8" step="1" value="2"></label>
       <label class="f">Uniqueness floor<input type="number" id="oF" min="0" max="100" step="any" value="20"></label>
@@ -131,13 +132,13 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=22"></script>
-<script src="js/picker-core.js?v=26"></script>
+<script src="js/picker-core.js?v=27"></script>
 <script src="js/ledger.js?v=12"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
-const DEF = {oCap:35, oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oMS:'', oSort:'top1'};
+const DEF = {oCap:35, oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oMS:'', oSort:'top1'};
 // Sport-specific defaults from the backtests. NBA: plain Top 1% did best (no field rule, no Uniqueness floor).
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
 const SPORT_DEF = {NBA:{oCap:75, oF:0, oFM:''}, // NBA captain cap 75%: beat 35% in 8 of 21 contests, lost 3
@@ -176,8 +177,8 @@ function loadRules(sp){
 // every sport's rules side by side (what this device would use)
 function renderAllRules(){
   const box = $('allRules'); if(!box) return;
-  const cols = [['oCap','CPT cap %'],['oPl','Player cap %'],['oU','Uniques'],['oF','Uniq. floor'],['oFP','Pts over field'],['oFM','x field'],['oFF','Field floor %'],['oMS','Min salary'],['oSort','Sort']];
-  const show = (k,x) => x==null || String(x)==='' ? 'off' : k==='oSort' ? ({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[x]||x) : k==='oMS' ? Number(x).toLocaleString() : k==='oFM' ? x+'x' : String(x);
+  const cols = [['oCap','CPT cap %'],['oCF','CPT ≥ x field'],['oPl','Player cap %'],['oU','Uniques'],['oF','Uniq. floor'],['oFP','Pts over field'],['oFM','x field'],['oFF','Field floor %'],['oMS','Min salary'],['oSort','Sort']];
+  const show = (k,x) => x==null || String(x)==='' ? 'off' : k==='oSort' ? ({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[x]||x) : k==='oMS' ? Number(x).toLocaleString() : k==='oFM' || k==='oCF' ? x+'x' : String(x);
   const rows = [];
   for(const sp of ['NFL','NBA','NHL']) for(const se of [false,true]){
     const r = rulesFor(sp, se), cur = S.sport===sp && !!S.se===se;
@@ -269,7 +270,7 @@ $('fProj').onchange = e=>{ readFiles([...e.target.files],'proj'); e.target.value
 document.body.addEventListener('dragover', e=>{ e.preventDefault(); document.body.classList.add('over'); });
 document.body.addEventListener('dragleave', e=>{ if(e.target===document.body||!e.relatedTarget) document.body.classList.remove('over'); });
 document.body.addEventListener('drop', e=>{ e.preventDefault(); document.body.classList.remove('over'); readFiles([...e.dataTransfer.files]); });
-['oCap','oPl','oU','oF','oFP','oFM','oFF','oMS','oSort'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
+['oCap','oCF','oPl','oU','oF','oFP','oFM','oFF','oMS','oSort'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
 // per-player max %, set in the Captain / Flex tables; kept per slate on this device
 const slateSig = () => { if(!S.pool) return ''; const ids=[...new Set(S.pool.rows.slice(0,300).flatMap(r=>r.ids))].sort().join(','); let h=0; for(let i=0;i<ids.length;i++) h=(h*31+ids.charCodeAt(i))|0; return S.pool.slots.join('')+':'+h; };
 function loadLimits(){ try{ return (JSON.parse(localStorage.getItem('pickerLimits')||'{}')[slateSig()]||{}); }catch(e){ return {}; } }
@@ -308,10 +309,10 @@ function run(){
   if(S.se && S.ent && !seN) warns.push('Single entry only is on, but no contest in this entries file has "Single Entry" in its name. Nothing to fill.');
   let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, PC.identity(S.pool, S.ent).key); }catch(e){ warns.push(S.projName+': '+e.message); } }
   const val = id => { const v = $(id).value.trim(); return v==='' ? null : Number(v); };
-  const fieldPlus = val('oFP'), fieldMult = val('oFM'), fieldFloor = val('oFF') ?? 0;
-  if((fieldPlus!=null || fieldMult!=null) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
+  const fieldPlus = val('oFP'), fieldMult = val('oFM'), fieldFloor = val('oFF') ?? 0, cptField = val('oCF') || null;
+  if((fieldPlus!=null || fieldMult!=null || cptField!=null) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
   const opt = {n, capPct:Number($('oCap').value)||35, playerPct:Number($('oPl').value)||90, uniques: $('oU').value===''?2:Number($('oU').value), uFloor:Number($('oF').value)||0, minSal:Number($('oMS').value)||0, sortBy:$('oSort').value||'top1',
-    limits:S.limits, fieldPlus: own ? fieldPlus : null, fieldMult: own ? fieldMult : null, fieldFloor, own};
+    limits:S.limits, fieldPlus: own ? fieldPlus : null, fieldMult: own ? fieldMult : null, fieldFloor, cptField: own ? cptField : null, own};
   const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
   if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
   if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
@@ -357,7 +358,7 @@ function run(){
       <section class="card"><h3>${showdown?'Flex':'Players'} <span class="muted tiny" style="font-weight:400">${showdown?'FLEX (total incl. CPT) · ':''}cap ${res.PC} of ${res.picks.length} total</span></h3>
         <div class="tw"><table><thead><tr><th>Player</th><th class="n">${showdown?'FLEX (total)':'Total'}</th>${own?'<th class="n">Field</th>':''}<th class="n">Max %${showdown?' (total)':''}</th></tr></thead><tbody>${flexRows}</tbody></table></div></section>
     </div>
-    <div class="note" style="margin:-6px 0 14px">% of your lineups. Type a Max % next to any player to cap them (blank = no cap of your own; the grey number is the cap in force now; red = held at a cap you set or the field rule). ${(res.fieldPlus!=null||res.fieldMult!=null)?'Field rule on: no player above '+[res.fieldPlus!=null?'field + '+res.fieldPlus+' pts':'', res.fieldMult!=null?res.fieldMult+'x field':''].filter(Boolean).join(' or ')+(res.fieldPlus!=null&&res.fieldMult!=null?' (whichever is lower)':'')+', never below '+res.fieldFloor+'%, at CPT and in total. ':''}${Object.keys(S.limits).length?'<a href="#" id="clrLim">Clear player caps</a>. ':''}${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
+    <div class="note" style="margin:-6px 0 14px">% of your lineups. Type a Max % next to any player to cap them (blank = no cap of your own; the grey number is the cap in force now; red = held at a cap you set or the field rule). ${(res.fieldPlus!=null||res.fieldMult!=null)?'Field rule on: no player above '+[res.fieldPlus!=null?'field + '+res.fieldPlus+' pts':'', res.fieldMult!=null?res.fieldMult+'x field':''].filter(Boolean).join(' or ')+(res.fieldPlus!=null&&res.fieldMult!=null?' (whichever is lower)':'')+', never below '+res.fieldFloor+'%, at CPT and in total. ':''}${res.cptField && S.pool.capIdx===0 ? 'Captain cap never below '+(res.cptField===1?'':res.cptField+'x ')+'projected captain ownership. ' : ''}${Object.keys(S.limits).length?'<a href="#" id="clrLim">Clear player caps</a>. ':''}${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
     <section class="card"><h3>Picked lineups <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Salary</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>

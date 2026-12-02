@@ -74,6 +74,13 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   t('2x field on a 10% player caps him at 20% (0 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===0, r.picks.map(x=>x.i));
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldPlus:15, fieldFloor:25, own});
   t('floor 25% keeps him at 1 of 4', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
+  { const own1 = k => k===key('101') ? {cpt:50, flex:10} : null, c1 = x => x.picks.filter(y=>y.ids[0]==='101').length;
+    t('captain cap 25%: player 1 captains 1 of 4', c1(P.pick(lp, null, {n:4, capPct:25, playerPct:100, own:own1}))===1);
+    r = P.pick(lp, null, {n:4, capPct:25, playerPct:100, cptField:1, own:own1});
+    t('captain at least field: 50%-owned captain goes to 2 of 4 despite the 25% cap', c1(r)===2 && r.cptField===1, r.picks.map(x=>x.i));
+    t('captain at least field: other captains keep the 25% cap', r.capFor(key('110'))===1);
+    t('captain at least field: your own Max % still wins', c1(P.pick(lp, null, {n:4, capPct:25, playerPct:100, cptField:1, own:own1, limits:{[key('101')]:{cpt:25}}}))===1);
+    t('captain at least field: off without projections', P.pick(lp, null, {n:4, capPct:25, playerPct:100, cptField:1}).cptField===null); }
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15});
   t('field rule is off without projections', r.fieldPlus===null && r.picks.filter(x=>x.ids.includes('2')).length===3); }
 // sports: detection, NHL classic, FanDuel single-game projections, classic projections
