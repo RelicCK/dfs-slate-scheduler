@@ -80,13 +80,13 @@ function push(name, text, at){
 
 // ---------- download (Picker) ----------
 /* Entries files in the sync repo that this device doesn't have yet (by content), newest first, up to `max`. */
-async function remoteFiles(haveTexts, max=15){
+async function remoteFiles(haveTexts, max=15, skipHashes){
   const c = cfg(); if(!c) return [];
-  const have = new Set(); for(const t of haveTexts||[]) have.add(await sha(enc(t)));
+  const have = new Set(skipHashes||[]); for(const t of haveTexts||[]) have.add(await sha(enc(t)));
   const idx = await readIndex(c.repo), out = [];
   for(const f of idx.files.filter(x=>!have.has(x.hash)).slice(0, max)){
     try{ const r = await gh(contentsPath(c.repo, `entries/${f.hash}.csv.gz`), {raw:true});
-      out.push({name: f.name, at: f.at, text: new TextDecoder().decode(await ungz(new Uint8Array(await r.arrayBuffer()))), synced: true}); }
+      out.push({name: f.name, at: f.at, hash: f.hash, text: new TextDecoder().decode(await ungz(new Uint8Array(await r.arrayBuffer()))), synced: true}); }
     catch(e){ if(e.status!==404) throw e; }
   }
   return out;

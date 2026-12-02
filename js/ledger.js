@@ -4,6 +4,8 @@
    is saved: date, site, sport, slate (CAR@TB, or "11 games"), the contests and your entry IDs from the entries
    file, the Picker rules in force, and the raw files themselves (pool, projections, entries, and the upload CSV
    once you download it). Loading a newer file of the same kind for the same slate replaces the older one.
+   Every DraftKings entries file added on Slate Locks also becomes a slate once its games are over (importEntries),
+   so slates that never went through the Picker are asked for too.
    From the day after the slate, the Picker tab pulses until the finished DraftKings contest standings
    (contest-standings-<id>.zip or .csv) are added for each contest, or skipped.
 
@@ -323,6 +325,54 @@ function backfill(){
   })().finally(()=>{ backfilling = null; });
   return backfilling;
 }
+/* Every DraftKings entries file added on Slate Locks becomes a ledger slate once its games are over, so the
+   next morning asks for its standings and Sim Savant sets even when the slate never went through the Picker.
+   Looks at the entries files on this device and in the sync repo (Slate Locks keeps them 4 / 7 days).
+   A file whose contests are already on a slate only adds the contests that slate lacks. A file is looked at once
+   after its games (localStorage "ledgerSeenEntries", hash -> time); a slate you deleted isn't brought back. */
+let importing = null, importedAt = 0;
+function importEntries(){
+  if(importing) return importing;
+  importing = (async()=>{
+    const PC = root.PickerCore; if(!PC || !PC.parseEntries) return 0;
+    importedAt = Date.now();
+    const today = etDate(), seen = LS.get('ledgerSeenEntries', {}) || {};
+    for(const h of Object.keys(seen)) if(seen[h] < Date.now()-30*86400e3) delete seen[h];
+    const local = LS.get('entryFiles', []) || [], files = [];
+    for(const f of local) if(f && f.text){ const hash = await sha(enc(f.text)); if(!seen[hash]) files.push({...f, hash}); }
+    try{ if(root.EntrySync && root.EntrySync.configured()) for(const f of await root.EntrySync.remoteFiles(local.map(x=>x.text), 40, Object.keys(seen))) if(!files.some(x=>x.hash===f.hash)) files.push(f); }
+    catch(e){ console.warn('ledger import:', e.message); }
+    files.sort((a,b)=>(a.at||0)-(b.at||0));
+    let n = 0;
+    for(const f of files){
+      let ent = null; try{ ent = PC.parseEntries(f.text); }catch(e){}
+      const contests = ent && ent.site==='DK' ? contestsFrom(ent) : {}; delete contests.unknown;
+      const ids = Object.keys(contests);
+      if(!ids.length){ seen[f.hash] = Date.now(); continue; }
+      const sport = PC.detectSport(f.name, {slots: ent.slots}, ent);
+      const meta = slateMeta({site: 'DK', sport, entText: f.text, entName: f.name, today: etDate(new Date(f.at || Date.now()))});
+      if(meta.date >= today) continue; // games not over yet: look again tomorrow
+      seen[f.hash] = Date.now();
+      if(meta.date < addDays(today, -DUE_DAYS)) continue;
+      const L = load(), now = Date.now();
+      let key = Object.keys(L.slates).find(k=>Object.keys(L.slates[k].contests||{}).some(id=>contests[id]));
+      if(!key){ key = [meta.date, 'DK', sport, meta.label].join('|'); if(L.deleted[key]) continue; }
+      const old = L.slates[key];
+      const r = old ? {...old, files:{...old.files}, contests:{...old.contests}} : {key, ...meta, sport, createdAt: now, files:{}, contests:{}, fromLocks: true};
+      const add = ids.filter(id=>!r.contests[id]);
+      if(old && !add.length) continue;
+      for(const id of add) r.contests[id] = {...contests[id], result: null, skip: old && old.skipAll ? now : 0, at: now};
+      if(!r.files.entries) r.files.entries = await storeBytes(f.name || 'entries.csv', enc(f.text));
+      const L2 = load(); if(old ? !L2.slates[key] : L2.slates[key]){ delete seen[f.hash]; continue; } // changed meanwhile: next run
+      r.updatedAt = now; L2.slates[key] = r; save(L2); n++;
+    }
+    LS.set('ledgerSeenEntries', seen);
+    return n;
+  })().catch(e=>{ console.warn('ledger import:', e.message); return 0; }).finally(()=>{ importing = null; });
+  return importing;
+}
+/* On pages with the Picker core (Slate Locks, Picker): match Picker slates to their entries files, then add the rest. */
+function catchUp(){ return backfill().then(()=>importEntries()).then(n=>{ if(n) paint(); return n; }); }
 /* A slate that wasn't saved from the Picker, started by hand (from its standings files). */
 function createSlate({date, sport, label, site}){
   date = /^\d{4}-\d{2}-\d{2}$/.test(date||'') ? date : addDays(etDate(), -1);
@@ -514,7 +564,7 @@ function markDue(){
 
 // ---------- ledger card on the Picker ----------
 let box = null, showAll = false, showNew = false, note = {text:'', bad:false};
-function mount(el){ box = el; root.addEventListener('ledger-change', ()=>paint()); paint(); const p = backfill(); paint(); p.then(()=>paint()); root.addEventListener('ledger-synced', ()=>backfill().then(n=>{ if(n) paint(); })); }
+function mount(el){ box = el; root.addEventListener('ledger-change', ()=>paint()); paint(); }
 function say(text, bad){ note = {text, bad}; paint(); }
 const dkLink = cid => `https://www.draftkings.com/contest/exportfullstandingscsv/${encodeURIComponent(cid)}`;
 function contestRow(key, c, due){
@@ -630,10 +680,13 @@ if(hasDOM){
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', markDue); else markDue();
   document.addEventListener('visibilitychange', ()=>{ if(document.hidden) return; markDue(); const s = LS.get('ledgerSync', null); if(syncCfg() && !running && Date.now()-((s&&s.at)||0) > 120e3) syncNow(); });
   root.addEventListener('storage', e=>{ if(e.key===KEY) paint(); });
-  if(syncCfg()) setTimeout(syncNow, 800);
+  if(syncCfg()) setTimeout(()=>syncNow().then(catchUp), 800); else setTimeout(catchUp, 800);
+  // after a later sync (another device's slates may be in now), and when a page left open overnight comes back
+  root.addEventListener('ledger-synced', ()=>backfill().then(n=>{ if(n) paint(); }));
+  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {startFromEntries, SETS, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {startFromEntries, importEntries, SETS, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
