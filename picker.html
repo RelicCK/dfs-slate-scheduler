@@ -123,7 +123,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field (NBA ledger backtest), and to the old 75% captain cap with no floor or field rule under Single entry only. The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single entry only keeps its own rules per sport; NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
+    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field (NBA ledger backtest), and to the old 75% captain cap with no floor or field rule under Single entry only. The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single-entry contests always get their own lineups picked with the single entry rules (in the same upload file); tick Single entry only to edit those rules or fill only those contests. NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
   </section>
 
   <section class="card"><details id="allRulesD"><summary><b>Rules for every sport</b> <span class="muted tiny">NFL, NBA and NHL, regular and single entry</span></summary><div id="allRules" style="margin-top:8px"></div></details></section>
@@ -132,7 +132,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=22"></script>
-<script src="js/picker-core.js?v=27"></script>
+<script src="js/picker-core.js?v=28"></script>
 <script src="js/ledger.js?v=12"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
@@ -166,7 +166,7 @@ function rulesFor(sp, se=S.se){
       if(sp==='NFL' && o.src!=='backtest' && !(o.rv>=6) && String(o.oFM)==='3') delete o.oFM; /* old NFL default 3x becomes 2x */
       if(shared){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
       else if(sp==='NBA' && !(o.rv>=5) && String(o.oCap)==='35') delete o.oCap; /* old NBA captain cap 35 becomes 75 */
-      if(sp==='NBA' && o.src!=='backtest' && !(o.rv>=7)){ const old = {oCap:'75', oPl:'90', oF:'0', oFM:''}; for(const k in old) if(o[k]!=null && String(o[k])===old[k]) delete o[k]; } /* old NBA defaults give way to the new multi-entry ones */
+      if(sp==='NBA' && !(o.rv>=7)) for(const k of Object.keys(o)) delete o[k]; /* NBA rules saved before the new multi-entry defaults (Dec 2, 2026) give way to them */
       saved = o;
     } else saved = JSON.parse(raw||'{}');
     for(const k in d) if(saved[k]!=null) v[k] = saved[k]; }catch(e){}
@@ -310,12 +310,20 @@ function run(){
   const warns = [];
   if(S.se && S.ent && !seN) warns.push('Single entry only is on, but no contest in this entries file has "Single Entry" in its name. Nothing to fill.');
   let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, PC.identity(S.pool, S.ent).key); }catch(e){ warns.push(S.projName+': '+e.message); } }
-  const val = id => { const v = $(id).value.trim(); return v==='' ? null : Number(v); };
-  const fieldPlus = val('oFP'), fieldMult = val('oFM'), fieldFloor = val('oFF') ?? 0, cptField = val('oCF') || null;
-  if((fieldPlus!=null || fieldMult!=null || cptField!=null) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
-  const opt = {n, capPct:Number($('oCap').value)||35, playerPct:Number($('oPl').value)||90, uniques: $('oU').value===''?2:Number($('oU').value), uFloor:Number($('oF').value)||0, minSal:Number($('oMS').value)||0, sortBy:$('oSort').value||'top1',
-    limits:S.limits, fieldPlus: own ? fieldPlus : null, fieldMult: own ? fieldMult : null, fieldFloor, cptField: own ? cptField : null, own};
+  const optOf = (v, n) => { const val = k => { const x = String(v[k]==null?'':v[k]).trim(); return x==='' ? null : Number(x); };
+    const fieldPlus = val('oFP'), fieldMult = val('oFM'), fieldFloor = val('oFF') ?? 0, cptField = val('oCF') || null;
+    return {n, capPct:Number(v.oCap)||35, playerPct:Number(v.oPl)||90, uniques: val('oU')==null?2:val('oU'), uFloor:Number(v.oF)||0, minSal:Number(v.oMS)||0, sortBy:v.oSort||'top1',
+      limits:S.limits, fieldPlus: own ? fieldPlus : null, fieldMult: own ? fieldMult : null, fieldFloor, cptField: own ? cptField : null, own, _field: fieldPlus!=null || fieldMult!=null || cptField!=null}; };
+  const vNow = {}; for(const k in DEF) vNow[k] = $(k).value;
+  // one upload, two rule sets: with Single entry only off, single-entry contests get their own lineups picked with
+  // the single entry rules and every other contest gets the rules above (unless you typed a lineup count)
+  const multiN = S.ent ? S.ent.entries.length - seN : 0;
+  S.mix = !S.se && S.ent && seN && multiN && !$('oN').dataset.user ? {n: seN, v: rulesFor(S.sport||'', true).v} : null;
+  const opt = optOf(vNow, S.mix ? multiN : n);
+  if((opt._field || (S.mix && optOf(S.mix.v, 1)._field)) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
   const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
+  if(S.mix){ S.mix.res = PC.pick(S.pool, S.ent, optOf(S.mix.v, seN)); S.mix.sm = PC.summarize(S.pool, S.ent, S.mix.res);
+    if(S.mix.res.picks.length < seN) warns.push('Only '+S.mix.res.picks.length+' of '+seN+' single-entry lineups fit the single entry rules.'); }
   if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
   if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
   if(S.ent && res.identity!=='names') warns.push('Some pool IDs are not in the entries file\'s player list, so players were matched by '+res.identity+'. Check that both files are the same slate.');
@@ -323,7 +331,11 @@ function run(){
   const showdown = S.pool.capIdx===0;
   const bt = !S.se && S.sport && fromBacktest(S.sport);
   $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport==='NBA' ? ': captain cap 75%, Uniqueness floor and field rule off by default.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field by default, from the NBA ledger backtest.' : S.sport==='NFL' ? 'Max multiple of field 2 by default, from the NFL ledger backtest.' : 'the defaults below.');
-  $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
+  $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+(S.mix ? res.picks.length+' multi-entry + '+S.mix.res.picks.length+' single-entry lineups picked' : res.picks.length+' lineups picked')+' · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
+  const mixRule = v => 'captain '+v.oCap+'%, player '+v.oPl+'%, '+v.oU+' uniques, floor '+(v.oF||0)+', '+(String(v.oFM)===''&&String(v.oFP)==='' ? 'no field rule' : 'field '+[v.oFM!==''?v.oFM+'x':'', v.oFP!==''?'+'+v.oFP+' pts':''].filter(Boolean).join(' / '))+(v.oCF ? ', captain at least '+v.oCF+'x field' : '')+(v.oMS ? ', min $'+Number(v.oMS).toLocaleString() : '');
+  const mixCard = S.mix ? `<section class="card"><h3>Single-entry contests <span class="muted tiny" style="font-weight:400">${S.mix.res.picks.length} of ${seN} lineups, picked separately</span></h3>
+      <div class="small">Your ${seN} single-entry entr${seN===1?'y gets':'ies get'} lineups picked with the ${esc(S.sport||'')} single entry rules (${esc(mixRule(S.mix.v))}); the ${multiN} other entries get the ${res.picks.length} lineups below. Both go in one upload file. Tick Single entry only to change the single entry rules, or to fill only those contests.</div>
+      <div class="tw" style="margin-top:6px"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th></tr></thead><tbody>${S.mix.res.picks.map((r,i)=>{ const nm = S.mix.sm.names[i]; return `<tr><td class="n">${i+1}</td><td>${showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ')}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td></tr>`; }).join('')}</tbody></table></div></section>` : '';
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
   const fOf = e => own && own(e.key);
   const N = res.picks.length || res.N;
@@ -361,7 +373,8 @@ function run(){
         <div class="tw"><table><thead><tr><th>Player</th><th class="n">${showdown?'FLEX (total)':'Total'}</th>${own?'<th class="n">Field</th>':''}<th class="n">Max %${showdown?' (total)':''}</th></tr></thead><tbody>${flexRows}</tbody></table></div></section>
     </div>
     <div class="note" style="margin:-6px 0 14px">% of your lineups. Type a Max % next to any player to cap them (blank = no cap of your own; the grey number is the cap in force now; red = held at a cap you set or the field rule). ${(res.fieldPlus!=null||res.fieldMult!=null)?'Field rule on: no player above '+[res.fieldPlus!=null?'field + '+res.fieldPlus+' pts':'', res.fieldMult!=null?res.fieldMult+'x field':''].filter(Boolean).join(' or ')+(res.fieldPlus!=null&&res.fieldMult!=null?' (whichever is lower)':'')+', never below '+res.fieldFloor+'%, at CPT and in total. ':''}${res.cptField && S.pool.capIdx===0 ? 'Captain cap never below '+(res.cptField===1?'':res.cptField+'x ')+'projected captain ownership. ' : ''}${Object.keys(S.limits).length?'<a href="#" id="clrLim">Clear player caps</a>. ':''}${own?' Field = projected ownership from '+esc(S.projName)+'.':' Add the Sim Savant projections file to compare with projected field ownership.'}</div>
-    <section class="card"><h3>Picked lineups <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
+    ${mixCard}
+    <section class="card"><h3>${S.mix ? 'Multi-entry lineups' : 'Picked lineups'} <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Salary</th><th class="n">Rank</th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}. ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>
     </section>`;
@@ -369,13 +382,13 @@ function run(){
 }
 $('dl').onclick = ()=>{
   if(!S.res || !S.ent) return;
-  const up = PC.uploadCSV(S.pool, S.ent, S.res.picks, S.se ? {only: PC.isSingleEntry} : null);
+  const up = PC.uploadCSV(S.pool, S.ent, S.res.picks, S.se ? {only: PC.isSingleEntry} : S.mix ? {groups: [{only: PC.isSingleEntry, picks: S.mix.res.picks}, {picks: S.res.picks}]} : null);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([up.csv], {type:'text/csv'}));
   a.download = (S.entName.replace(/\.csv$/i,'') || 'DKEntries')+'-picked.csv';
   if(window.Ledger && S.ledgerKey) Ledger.attachFile(S.ledgerKey, 'upload', a.download, up.csv, rulesNow()).catch(e=>console.error(e)); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   const site = S.ent.site==='FD' ? 'FanDuel' : 'DraftKings', how = S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.';
   if(S.se){ $('msg').innerHTML = '<span class="'+(up.filled<up.toFill?'warn':'good')+'">Filled '+up.filled+' of '+up.toFill+' single-entry entries with the Picker. '+(up.kept ? up.kept+' other entr'+(up.kept===1?'y is':'ies are')+' in the file exactly as they were. ' : '')+(up.blank ? up.blank+' other entr'+(up.blank===1?'y was':'ies were')+' blank, so '+(up.blank===1?'it is':'they are')+' left out and keep whatever lineup '+(up.blank===1?'it has':'they have')+' on '+site+'. ' : '')+how+'</span>'; return; }
-  $('msg').innerHTML = up.filled < up.entries ? '<span class="warn">Filled '+up.filled+' of '+up.entries+' entries. The rest are left out of the file and keep their current lineups.</span>' : '<span class="good">Filled all '+up.filled+' entries. '+(S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.')+' Contests where you have fewer entries get the top lineups first.</span>';
+  $('msg').innerHTML = up.filled < up.entries ? '<span class="warn">Filled '+up.filled+' of '+up.entries+' entries. The rest are left out of the file and keep their current lineups.</span>' : '<span class="good">Filled all '+up.filled+' entries'+(S.mix ? ' ('+S.mix.res.picks.length+' single-entry with the single entry rules)' : '')+'. '+(S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.')+' Contests where you have fewer entries get the top lineups first.</span>';
 };
 run();
 if(window.Ledger) Ledger.mount($('ledgerBox'));
