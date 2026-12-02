@@ -192,9 +192,12 @@ const isSingleEntry = e => /single[\s-]*entry/i.test(String(e && e.contest || ''
 
 /* Upload file. opt.only(entry) limits which entries get picks (e.g. single entry only); the other entries
    are copied exactly as they are in the entries file when they already hold a lineup, and left out when blank. */
+/* opt.groups = [{only, picks}, ...] fills each group's entries from its own picks (e.g. single-entry contests with
+   the single entry rules, the rest with the regular rules) in one file; an entry goes to the first group that takes it. */
 function uploadCSV(pool, ent, picks, opt){
   const only = opt && opt.only;
-  const entries = ent.entries.slice(), fill = entries.map(e=>!only || only(e));
+  const groups = opt && opt.groups ? opt.groups : [{only, picks}];
+  const entries = ent.entries.slice(), gOf = entries.map(e=>groups.findIndex(g=>!g.only || g.only(e))), fill = gOf.map(g=>g>=0);
   const per = new Map(); entries.forEach(e=>per.set(e.contestId, (per.get(e.contestId)||0)+1));
   const order = entries.map((e,i)=>({e,i})).filter(o=>fill[o.i]).sort((a,b)=>per.get(a.e.contestId)-per.get(b.e.contestId) || a.i-b.i);
   // map pool slot order to entries slot order by name when they differ
@@ -206,7 +209,8 @@ function uploadCSV(pool, ent, picks, opt){
   }
   const H = ent.head.length;
   const rows = [[...ent.head, ...ent.slots]], assigned = new Array(entries.length).fill(null);
-  order.forEach((o,k)=>{ if(k<picks.length) assigned[o.i] = picks[k]; });
+  const used = groups.map(()=>0);
+  order.forEach(o=>{ const g = gOf[o.i], P = groups[g].picks || []; if(used[g] < P.length) assigned[o.i] = P[used[g]++]; });
   let filled = 0, kept = 0, blank = 0;
   entries.forEach((e,i)=>{
     const head = ent.head.map((_,j)=>e.cells[j]);

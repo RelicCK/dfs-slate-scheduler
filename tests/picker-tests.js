@@ -129,4 +129,9 @@ if(process.argv[4]){
   const u = P.uploadCSV(pool, se, rr.picks, {only: P.isSingleEntry}), uu = C.parseCSV(u.csv.trim());
   t('single entry only: GPP lineup kept exactly, blank GPP row left out, SE rows filled', uu.slice(1).map(x=>x[0]).join()==='11,13,14' && uu[1].slice(4).join()==='901,902,903,904,905,906'
     && uu[2].slice(4).join()===rr.picks[0].ids.join() && uu[3].slice(4).join()===rr.picks[1].ids.join() && u.filled===2 && u.kept===1 && u.blank===1 && u.toFill===2, u); }
+{ // one upload, two rule sets: single-entry contests from their own picks, the rest from the regular picks
+  const E2 = P.parseEntries(csv([EH, ['21','Big','900','$5','','','','','','','',''], ['22','Big','900','$5','','','','','','','',''], ['23','NBA Single Entry','901','$5','','','','','','','','']]));
+  const A = pool.rows.slice(0,2), Bp = [pool.rows[5]];
+  const u = C.parseCSV(P.uploadCSV(pool, E2, null, {groups:[{only:P.isSingleEntry, picks:Bp}, {picks:A}]}).csv.trim());
+  t('groups: single entry gets its own pick, multi-entry gets the regular picks in order', u[1][0]==='21' && u[1].slice(4).join()===A[0].ids.join() && u[2].slice(4).join()===A[1].ids.join() && u[3][0]==='23' && u[3].slice(4).join()===Bp[0].ids.join(), u); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
