@@ -166,7 +166,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=22"></script>
 <script src="js/picker-core.js?v=27"></script>
 <script src="js/ledger.js?v=12"></script>
-<script src="js/backtest-core.js?v=8"></script>
+<script src="js/backtest-core.js?v=9"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -824,7 +824,7 @@ $('fout').addEventListener('click', async ev=>{
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
   const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
   try{
-    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:6, oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), src:'backtest', at:Date.now()}));
+    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:7, oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), src:'backtest', at:Date.now()}));
     const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null, sort:r.sort||null, cptField:r.cptField||null};
     localStorage.setItem('backtestRules', JSON.stringify(saved)); renderRules();
     $('useMsg').innerHTML = `<span class="good">Saved as your ${esc(sp)} Picker settings on this device (${esc(short(r))}). The Picker uses them for ${esc(sp)} slates; Reset rules there goes back to the built-in defaults. Do this on each device you pick on.</span>`;

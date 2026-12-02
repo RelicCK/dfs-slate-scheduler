@@ -123,7 +123,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to neither and to a 75% captain cap (NBA backtest). The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single entry only keeps its own rules per sport; NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
+    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field (NBA ledger backtest), and to the old 75% captain cap with no floor or field rule under Single entry only. The captain cap applies to showdown / single-game slates only. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single entry only keeps its own rules per sport; NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
   </section>
 
   <section class="card"><details id="allRulesD"><summary><b>Rules for every sport</b> <span class="muted tiny">NFL, NBA and NHL, regular and single entry</span></summary><div id="allRules" style="margin-top:8px"></div></details></section>
@@ -139,12 +139,13 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
 const DEF = {oCap:35, oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oMS:'', oSort:'top1'};
-// Sport-specific defaults from the backtests. NBA: plain Top 1% did best (no field rule, no Uniqueness floor).
+// Sport-specific defaults from the backtests. NBA multi-entry: captain 25%, player 80%, floor 40, 4x field
+// (11-slate ledger backtest, small multi-entry: +53% vs -10% for the old 75% / no floor / no field rule, holdout +31%, 6/9 slates).
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
-const SPORT_DEF = {NBA:{oCap:75, oF:0, oFM:''}, // NBA captain cap 75%: beat 35% in 8 of 21 contests, lost 3
+const SPORT_DEF = {NBA:{oCap:25, oPl:80, oF:40, oFM:4},
   NFL:{oFM:2}}; // NFL 2x field: every top setting in the 11-slate / 35-contest ledger backtest used 2x (NHL keeps 3x)
 // Single entry only has its own saved rules per sport. NFL: Uniqueness floor 60 (ledger backtest: best holdout setting for single entry, picked on 14 of 15 slates)
-const SE_DEF = {NFL:{oF:60}};
+const SE_DEF = {NFL:{oF:60}, NBA:{oCap:75, oPl:90, oF:0, oFM:''}}; // NBA single entry keeps the old NBA defaults
 const defFor = (sp, se=S.se) => Object.assign({}, DEF, SPORT_DEF[sp]||{}, se ? SE_DEF[sp]||{} : {});
 // a sport gets its own saved rules when it has its own defaults, or once you apply settings from the Backtest tab
 const hasOwnRules = sp => { try{ return localStorage.getItem('pickerRules:'+sp)!=null; }catch(e){ return false; } };
@@ -165,6 +166,7 @@ function rulesFor(sp, se=S.se){
       if(sp==='NFL' && o.src!=='backtest' && !(o.rv>=6) && String(o.oFM)==='3') delete o.oFM; /* old NFL default 3x becomes 2x */
       if(shared){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
       else if(sp==='NBA' && !(o.rv>=5) && String(o.oCap)==='35') delete o.oCap; /* old NBA captain cap 35 becomes 75 */
+      if(sp==='NBA' && o.src!=='backtest' && !(o.rv>=7)){ const old = {oCap:'75', oPl:'90', oF:'0', oFM:''}; for(const k in old) if(o[k]!=null && String(o[k])===old[k]) delete o[k]; } /* old NBA defaults give way to the new multi-entry ones */
       saved = o;
     } else saved = JSON.parse(raw||'{}');
     for(const k in d) if(saved[k]!=null) v[k] = saved[k]; }catch(e){}
@@ -188,7 +190,7 @@ function renderAllRules(){
   box.innerHTML = `<div class="tw"><table><thead><tr><th>Rules</th>${cols.map(([,t])=>`<th class="n">${t}</th>`).join('')}<th>Source</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
     <div class="note">What this device uses for each sport (SE = Single entry only). Bold = different from the default (hover or tap for the default). To change a sport's rules, load one of its pools (tick Single entry only for the single entry rules) and edit the boxes above; Reset rules goes back to the defaults.</div>`;
 }
-function saveRules(){ try{ const o={rv:6}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
+function saveRules(){ try{ const o={rv:7}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
 // switch to the slate's sport rules when the files tell us the sport
 function applySport(){
   const sp = S.pool ? PC.detectSport(S.poolName, S.pool, S.ent) : '';
@@ -320,7 +322,7 @@ function run(){
   if(!S.ent) warns.push('No entries file for this slate yet. Add it on Slate Locks (on any device once Dupe Checker History sync is on) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
   const bt = !S.se && S.sport && fromBacktest(S.sport);
-  $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 75%, Uniqueness floor and field rule off by default, from the NBA backtest.' : S.sport==='NFL' ? 'Max multiple of field 2 by default, from the NFL ledger backtest.' : 'the defaults below.');
+  $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport==='NBA' ? ': captain cap 75%, Uniqueness floor and field rule off by default.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field by default, from the NBA ledger backtest.' : S.sport==='NFL' ? 'Max multiple of field 2 by default, from the NFL ledger backtest.' : 'the defaults below.');
   $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+res.picks.length+' lineups picked · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
   const fOf = e => own && own(e.key);
