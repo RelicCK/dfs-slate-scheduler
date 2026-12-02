@@ -8,6 +8,9 @@
    - Uniques by player: every pair of picked lineups differs by at least U players, ignoring
      slots, so a captain/flex swap of the same 6 players counts as 0 different.
      Equivalent: shared players <= roster size - U.
+   - Optional captain field floor (cptField, off by default): a captain's cap is raised to at least
+     cptField x his projected captain ownership (1 = the field's %), so a 50%-owned captain can go to 50%
+     even with a 25% cap. Needs the projections file; your own Max % and the field rule still apply on top.
    - Optional Uniqueness floor (off by default; the NFL backtest found floors don't help).
    Greedy: walk the sorted pool, take each lineup that breaks no rule, stop at N.
    Rounding is round-half-to-even (52.5 -> 52), matching the backtest scripts.
@@ -109,7 +112,7 @@ const SORTS = {
   roi: (a,b)=>dsc('roi')(a,b) || dsc('top1')(a,b) || a.i-b.i,
 };
 function pick(pool, ent, opt){
-  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, sortBy:'top1', limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, own:null}, opt||{});
+  const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, sortBy:'top1', limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, cptField:null, own:null}, opt||{});
   // identity, sort order and per-row player keys don't depend on the options: kept on the pool for repeat runs (Backtest search)
   const memo = pool._memo || (pool._memo = new Map()); // ent -> {idf, ps}
   let mm = memo.get(ent||null); if(!mm){ mm = {idf: identity(pool, ent), ps: new Map(), pid: new Map()}; memo.set(ent||null, mm); }
@@ -125,8 +128,10 @@ function pick(pool, ent, opt){
   const floor = (o.fieldFloor!=null && o.fieldFloor!=='' && !isNaN(o.fieldFloor)) ? Number(o.fieldFloor) : 0;
   // field rule: the lower of field + points and field x multiple, but never below the floor (so 0%-owned players aren't banned)
   const fieldCap = w => { let c = Infinity; if(plus!=null) c = Math.min(c, w+plus); if(mult!=null) c = Math.min(c, w*mult); return c===Infinity ? null : Math.max(c, floor); };
+  const cf = on(o.cptField) && Number(o.cptField)>0 ? Number(o.cptField) : null;
   const capMemo = new Map(), totMemo = new Map();
   const capFor = k => { if(!capMemo.has(k)){ let c = CC; const L = o.limits && o.limits[k];
+      if(cf!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.max(c, Math.min(N, roundHalfEven(N*w.cpt*cf/100))); }
       if(L && L.cpt!=null && L.cpt!=='') c = Math.min(c, lim(L.cpt));
       if(plus!=null || mult!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.min(c, lim(fieldCap(w.cpt))); }
       capMemo.set(k,c); } return capMemo.get(k); };
@@ -157,7 +162,7 @@ function pick(pool, ent, opt){
     picks.push(r); pset.push(s); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
     if(picks.length===N) break;
   }
-  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor};
+  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf};
 }
 
 function summarize(pool, ent, res){
