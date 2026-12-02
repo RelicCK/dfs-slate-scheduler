@@ -145,6 +145,11 @@ function pick(pool, ent, opt){
   const ms = Number(o.minSal)||0;
   const order = o.uFloor>0 || ms>0 ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms)) : sorted;
   const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1);
+  // opt.avoid: lineups already in play elsewhere (kept Coverage lineups, the other rule set's picks). A pick must differ
+  // from each by the uniques rule (at least 1 player, a captain swap counts as 0); they don't count toward any cap.
+  const avoidMax = Math.min(maxShared, size-1);
+  const avoid = (o.avoid||[]).filter(a=>a && a.length===size).map(a=>new Set(a.map(id=>key(String(id).trim()))));
+  let avoided = 0;
   for(const r of order){
     let pe = mm.ps.get(r.i); if(!pe){ const a = r.ids.map(key); pe = {ps:a, s:new Set(a), ix:a.map(k=>{ let v = mm.pid.get(k); if(v==null) mm.pid.set(k, v = mm.pid.size); return v; })}; mm.ps.set(r.i, pe); }
     const ps = pe.ps, s = pe.s, ix = pe.ix;
@@ -158,11 +163,12 @@ function pick(pool, ent, opt){
       for(let q=0;q<ix.length;q++){ const L = withP[ix[q]]; if(!L) continue; for(let z=0;z<L.length;z++){ const j = L[z]; if(shared[j]===0) touched.push(j); if(++shared[j] > maxShared){ bad=true; break; } } if(bad) break; }
       for(const j of touched) shared[j]=0; }
     if(bad) continue;
+    if(avoid.length && avoid.some(A=>{ let k=0; for(const p of s) if(A.has(p) && ++k > avoidMax) return true; return false; })){ avoided++; continue; }
     for(const q of ix){ (withP[q] || (withP[q]=[])).push(picks.length); }
     picks.push(r); pset.push(s); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
     if(picks.length===N) break;
   }
-  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf};
+  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, avoided, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf};
 }
 
 function summarize(pool, ent, res){
@@ -189,6 +195,27 @@ function summarize(pool, ent, res){
    (so a single-entry contest gets lineup #1), then file order. */
 /* Single-entry contests ("Single Entry" in the contest name, DraftKings and FanDuel). */
 const isSingleEntry = e => /single[\s-]*entry/i.test(String(e && e.contest || ''));
+
+/* Contest size before lock. The entries file has no field size, but DraftKings contest names carry the prize pool
+   ("NFL Showdown $20K Flea Flicker [$5K to 1st] (SEA @ SF)") and the file has the entry fee. A full contest holds about
+   prize pool / (fee x 0.85) entries (DraftKings keeps ~15%; KC @ BUF $50K at $5: 11,765 estimated, 11,890 actual).
+   Returns the estimated max entries, or null when the name or fee has no amount (freerolls, odd names). */
+const SMALL_FIELD = 5000;
+function contestSize(e){
+  const name = String(e && e.contest || '').replace(/\[[^\]]*\]/g, ' '); // "[$5K to 1st]" is not the prize pool
+  const m = /\$\s*(\d[\d,]*(?:\.\d+)?)\s*([KkMm])?\b/.exec(name);
+  const fee = num(e && e.fee);
+  if(!m || !(fee > 0)) return null;
+  const pool = Number(m[1].replace(/,/g,'')) * (/k/i.test(m[2]||'') ? 1e3 : /m/i.test(m[2]||'') ? 1e6 : 1);
+  return pool > 0 ? Math.round(pool / (fee * 0.85)) : null;
+}
+/* 'se' (single entry), 'small' (under 5,000 estimated entries) or 'large'. over = {contestId: 'small'|'large'}
+   overrides the estimate; a contest with no estimate counts as large unless you mark it small. */
+function contestGroup(e, over){
+  if(isSingleEntry(e)) return 'se';
+  const o = over && over[e.contestId]; if(o==='small' || o==='large') return o;
+  const n = contestSize(e); return n!=null && n < SMALL_FIELD ? 'small' : 'large';
+}
 
 /* Upload file. opt.only(entry) limits which entries get picks (e.g. single entry only); the other entries
    are copied exactly as they are in the entries file when they already hold a lineup, and left out when blank. */
@@ -219,6 +246,15 @@ function uploadCSV(pool, ent, picks, opt){
     if(cur.some(c=>String(c).trim()!=='')){ rows.push([...head, ...cur]); kept++; } else blank++;
   });
   return {csv: DC.toCSV(rows)+'\r\n', filled, kept, blank, toFill: order.length, entries: entries.length};
+}
+
+/* The lineups (player IDs in roster-slot order) already in the entries file for the entries where only(e) is true. */
+function entryLineups(ent, only){
+  const H = ent.head.length, out = [];
+  for(const e of ent.entries){ if(only && !only(e)) continue;
+    const ids = ent.slots.map((_,j)=>String(e.cells[H+j]==null?'':e.cells[H+j]).trim()).map(c=>{ const m = /\((\d+)\)\s*$/.exec(c); return m ? m[1] : c; });
+    if(ids.every(x=>x!=='')) out.push(ids); }
+  return out;
 }
 
 /* Pick the saved entries file (newest first) whose player list covers the pool's IDs. */
@@ -269,6 +305,6 @@ function detectSport(poolName, pool, ent){
   return '';
 }
 
-const api = {detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, roundHalfEven};
+const api = {detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

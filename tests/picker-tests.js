@@ -134,4 +134,18 @@ if(process.argv[4]){
   const A = pool.rows.slice(0,2), Bp = [pool.rows[5]];
   const u = C.parseCSV(P.uploadCSV(pool, E2, null, {groups:[{only:P.isSingleEntry, picks:Bp}, {picks:A}]}).csv.trim());
   t('groups: single entry gets its own pick, multi-entry gets the regular picks in order', u[1][0]==='21' && u[1].slice(4).join()===A[0].ids.join() && u[2].slice(4).join()===A[1].ids.join() && u[3][0]==='23' && u[3].slice(4).join()===Bp[0].ids.join(), u); }
+{ // contest size from the prize pool in the name and the fee; small multi-entry contests kept, no dupes against them
+  const sz = (c,f) => P.contestSize({contest:c, fee:f});
+  t('contest size: prize pool / (fee x 0.85), bracket amounts ignored', sz('NFL Showdown $50K Flea Flicker [$10K to 1st] (KC @ BUF)','$5')===11765 && sz('NFL $1.5M Millionaire','$20')===88235 && sz('NBA Showdown $500 High Five [Single Entry]','$5')===118 && sz('Freeroll','$0')===null && sz('Mystery','$5')===null);
+  const g = (c,f,id,o) => P.contestGroup({contest:c, fee:f, contestId:id}, o);
+  t('contest groups: se / small / large, unknown counts as large, your flip wins', g('NFL $20K Flea Flicker','$5','1')==='small' && g('NFL $300K Flea Flicker','$5','2')==='large'
+    && g('NFL $5K Huddle [Single Entry]','$5','3')==='se' && g('Mystery','$5','4')==='large' && g('NFL $20K Flea Flicker','$5','1',{1:'large'})==='large' && g('Mystery','$5','4',{4:'small'})==='small');
+  const E3 = P.parseEntries(csv([EH, ['31','NFL $20K Small','900','$5','A (101)','2','3','4','5','6','',''], ['32','NFL $300K Big','901','$5','101','2','3','4','5','6','',''], ['33','NFL $300K Big','901','$5','','','','','','','','']]));
+  const keep = e => P.contestGroup(e)==='small';
+  const kl = P.entryLineups(E3, keep);
+  t('kept lineups read from the entries file (Name (id) cells too)', kl.length===1 && kl[0].join()==='101,2,3,4,5,6', kl);
+  const r1 = P.pick(pool, null, {n:2, capPct:100, playerPct:100, avoid:kl});
+  t('picks avoid a kept lineup and its captain swap', !r1.picks.some(x=>x.i===0 || x.i===1) && r1.avoided>=2, r1.picks.map(x=>x.i));
+  const u = P.uploadCSV(pool, E3, r1.picks, {only: e=>!keep(e)}), uu = C.parseCSV(u.csv.trim());
+  t('small contest row copied as is, large rows filled', uu[1][0]==='31' && uu[1][4]==='A (101)' && uu[2].slice(4).join()===r1.picks[0].ids.join() && u.kept===1 && u.filled===2, uu); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
