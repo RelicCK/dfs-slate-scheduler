@@ -408,10 +408,11 @@ $('gReset').onclick = ()=>{ try{ localStorage.removeItem('findGrid'); }catch(e){
 
 let FIND = null;
 async function loadItems(sport, say){
-  const e = eligible(), items = [], notes = [];
-  for(let i=0;i<e.slates.length;i++){
-    const {key, r, res} = e.slates[i];
-    say(`Loading slate ${i+1} of ${e.slates.length}: ${r.label}…`, i/e.slates.length*0.2); await tick();
+  // only this sport's slates (a slate saved without a sport is read once to find out)
+  const e = eligible(), items = [], notes = [], list = e.slates.filter(x=>!x.r.sport || x.r.sport===sport);
+  for(let i=0;i<list.length;i++){
+    const {key, r, res} = list[i];
+    say(`Loading ${sport} slate ${i+1} of ${list.length}: ${r.label}…`, i/list.length*0.2); await tick();
     try{
       const s = await slateOf(r); if(s.skip){ continue; }
       if((s.sport||r.sport)!==sport) continue;
