@@ -148,7 +148,7 @@ function pick(pool, ent, opt){
   const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1);
   // opt.avoid: lineups already in play elsewhere (kept Coverage lineups, the other rule set's picks). A pick must differ
   // from each by the uniques rule (at least 1 player, a captain swap counts as 0); they don't count toward any cap.
-  const avoidMax = Math.min(maxShared, size-1);
+  const avoidMax = o.avoidUniques!=null ? size - Math.max(1, Math.floor(o.avoidUniques)) : Math.min(maxShared, size-1);
   const avoid = (o.avoid||[]).filter(a=>a && a.length===size).map(a=>new Set(a.map(id=>key(String(id).trim()))));
   let avoided = 0;
   for(const r of order){

@@ -151,4 +151,7 @@ if(process.argv[4]){
 { const le = P.parseEntries(csv([EH, ['31','Big','900','$5','101','2','3','4','5','6','',''], ['','','','','','','','','','','','RB','Bucky Irving (101) (LOCKED)','Bucky Irving','101','CPT'], ['','','','','','','','','','','','RB','Bucky Irving (1) (LOCKED)','Bucky Irving','1','FLEX']]));
   t('entries exported after lock: "Name (id) (LOCKED)" still gives player names', le.idName.get('101')==='Bucky Irving' && le.idName.get('1')==='Bucky Irving', [...le.idName]);
   t('kept lineup cells with (LOCKED) give IDs', P.entryLineups(P.parseEntries(csv([EH, ['31','Big','900','$5','A (101) (LOCKED)','B (2)','3','4','5','6','','']])))[0].join()==='101,2,3,4,5,6'); }
+{ const r1 = P.pick(pool, null, {n:2, capPct:100, playerPct:100, uniques:2, avoid:[pool.rows[0].ids]});
+  const r2 = P.pick(pool, null, {n:2, capPct:100, playerPct:100, uniques:2, avoid:[pool.rows[0].ids], avoidUniques:1});
+  t('avoidUniques 1: only exact copies (and captain swaps) of avoided lineups are skipped', !r1.picks.some(x=>x.i===2) && r2.picks.some(x=>x.i===2) && !r2.picks.some(x=>x.i===0||x.i===1), [r1.picks.map(x=>x.i), r2.picks.map(x=>x.i)]); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
