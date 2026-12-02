@@ -4,7 +4,7 @@
    is saved: date, site, sport, slate (CAR@TB, or "11 games"), the contests and your entry IDs from the entries
    file, the Picker rules in force, and the raw files themselves (pool, projections, entries, and the upload CSV
    once you download it). Loading a newer file of the same kind for the same slate replaces the older one.
-   Every DraftKings entries file added on Slate Locks (showdown, and classic from CLASSIC_FROM on) also becomes a
+   Every DraftKings entries file added on Slate Locks (showdown and classic) also becomes a
    slate once its games are over (importEntries), so slates that never went through the Picker are asked for too.
    From the day after the slate, the Picker tab pulses until the finished DraftKings contest standings
    (contest-standings-<id>.zip or .csv) are added for each contest, or skipped.
@@ -39,11 +39,14 @@ const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','C
    Classic: Coverage and the five Diversified sets (no dupe mitigation on classic, so no "Coverage + rec dupes"). */
 const CORE_SETS = ['ss_cov','ss_rec'];
 const CLASSIC_SETS = ['ss_cov','ss_lowest','ss_low','ss_medium','ss_high','ss_highest'];
-const CLASSIC_FROM = '2026-12-02'; // classic slates are tracked from this date's games on
+/* Classic slates that Slate Locks added (PR 50) and that the showdown-only cleanup removed by itself (PR 51, merged
+   2026-12-02 14:33 UTC) come back; a classic slate you deleted yourself before that stays deleted. Only deletions in
+   this window count as the cleanup's. */
+const AUTO_DROP = [Date.parse('2026-12-02T14:33:00Z'), Date.parse('2026-12-02T19:00:00Z')];
 /* 'showdown' or 'classic': saved on the slate, else one game = showdown, several = classic. */
 const formatOf = r => (r && r.format) || ((r && r.games || []).length > 1 ? 'classic' : 'showdown');
 // the sets the ledger asks for on this slate (older classic slates aren't asked for sets)
-const askSets = r => formatOf(r)==='classic' ? (r.date >= CLASSIC_FROM ? CLASSIC_SETS : []) : CORE_SETS;
+const askSets = r => formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS;
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
@@ -339,15 +342,15 @@ function backfill(){
 }
 /* Every DraftKings entries file added on Slate Locks becomes a ledger slate once its games are over, so the
    next morning asks for its standings and Sim Savant sets even when the slate never went through the Picker.
-   Showdown and classic (classic from CLASSIC_FROM's games on; classic files were passed over before that).
+   Showdown and classic (classic files were passed over before PR 58 and are looked at again once).
    Looks at the entries files on this device and in the sync repo (Slate Locks keeps them 4 / 7 days).
    A file whose contests are already on a slate only adds the contests that slate lacks. A file is looked at once
    after its games (localStorage "ledgerSeenEntries", hash -> time); a slate you deleted isn't brought back. */
 let importing = null, importedAt = 0;
 const isShowdown = ent => (ent.slots||[]).some(x=>/^(CPT|CAPTAIN|MVP)$/i.test(String(x).trim()));
-/* Until CLASSIC_FROM only showdown files were taken, and every other file was marked as looked at. Once, those
-   marks move to "ledgerSeenPre": a file marked there is looked at again only if it's a classic slate from
-   CLASSIC_FROM on, so nothing older (or a slate you deleted or skipped) comes back. */
+/* Before PR 58 only showdown files were taken, and every other file was marked as looked at. Once, those
+   marks move to "ledgerSeenPre": a file marked there is looked at again only if it's a classic slate, so no
+   showdown slate you deleted comes back. */
 function seenMigrate(seen){
   if(LS.get('ledgerClassicV', 0) >= 1) return seen;
   LS.set('ledgerSeenPre', Object.assign(LS.get('ledgerSeenPre', {}) || {}, seen)); LS.set('ledgerSeenEntries', {}); LS.set('ledgerClassicV', 1);
@@ -373,17 +376,20 @@ function importEntries(){
       const contests = ent && ent.site==='DK' ? contestsFrom(ent) : {}; delete contests.unknown;
       const ids = Object.keys(contests);
       const fmt = ids.length && isShowdown(ent) ? 'showdown' : 'classic';
-      // looked at before classic slates were taken: only a classic slate from CLASSIC_FROM on is new
+      // looked at before classic slates were taken: only classic slates are new
       if(!ids.length || (pre[f.hash] && fmt==='showdown')){ seen[f.hash] = Date.now(); continue; }
       const sport = PC.detectSport(f.name, {slots: ent.slots}, ent);
       const meta = slateMeta({site: 'DK', sport, entText: f.text, entName: f.name, today: etDate(new Date(f.at || Date.now()))});
-      if(fmt==='classic' && meta.date < CLASSIC_FROM){ seen[f.hash] = Date.now(); continue; }
       if(meta.date >= today) continue; // games not over yet: look again tomorrow
       seen[f.hash] = Date.now();
       if(meta.date < addDays(today, -DUE_DAYS)) continue;
       const L = load(), now = Date.now();
       let key = Object.keys(L.slates).find(k=>Object.keys(L.slates[k].contests||{}).some(id=>contests[id]));
-      if(!key){ key = [meta.date, 'DK', sport, meta.label].join('|'); if(L.deleted[key]) continue; }
+      if(!key){ key = [meta.date, 'DK', sport, meta.label].join('|');
+        const del = L.deleted[key];
+        if(del && !(fmt==='classic' && del >= AUTO_DROP[0] && del <= AUTO_DROP[1])) continue; // you deleted it
+        if(del){ delete L.deleted[key]; save(L); } // removed by the showdown-only cleanup: bring it back
+      }
       const old = L.slates[key];
       const r = old ? {...old, files:{...old.files}, contests:{...old.contests}} : {key, ...meta, sport, format: fmt, createdAt: now, files:{}, contests:{}, fromLocks: true};
       if(!r.format) r.format = fmt;
@@ -722,7 +728,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, CLASSIC_FROM, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
