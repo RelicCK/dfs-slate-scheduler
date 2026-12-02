@@ -31,9 +31,11 @@ const timeStr = t => new Date(t).toLocaleTimeString('en-US', {hour:'numeric', mi
 const kb = n => n >= 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.max(1, Math.round(n/1e3))+' KB';
 const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV'};
 /* Sim Savant lineup sets (DraftKings upload files filled by Sim Savant), kept per slate for backtests. */
-const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_lowest','Diversified, lowest penalty','Lowest'], ['ss_low','Diversified, low penalty','Low'],
-  ['ss_medium','Diversified, medium penalty','Medium'], ['ss_high','Diversified, high penalty','High'], ['ss_highest','Diversified, highest penalty','Highest'],
-  ['ss_rec','Coverage + rec dupes','Coverage + rec dupes']];
+const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','Coverage + rec dupes','Coverage + rec dupes'],
+  ['ss_lowest','Diversified, lowest penalty','Lowest'], ['ss_low','Diversified, low penalty','Low'],
+  ['ss_medium','Diversified, medium penalty','Medium'], ['ss_high','Diversified, high penalty','High'], ['ss_highest','Diversified, highest penalty','Highest']];
+/* The sets the ledger asks for: a slate is done once these are in. The Diversified ones stay optional. */
+const CORE_SETS = ['ss_cov','ss_rec'];
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
@@ -147,8 +149,8 @@ function dueList(L, today){
     // (contests added from standings files keep it open until you say you're done with it)
     const noContests = (!cs.length || cs.every(c=>c.fromStandings)) && !r.skipAll;
     const open = noContests ? [] : cs.filter(c=>!c.result && !c.skip && c.id!=='unknown');
-    // the Sim Savant sets, until all are added or you skip them
-    const setsMissing = r.skipAll || r.setsSkip ? [] : SETS.map(x=>x[0]).filter(k=>!(r.files||{})[k]);
+    // the two Coverage sets, until both are added or you skip them (Diversified sets are optional)
+    const setsMissing = r.skipAll || r.setsSkip ? [] : CORE_SETS.filter(k=>!(r.files||{})[k]);
     if(noContests || open.length || setsMissing.length) out.push({key, rec:r, open, noContests, added: noContests ? cs : [], setsMissing});
   }
   return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
@@ -597,14 +599,18 @@ function pendingRows(key){
     <div class="row" style="margin-top:6px"><button class="sm primary" data-psave="${esc(key)}">Save sets</button></div></div>`;
 }
 function setsRow(key, r, due){
-  const have = SETS.filter(([k])=>(r.files||{})[k]).length;
-  const chips = SETS.map(([k, name, short])=>(r.files||{})[k]
+  const has = k => !!(r.files||{})[k];
+  const core = SETS.filter(([k])=>CORE_SETS.includes(k)), extra = SETS.filter(([k])=>!CORE_SETS.includes(k));
+  const have = core.filter(([k])=>has(k)).length, extraHave = extra.filter(([k])=>has(k)).length, coreDone = have === core.length;
+  const chip = ([k, name, short]) => has(k)
     ? `<span class="chipw"><button class="sm chip ok" data-set="${esc(key)}|${k}" title="${esc(name)}: ${esc(r.files[k].name)}. Tap to replace it with a newer file.">✓ ${esc(short)}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${k}" title="Download ${esc(name)}" aria-label="Download ${esc(name)}">↓</a></span>`
-    : `<button class="sm chip" data-set="${esc(key)}|${k}" title="Add ${esc(name)}">+ ${esc(short)}</button>`).join('');
-  return `<div class="lgc"><div class="lgn"><span>Sim Savant sets</span> <span class="muted tiny">${have} of ${SETS.length}${r.setsSkip ? ' · skipped' : ''}${have ? ' · tap a ✓ set to replace it, ↓ to download' : ''}</span></div></div>
-    <div class="row" style="gap:4px">${chips}</div>
+    : `<button class="sm chip" data-set="${esc(key)}|${k}" title="Add ${esc(name)}">+ ${esc(short)}</button>`;
+  const anyMissing = SETS.some(([k])=>!has(k));
+  return `<div class="lgc"><div class="lgn"><span>Sim Savant sets</span> <span class="muted tiny">${have} of ${core.length}${extraHave ? ' · +'+extraHave+' Diversified' : ''}${r.setsSkip && !coreDone ? ' · skipped' : ''}${have || extraHave ? ' · tap a ✓ set to replace it, ↓ to download' : ''}</span></div></div>
+    <div class="row" style="gap:4px">${core.map(chip).join('')}</div>
+    <details class="lgmore"${extraHave ? ' open' : ''}><summary class="tiny muted">More sets (Diversified, optional)</summary><div class="row" style="gap:4px;margin-top:4px">${extra.map(chip).join('')}</div></details>
     ${pendingRows(key)}
-    <div class="row" style="margin-top:4px">${have < SETS.length ? `<button class="sm${due && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && have < SETS.length ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && have < SETS.length ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
+    <div class="row" style="margin-top:4px">${anyMissing ? `<button class="sm${due && !coreDone && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && !coreDone ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && !coreDone ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
 }
 function filesRow(key, r, standings){
   return `<div class="row" style="gap:4px;margin-top:2px">${['pool','proj','entries'].map(x=>{ const f = (r.files||{})[x];
@@ -622,7 +628,7 @@ function paint(){
     : `<span class="muted">Kept in this browser only. To have it on your phone and computer and safe in your private repo, set up sync on Dupe Checker, History (the same sync covers the ledger).</span>`;
   let h = `<h3>Contest ledger <span class="muted tiny" style="font-weight:400">${all.length} slate${all.length===1?'':'s'}</span></h3>`;
   if(due.length){
-    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings from DraftKings (Get from DK, or My Contests, contest, Export) and add the zip or CSV here, plus the slate's Sim Savant sets (Top 1% Coverage with no and with recommended dupe mitigation, and Top 1% Diversified at each penalty). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
+    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings from DraftKings (Get from DK, or My Contests, contest, Export) and add the zip or CSV here, plus the slate's two Sim Savant sets: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation. The Diversified sets are optional (under More sets). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
     for(const d of due){
       h += `<div class="lgs"><div class="small">${slateTitle(d.rec)}</div>`;
       if(d.noContests) h += `<div class="note" style="margin:2px 0 4px">This slate was saved without its entries file, so its contests aren't known${backfilling ? ' (looking for the entries file…)' : ''}. Add each contest's standings here; your entries are found by your DraftKings name (${esc(myName())}).</div>
@@ -701,7 +707,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {startFromEntries, importEntries, SETS, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {startFromEntries, importEntries, SETS, CORE_SETS, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
