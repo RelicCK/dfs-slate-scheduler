@@ -135,8 +135,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=22"></script>
-<script src="js/picker-core.js?v=29"></script>
+<script src="js/dupe-core.js?v=23"></script>
+<script src="js/picker-core.js?v=31"></script>
 <script src="js/ledger.js?v=13"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
@@ -347,11 +347,16 @@ function run(){
   // no duplicates anywhere: picks must differ (uniques rule) from the lineups kept in small contests, and the
   // single-entry picks from the multi-entry picks too
   const keptL = S.keep ? PC.entryLineups(S.ent, S.keep) : [];
-  const opt = optOf(vNow, S.mix ? multiN : n); opt.avoid = keptL;
+  // single-entry lineups: each goes to its own contest, so exposure caps and the field rule (which only make sense
+  // across many lineups) are off; Uniqueness floor, uniques between them and your 0% fades stay. Other entries are
+  // avoided as exact duplicates only (a different contest has a different field, so near-twins there don't dupe).
+  const seOpt = o => Object.assign(o, {capPct:100, playerPct:100, fieldPlus:null, fieldMult:null, cptField:null, avoidUniques:1,
+    limits: Object.fromEntries(Object.entries(S.limits||{}).filter(([,L])=>Number(L.cpt)===0 || Number(L.total)===0))});
+  const opt = optOf(vNow, S.mix ? multiN : n); opt.avoid = keptL; if(S.se || S.seOnlyLeft) seOpt(opt);
   if(S.keep && keptL.length < keepN) warns.push((keepN-keptL.length)+' of '+keepN+' entries in small contests have no lineup in this entries file yet, so the Picker can\'t check its lineups against them. Export the entries file from DraftKings after Sim Savant has put your Coverage lineups in, and add it here.');
   if((opt._field || (S.mix && optOf(S.mix.v, 1)._field)) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
   const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
-  if(S.mix){ const o2 = optOf(S.mix.v, seN); o2.avoid = keptL.concat(res.picks.map(r=>r.ids)); S.mix.res = PC.pick(S.pool, S.ent, o2); S.mix.sm = PC.summarize(S.pool, S.ent, S.mix.res);
+  if(S.mix){ const o2 = seOpt(optOf(S.mix.v, seN)); o2.avoid = keptL.concat(res.picks.map(r=>r.ids)); S.mix.res = PC.pick(S.pool, S.ent, o2); S.mix.sm = PC.summarize(S.pool, S.ent, S.mix.res);
     if(S.mix.res.picks.length < seN) warns.push('Only '+S.mix.res.picks.length+' of '+seN+' single-entry lineups fit the single entry rules.'); }
   if(res.picks.length < res.N) warns.push('Only '+res.picks.length+' of '+res.N+' lineups fit these rules. Loosen a cap or the uniques, or use a bigger pool.');
   if(S.ent && S.ent.slots.length !== S.pool.slots.length) warns.push('The entries file has '+S.ent.slots.length+' roster slots but the pool has '+S.pool.slots.length+'. Are they the same slate?');
@@ -361,7 +366,8 @@ function run(){
   const bt = !S.se && S.sport && fromBacktest(S.sport);
   $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport==='NBA' ? ': captain cap 75%, Uniqueness floor and field rule off by default.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field by default, from the NBA ledger backtest.' : S.sport==='NFL' ? 'Max multiple of field 2 by default, from the NFL ledger backtest.' : 'the defaults below.');
   $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+(S.keep ? keepN+' small-contest entries kept · ' : '')+(S.mix ? res.picks.length+' multi-entry + '+S.mix.res.picks.length+' single-entry lineups picked' : res.picks.length+' lineups picked')+' · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
-  const mixRule = v => 'captain '+v.oCap+'%, player '+v.oPl+'%, '+v.oU+' uniques, floor '+(v.oF||0)+', '+(String(v.oFM)===''&&String(v.oFP)==='' ? 'no field rule' : 'field '+[v.oFM!==''?v.oFM+'x':'', v.oFP!==''?'+'+v.oFP+' pts':''].filter(Boolean).join(' / '))+(v.oCF ? ', captain at least '+v.oCF+'x field' : '')+(v.oMS ? ', min $'+Number(v.oMS).toLocaleString() : '');
+  if(S.se) $('sportNote').textContent += ' Captain cap, player cap and the field rule don\'t apply to single-entry lineups (each is its own contest).';
+  const mixRule = v => 'best by '+({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[v.oSort]||'Top 1%')+', '+v.oU+' uniques, Uniqueness floor '+(v.oF||0)+(v.oMS ? ', min $'+Number(v.oMS).toLocaleString() : '')+'; no exposure caps or field rule, never an exact copy of another entry';
   const mixCard = S.mix ? `<section class="card"><h3>Single-entry contests <span class="muted tiny" style="font-weight:400">${S.mix.res.picks.length} of ${seN} lineups, picked separately</span></h3>
       <div class="small">Your ${seN} single-entry entr${seN===1?'y gets':'ies get'} lineups picked with the ${esc(S.sport||'')} single entry rules (${esc(mixRule(S.mix.v))}); the ${multiN} other entries get the ${res.picks.length} lineups below. Both go in one upload file. Tick Single entry only to change the single entry rules, or to fill only those contests.</div>
       <div class="tw" style="margin-top:6px"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th></tr></thead><tbody>${S.mix.res.picks.map((r,i)=>{ const nm = S.mix.sm.names[i]; return `<tr><td class="n">${i+1}</td><td>${showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ')}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td></tr>`; }).join('')}</tbody></table></div></section>` : '';

@@ -71,7 +71,7 @@ function parseEntries(text){
   const idName = new Map(), idPos = new Map();
   for(const x of rows) for(let j=0;j+1<x.length;j++){
     const c = String(x[j]).trim();
-    const m = /^(.+) \((\d+)\)$/.exec(c);
+    const m = /^(.+?) \((\d+)\)(?: \([^()]*\))*$/.exec(c); // "Name (id)", or "Name (id) (LOCKED)" after lock
     if(m && j+2<x.length && String(x[j+2]).trim()===m[2]){ idName.set(m[2], String(x[j+1]).trim() || m[1].trim()); idPos.set(m[2], String(x[j+3]||'').trim()); continue; }
     const f = /^(\d+-\d+):(.+)$/.exec(c);
     if(f && String(x[j+1]).trim()===f[1]){ idName.set(f[1], f[2].trim()); idPos.set(f[1], String(x[j+2]||'').trim()); }
@@ -127,17 +127,18 @@ function pick(pool, ent, opt){
   const plus = on(o.fieldPlus) ? Number(o.fieldPlus) : null, mult = on(o.fieldMult) ? Number(o.fieldMult) : null;
   const floor = (o.fieldFloor!=null && o.fieldFloor!=='' && !isNaN(o.fieldFloor)) ? Number(o.fieldFloor) : 0;
   // field rule: the lower of field + points and field x multiple, but never below the floor (so 0%-owned players aren't banned)
+  // and never below 1 lineup: with only a few lineups (single entry) a % floor rounds down to 0 and would ban most players
   const fieldCap = w => { let c = Infinity; if(plus!=null) c = Math.min(c, w+plus); if(mult!=null) c = Math.min(c, w*mult); return c===Infinity ? null : Math.max(c, floor); };
   const cf = on(o.cptField) && Number(o.cptField)>0 ? Number(o.cptField) : null;
   const capMemo = new Map(), totMemo = new Map();
   const capFor = k => { if(!capMemo.has(k)){ let c = CC; const L = o.limits && o.limits[k];
       if(cf!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.max(c, Math.min(N, roundHalfEven(N*w.cpt*cf/100))); }
       if(L && L.cpt!=null && L.cpt!=='') c = Math.min(c, lim(L.cpt));
-      if(plus!=null || mult!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.min(c, lim(fieldCap(w.cpt))); }
+      if(plus!=null || mult!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.min(c, Math.max(1, lim(fieldCap(w.cpt)))); }
       capMemo.set(k,c); } return capMemo.get(k); };
   const totFor = k => { if(!totMemo.has(k)){ let c = PC; const L = o.limits && o.limits[k];
       if(L && L.total!=null && L.total!=='') c = Math.min(c, lim(L.total));
-      if(plus!=null || mult!=null){ const w = o.own(k); if(w){ const t = (isNaN(w.cpt)?0:w.cpt)+(isNaN(w.flex)?0:w.flex); c = Math.min(c, lim(fieldCap(t))); } }
+      if(plus!=null || mult!=null){ const w = o.own(k); if(w){ const t = (isNaN(w.cpt)?0:w.cpt)+(isNaN(w.flex)?0:w.flex); c = Math.min(c, Math.max(1, lim(fieldCap(t)))); } }
       totMemo.set(k,c); } return totMemo.get(k); };
   const sortBy = SORTS[o.sortBy] ? o.sortBy : 'top1', so = pool._sorted || (pool._sorted = {});
   const sorted = so[sortBy] || (so[sortBy] = pool.rows.slice().sort(SORTS[sortBy]));
@@ -147,7 +148,7 @@ function pick(pool, ent, opt){
   const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1);
   // opt.avoid: lineups already in play elsewhere (kept Coverage lineups, the other rule set's picks). A pick must differ
   // from each by the uniques rule (at least 1 player, a captain swap counts as 0); they don't count toward any cap.
-  const avoidMax = Math.min(maxShared, size-1);
+  const avoidMax = o.avoidUniques!=null ? size - Math.max(1, Math.floor(o.avoidUniques)) : Math.min(maxShared, size-1);
   const avoid = (o.avoid||[]).filter(a=>a && a.length===size).map(a=>new Set(a.map(id=>key(String(id).trim()))));
   let avoided = 0;
   for(const r of order){
@@ -252,7 +253,7 @@ function uploadCSV(pool, ent, picks, opt){
 function entryLineups(ent, only){
   const H = ent.head.length, out = [];
   for(const e of ent.entries){ if(only && !only(e)) continue;
-    const ids = ent.slots.map((_,j)=>String(e.cells[H+j]==null?'':e.cells[H+j]).trim()).map(c=>{ const m = /\((\d+)\)\s*$/.exec(c); return m ? m[1] : c; });
+    const ids = ent.slots.map((_,j)=>String(e.cells[H+j]==null?'':e.cells[H+j]).trim()).map(c=>{ const m = /\((\d+)\)(?:\s*\([^()]*\))*\s*$/.exec(c); return m ? m[1] : c; });
     if(ids.every(x=>x!=='')) out.push(ids); }
   return out;
 }
