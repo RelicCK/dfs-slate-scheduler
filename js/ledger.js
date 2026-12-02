@@ -4,7 +4,7 @@
    is saved: date, site, sport, slate (CAR@TB, or "11 games"), the contests and your entry IDs from the entries
    file, the Picker rules in force, and the raw files themselves (pool, projections, entries, and the upload CSV
    once you download it). Loading a newer file of the same kind for the same slate replaces the older one.
-   Every DraftKings entries file added on Slate Locks also becomes a slate once its games are over (importEntries),
+   Every DraftKings showdown entries file added on Slate Locks also becomes a slate once its games are over (importEntries),
    so slates that never went through the Picker are asked for too.
    From the day after the slate, the Picker tab pulses until the finished DraftKings contest standings
    (contest-standings-<id>.zip or .csv) are added for each contest, or skipped.
@@ -325,17 +325,31 @@ function backfill(){
   })().finally(()=>{ backfilling = null; });
   return backfilling;
 }
-/* Every DraftKings entries file added on Slate Locks becomes a ledger slate once its games are over, so the
+/* Every DraftKings showdown entries file added on Slate Locks becomes a ledger slate once its games are over, so the
    next morning asks for its standings and Sim Savant sets even when the slate never went through the Picker.
    Looks at the entries files on this device and in the sync repo (Slate Locks keeps them 4 / 7 days).
    A file whose contests are already on a slate only adds the contests that slate lacks. A file is looked at once
    after its games (localStorage "ledgerSeenEntries", hash -> time); a slate you deleted isn't brought back. */
 let importing = null, importedAt = 0;
+const isShowdown = ent => (ent.slots||[]).some(x=>/^(CPT|CAPTAIN|MVP)$/i.test(String(x).trim()));
+/* Classic (multi-game) slates added from Slate Locks before it was limited to showdowns: removed while nothing
+   was added to them (no standings, skips, pool, projections or sets). */
+function dropClassicFromLocks(){
+  const L = load(); let n = 0;
+  for(const [k, r] of Object.entries(L.slates)){
+    if(!r.fromLocks || (r.games||[]).length===1) continue;
+    if(Object.values(r.contests||{}).some(c=>c.result || c.skip) || Object.keys(r.files||{}).some(x=>x!=='entries')) continue;
+    delete L.slates[k]; L.deleted[k] = Date.now(); n++;
+  }
+  if(n) save(L);
+  return n;
+}
 function importEntries(){
   if(importing) return importing;
   importing = (async()=>{
     const PC = root.PickerCore; if(!PC || !PC.parseEntries) return 0;
     importedAt = Date.now();
+    dropClassicFromLocks();
     const today = etDate(), seen = LS.get('ledgerSeenEntries', {}) || {};
     for(const h of Object.keys(seen)) if(seen[h] < Date.now()-30*86400e3) delete seen[h];
     const local = LS.get('entryFiles', []) || [], files = [];
@@ -348,7 +362,8 @@ function importEntries(){
       let ent = null; try{ ent = PC.parseEntries(f.text); }catch(e){}
       const contests = ent && ent.site==='DK' ? contestsFrom(ent) : {}; delete contests.unknown;
       const ids = Object.keys(contests);
-      if(!ids.length){ seen[f.hash] = Date.now(); continue; }
+      // showdown slates only (single game, captain slot); classic slates come in through the Picker
+      if(!ids.length || !isShowdown(ent)){ seen[f.hash] = Date.now(); continue; }
       const sport = PC.detectSport(f.name, {slots: ent.slots}, ent);
       const meta = slateMeta({site: 'DK', sport, entText: f.text, entName: f.name, today: etDate(new Date(f.at || Date.now()))});
       if(meta.date >= today) continue; // games not over yet: look again tomorrow
