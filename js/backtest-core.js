@@ -26,7 +26,7 @@ const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
 const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null};
-const SPORT = {NBA:{cap:75, floor:0, fieldMult:null}, NFL:{fieldMult:2}}; // same as picker.html SPORT_DEF
+const SPORT = {NBA:{cap:25, player:80, floor:40, fieldMult:4}, NFL:{fieldMult:2}}; // same as picker.html SPORT_DEF
 const defaults = sp => Object.assign({}, BASE, SPORT[sp]||{});
 const RAKE = 13;
 
