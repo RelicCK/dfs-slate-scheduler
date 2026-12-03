@@ -154,8 +154,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <details class="gbox" id="gBox"><summary>Values to try <span class="muted tiny" id="gSum"></span></summary>
       <div class="opts" id="gOpts"></div>
       <div class="row" style="margin-top:8px"><span class="small muted">Sort by</span><span id="gSort" class="row"></span></div>
-      <div class="row" style="margin-top:8px"><button class="sm" id="gReset">Reset values</button></div>
-      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the best lineup's Top 1% every pick must stay (Picker default 60; 0 = off, the old behaviour). Your values are saved on this device only; Reset values goes back to the standard list. Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
+      <div class="row" style="margin-top:8px"><button class="sm" id="gReset">Reset values</button><span class="muted tiny" id="gSync"></span></div>
+      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the best lineup's Top 1% every pick must stay (Picker default 60; 0 = off, the old behaviour). Your values are saved on this device, and on all your devices when Dupe Checker History sync is set up (the newest change wins); Reset values goes back to the standard list. Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
     </details>
     <div class="small" id="gCount" style="margin-top:8px"></div>
     <div class="prog" id="fprog" hidden><i></i></div>
@@ -170,6 +170,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=33"></script>
 <script src="js/ledger.js?v=13"></script>
 <script src="js/backtest-core.js?v=12"></script>
+<script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -411,8 +412,25 @@ function gridCount(){
   $('find').disabled = busy || n > MAX_SETTINGS;
   return {g, n};
 }
-$('gBox').addEventListener('input', ()=>{ const {g} = readGrid(); try{ localStorage.setItem('findGrid', JSON.stringify(g)); }catch(e){} gridCount(); });
-$('gReset').onclick = ()=>{ try{ localStorage.removeItem('findGrid'); }catch(e){} renderGrid(); };
+// Values to try sync across devices through the History sync repo (settings/find-grid.json); the newest change wins
+const GSYNC = 'find-grid', SS = window.SettingsSync;
+const gridAt = () => { try{ return Number(localStorage.getItem('findGridAt'))||0; }catch(e){ return 0; } };
+let gPushT = null;
+function storeGrid(g){ const at = Date.now(); try{ if(g) localStorage.setItem('findGrid', JSON.stringify(g)); else localStorage.removeItem('findGrid'); localStorage.setItem('findGridAt', String(at)); }catch(e){}
+  if(SS && SS.configured()){ clearTimeout(gPushT); gPushT = setTimeout(()=>{ $('gSync').textContent = ' Syncing…'; SS.push(GSYNC, g||null, at).then(ok=>{ $('gSync').textContent = ok ? ' Synced to your other devices.' : ' Not synced (check History sync).'; }); }, 1500); } }
+async function syncGrid(){
+  if(!SS || !SS.configured()) return;
+  let remote = null; try{ remote = await SS.pull(GSYNC); }catch(e){ $('gSync').textContent = ' Could not reach the sync repo.'; return; }
+  const localRaw = (()=>{ try{ return localStorage.getItem('findGrid'); }catch(e){ return null; } })(), local = localRaw ? JSON.parse(localRaw) : null, at = gridAt();
+  if(!remote){ if(local){ const a = at || Date.now(); try{ localStorage.setItem('findGridAt', String(a)); }catch(e){} SS.push(GSYNC, local, a).then(ok=>{ if(ok) $('gSync').textContent = ' Synced to your other devices.'; }); } return; }
+  // values typed before sync existed have no time: keep the bigger list of the two
+  const newer = at ? remote.at > at : !local || BC.gridSize(remote.value||BC.GRID) >= BC.gridSize(local);
+  if(newer){ try{ if(remote.value) localStorage.setItem('findGrid', JSON.stringify(remote.value)); else localStorage.removeItem('findGrid'); localStorage.setItem('findGridAt', String(remote.at)); }catch(e){}
+    if(JSON.stringify(remote.value||null)!==JSON.stringify(local)){ renderGrid(); $('gSync').textContent = ' Values from your other device.'; } }
+  else if(at > remote.at || !at){ const a = at || Date.now(); try{ localStorage.setItem('findGridAt', String(a)); }catch(e){} SS.push(GSYNC, local, a); }
+}
+$('gBox').addEventListener('input', ()=>{ const {g} = readGrid(); storeGrid(g); gridCount(); });
+$('gReset').onclick = ()=>{ storeGrid(null); renderGrid(); };
 
 let FIND = null;
 async function loadItems(sport, fmt, say){
@@ -846,7 +864,7 @@ $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use
     $('useMsg').scrollIntoView({block:'nearest'});
   }catch(e){ $('useMsg').innerHTML = '<span class="warn">Could not save: '+esc(e.message)+'</span>'; }
 });
-renderSportPick(); renderGrid();
+renderSportPick(); renderGrid(); syncGrid();
 $('fSize').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = gridCount;
 
 renderRules(); renderData();
