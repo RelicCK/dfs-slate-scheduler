@@ -15,7 +15,7 @@ const pool = P.parsePool(csv([H,
   L(10,[1,2,11,12,14],2.5,10)]));
 t('showdown detected', pool.capIdx===0 && pool.slots.length===6);
 t('captain offset detected', P.identity(pool,null).how==='captain ID offset 100');
-let r = P.pick(pool, null, {n:4, capPct:50, playerPct:100});
+let r = P.pick(pool, null, {n:4, quality:0, capPct:50, playerPct:100});
 t('captain swap and 1-player twin skipped, cap 2 of 4 captains', r.picks.map(x=>x.i).join()==='0,3,5', r.picks.map(x=>x.i));
 r = P.pick(pool, null, {n:4, capPct:50, playerPct:100, uFloor:20});
 t('uniqueness floor drops low-uniqueness lineups', !r.picks.some(x=>x.i===5));
@@ -39,7 +39,7 @@ const other = csv([EH, ['21','X','905','$5','901','902','903','904','905','906',
 const m = P.matchSavedEntries(pool2, [{name:'other.csv', text:other, at:2}, {name:'sea.csv', text:entTxt, at:1}]);
 t('saved entries file matched to the pool by player IDs', m && m.file.name==='sea.csv' && m.ent.entries.length===1);
 t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.csv', text:other, at:2}])===null);
-{ const rr = P.pick(pool, null, {n:4, capPct:50, playerPct:100}); const sm = P.summarize(pool, null, rr); const e1 = sm.exposure.find(e=>e.key==='id:1');
+{ const rr = P.pick(pool, null, {n:4, quality:0, capPct:50, playerPct:100}); const sm = P.summarize(pool, null, rr); const e1 = sm.exposure.find(e=>e.key==='id:1');
   t('exposure split: CPT + FLEX = Total', e1 && e1.cpt===2 && e1.flex===1 && e1.total===3 && sm.exposure.every(e=>e.cpt+e.flex===e.total), e1);
   const own = P.parseProjections(csv([['Name','DFS ID','FLEX Proj','CPT Proj','FLEX Own','CPT Own'],['A','1','10','15','40.5','12']]), rr.key);
   const ownFD = P.parseProjections(csv([['Name','DFS ID','UTIL Proj','MVP Proj','UTIL Own','MVP Own'],['A','1','10','15','30','8']]), rr.key);
@@ -54,7 +54,7 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
     ...'1234567'.split('').map(i=>['','','','','','','','','','','','9-'+i+':Player '+i,'9-'+i,'WR'])]));
   t('FanDuel entries parsed', fe.site==='FD' && fe.entries.length===2 && fe.idName.get('9-3')==='Player 3' && fe.slots.length===6, [fe.site, fe.entries.length, fe.idName.size]);
   const fp = P.parsePool(csv([['MVP','UTIL','UTIL','UTIL','UTIL','UTIL','Proj','Top 1% (displayed)','Top 0.1%'], ['9-1','9-2','9-3','9-4','9-5','9-6','80','3%','1%'], ['9-2','9-1','9-3','9-4','9-5','9-6','80','2.9%','1%'], ['9-7','9-1','9-2','9-3','9-4','9-5','80','2.8%','1%']]));
-  const fr = P.pick(fp, fe, {n:2, capPct:100, playerPct:100});
+  const fr = P.pick(fp, fe, {n:2, quality:0, capPct:100, playerPct:100});
   t('FanDuel: MVP swap counts as 0 different, names identity', fr.identity==='names' && fr.picks.map(x=>x.i).join()==='0' , [fr.identity, fr.picks.map(x=>x.i)]);
   const fu = C.parseCSV(P.uploadCSV(fp, fe, P.pick(fp, fe, {n:2, capPct:100, playerPct:100, uniques:1}).picks).csv.trim());
   t('FanDuel upload keeps FanDuel header, single entry gets lineup #1', fu[0].slice(0,5).join()==='entry_id,contest_id,contest_name,entry_fee,MVP - 1.5X Points' && fu[1][0]==='3001' && fu[1][4]==='9-1', fu); }
@@ -94,13 +94,21 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   t('your own Max % is never loosened: the weak lineup is the last resort', st(r)==='0,1,3' && r.weak===1, st(r));
   t('quality 5%: 0.1% is under 0.15% (5% of 3%) and is skipped; at 3% it passes (0.09%) and is taken', st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:5}))==='0,1,2' && st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:3}))==='0,1,3');
   t('enough good lineups: nothing loosened', (r = P.pick(qp, null, {n:2, capPct:100, playerPct:100}), st(r)==='0,1' && r.overCap===0 && r.weak===0)); }
+// uniques run out before the quality floor (small player pool, MIN@LAC DK): good lineups 1 player apart beat weak ones
+{ const tp2 = P.parsePool(csv([H, L(1,[2,3,4,5,6],3.0), L(2,[1,3,4,5,6],2.95), L(1,[2,3,4,5,7],2.8), L(2,[11,12,13,14,15],0.5)]));
+  const st = x => x.picks.map(y=>y.i).join();
+  let r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100, quality:0});
+  t('quality off: uniques 2 hold, the weak lineup fills', st(r)==='0,3', st(r));
+  r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100});
+  t('quality on: a good lineup 1 player apart before a weak one; never the captain swap (0 apart)', st(r)==='0,2,3' && r.twins===1 && r.weak===1, [st(r), r.twins, r.weak]);
+  t('default quality floor is 60%', P.QUALITY===60 && r.quality===60); }
 // sports: detection, NHL classic, FanDuel single-game projections, classic projections
 { t('sport from Sim Savant file name', P.detectSport('nba-dk-min-sac-2026-11-29.csv')==='NBA' && P.detectSport('nhl-fd-bos-nyr.csv')==='NHL' && P.detectSport('nfl-dk-car-tb-2026-11-30 (3).csv')==='NFL');
   const hp = P.parsePool(csv([['C','C','W','W','W','D','D','G','UTIL','Proj','Top 1%','Top 0.1%'],
     ['1','2','3','4','5','6','7','8','9','30','2%','0.2%'], ['1','2','3','4','5','6','7','8','10','30','1.9%','0.2%'], ['1','2','3','4','5','6','7','11','12','30','1.8%','0.2%']]));
   t('sport from contest names, then roster slots', P.detectSport('pool.csv', hp, {entries:[{contest:'NHL $5K Slapshot'}]})==='NHL' && P.detectSport('pool.csv', hp, null)==='NHL'
     && P.detectSport('', {slots:['PG','SG','SF','PF','C','G','F','UTIL']}, null)==='NBA' && P.detectSport('', {slots:['CPT','FLEX']}, null)==='');
-  const r = P.pick(hp, null, {n:3});
+  const r = P.pick(hp, null, {n:3, quality:0});
   t('NHL classic: no captain cap, 2 uniques (lineup 2 is 1 player apart)', hp.capIdx===-1 && r.picks.map(x=>x.i).join()==='0,2', r.picks.map(x=>x.i));
   const he = P.parseEntries(csv([['Entry ID','Contest Name','Contest ID','Entry Fee','C','C','W','W','W','D','D','G','UTIL','','Instructions'],
     ['31','NHL Slapshot','700','$3','','','','','','','','','','',''], ['32','NHL Slapshot','700','$3','','','','','','','','','','','']]));
@@ -131,7 +139,7 @@ if(process.argv[4]){
 // sort by: Top 0.1% or ROI instead of Top 1%
 { const sp = P.parsePool(csv([['PG','SG','SF','Proj','Top 1%','Top 0.1%','ROI'],['1','2','3','1','3%','0.1%','5'],['4','5','6','1','2%','0.3%','9'],['7','8','9','1','1%','0.2%','7']]));
   const o = s => P.pick(sp,null,{n:1, sortBy:s}).picks[0].i;
-  t('sort by Top 1% / Top 0.1% / ROI', o()===0 && o('top01')===1 && o('roi')===1 && P.pick(sp,null,{n:3, sortBy:'roi'}).picks.map(x=>x.i).join()==='1,2,0'); }
+  t('sort by Top 1% / Top 0.1% / ROI', o()===0 && o('top01')===1 && o('roi')===1 && P.pick(sp,null,{n:3, sortBy:'roi', quality:0}).picks.map(x=>x.i).join()==='1,2,0'); }
 // single entry only: SE rows get picks, filled multi-entry rows copied untouched, blank ones left out
 { const se = P.parseEntries(csv([EH, ['11','Big GPP','900','$5','901','902','903','904','905','906','',''], ['12','Big GPP','900','$5','','','','','','','',''],
     ['13','Huddle [Single Entry]','901','$5','','','','','','','',''], ['14','Dribbler (Single Entry)','902','$5','','','','','','','','']]));
