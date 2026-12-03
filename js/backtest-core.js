@@ -199,7 +199,7 @@ function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.
    cptField: captain cap never below that multiple of the captain's projected ownership (null = off).
    ownSum / ownProd: keep only the least-owned X% of the pool by summed / multiplied ownership (null = off); searched on
    classic only (showdown searches leave them off, which keeps showdown at the old size x2 for the player values). */
-const GRID = {cptField:[null,1], cap:[25,35,50,75,100], player:[20,30,40,70,90,100], ownSum:[null,75,50], ownProd:[null,75,50], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[PC.QUALITY], seCap:[null], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
+const GRID = {cptField:[null,1], cap:[25,30,35,40,45,50,75,100], player:[20,30,40,50,60,70,80,90,100], ownSum:[null,75,50], ownProd:[null,75,50], uniques:[1,2,3], floor:[0,10,20,30,40,50,60], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[PC.QUALITY], seCap:[null], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
 const GRID_KEYS = ['cap','cptField','player','ownSum','ownProd','uniques','floor','fieldMult','fieldFloor','quality','seCap','sort'];
 // every mix of the value lists in g (missing lists use GRID); minSal is tried separately on the best settings
 function grid(sport, g){
