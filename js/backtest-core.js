@@ -117,7 +117,7 @@ function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=
 function pickOpts(slate, rules, n){
   const r = Object.assign({}, defaults(slate.sport), rules||{});
   const fieldOn = slate.own && (r.fieldMult!=null || r.fieldPlus!=null);
-  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0, sortBy: r.sort||'top1',
+  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0, sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
     cptField: slate.own && slate.pool.capIdx===0 && r.cptField!=null && r.cptField!=='' && Number(r.cptField)>0 ? Number(r.cptField) : null,
     limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own};
 }
@@ -126,7 +126,7 @@ function pickOpts(slate, rules, n){
    allRecs: every contest record on the slate (for the hand-out order in "entries" mode).
    cache (optional Map): reuses Picker runs whose effective options are the same (settings search).
    Returns [{contest C, played, picker, missing, fieldRule}] */
-function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField].join('|'); }
+function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField, o.quality].join('|'); }
 function pickCached(slate, o, cache){
   if(!cache) return PC.pick(slate.pool, slate.ent, o);
   const k = effKey(slate, o); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);

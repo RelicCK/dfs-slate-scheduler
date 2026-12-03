@@ -68,14 +68,14 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, limits:{[key('101')]:{cpt:25}}});
   t('captain max 25% on player 1 -> 1 of 4 as captain', r.picks.filter(x=>x.ids[0]==='101').length===1, r.picks.map(x=>x.i));
   const own = k => k===key('2') ? {cpt:0, flex:10} : null;
-  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15, own});
+  r = P.pick(lp, null, {n:4, quality:0, capPct:100, playerPct:100, fieldPlus:15, own});
   t('field +15 on a 10% player caps him at 25% (1 of 4)', r.picks.filter(x=>x.ids.includes('2')).length===1 && r.fieldPlus===15, r.picks.map(x=>x.i));
-  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldFloor:0, own});
+  r = P.pick(lp, null, {n:4, quality:0, capPct:100, playerPct:100, fieldMult:2, fieldFloor:0, own});
   t('2x field on a 10% player: 20% of 4 rounds to 0, but the field rule never goes below 1 lineup', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
-  r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldMult:2, fieldPlus:15, fieldFloor:25, own});
+  r = P.pick(lp, null, {n:4, quality:0, capPct:100, playerPct:100, fieldMult:2, fieldPlus:15, fieldFloor:25, own});
   t('floor 25% keeps him at 1 of 4', r.picks.filter(x=>x.ids.includes('2')).length===1, r.picks.map(x=>x.i));
   { const own1 = k => k===key('101') ? {cpt:50, flex:10} : null, c1 = x => x.picks.filter(y=>y.ids[0]==='101').length;
-    t('captain cap 25%: player 1 captains 1 of 4', c1(P.pick(lp, null, {n:4, capPct:25, playerPct:100, own:own1}))===1);
+    t('captain cap 25%: player 1 captains 1 of 4', c1(P.pick(lp, null, {n:4, quality:0, capPct:25, playerPct:100, own:own1}))===1);
     r = P.pick(lp, null, {n:4, capPct:25, playerPct:100, cptField:1, own:own1});
     t('captain at least field: 50%-owned captain goes to 2 of 4 despite the 25% cap', c1(r)===2 && r.cptField===1, r.picks.map(x=>x.i));
     t('captain at least field: other captains keep the 25% cap', r.capFor(key('110'))===1);
@@ -83,6 +83,17 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
     t('captain at least field: off without projections', P.pick(lp, null, {n:4, capPct:25, playerPct:100, cptField:1}).cptField===null); }
   r = P.pick(lp, null, {n:4, capPct:100, playerPct:100, fieldPlus:15});
   t('field rule is off without projections', r.fieldPlus===null && r.picks.filter(x=>x.ids.includes('2')).length===3); }
+// quality floor: caps must not force a junk lineup (DEN-PHI FD, pick 15 at pool rank 4,779)
+{ const qp = P.parsePool(csv([H, L(1,[2,3,4,5,6],3.0), L(1,[2,3,7,8,9],2.9), L(1,[2,10,11,12,13],2.8), L(20,[21,22,23,24,25],0.1)]));
+  const st = x => x.picks.map(y=>y.i).join();
+  let r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:0});
+  t('quality off: player cap 67% of 3 forces the 0.1% lineup in', st(r)==='0,1,3', st(r));
+  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67});
+  t('quality floor 25%: the cap is loosened by 1 instead of taking a lineup under 25% of the best', st(r)==='0,1,2' && r.overCap===1 && r.relaxed===1 && r.weak===0 && r.belowQuality===1, [st(r), r.overCap, r.relaxed]);
+  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, limits:{[P.identity(qp,null).key('2')]:{total:67}}});
+  t('your own Max % is never loosened: the weak lineup is the last resort', st(r)==='0,1,3' && r.weak===1, st(r));
+  t('quality 5%: 0.1% is under 0.15% (5% of 3%) and is skipped; at 3% it passes (0.09%) and is taken', st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:5}))==='0,1,2' && st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:3}))==='0,1,3');
+  t('enough good lineups: nothing loosened', (r = P.pick(qp, null, {n:2, capPct:100, playerPct:100}), st(r)==='0,1' && r.overCap===0 && r.weak===0)); }
 // sports: detection, NHL classic, FanDuel single-game projections, classic projections
 { t('sport from Sim Savant file name', P.detectSport('nba-dk-min-sac-2026-11-29.csv')==='NBA' && P.detectSport('nhl-fd-bos-nyr.csv')==='NHL' && P.detectSport('nfl-dk-car-tb-2026-11-30 (3).csv')==='NFL');
   const hp = P.parsePool(csv([['C','C','W','W','W','D','D','G','UTIL','Proj','Top 1%','Top 0.1%'],
