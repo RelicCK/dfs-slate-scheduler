@@ -149,7 +149,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
-const DEF = {oCap:35, oSC:'', oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oQ:60, oOS:'', oOP:'', oMS:'', oSort:'top1'};
+const DEF = {oCap:35, oSC:'', oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oQ:60, oOS:'', oOP:'', oMS:45000, oSort:'top1'}; // min salary $45,000 on the DK scale ($54,000 on FanDuel) as a safety rail (Dec 3, 2026)
 // Sport-specific defaults from the backtests. NBA multi-entry: captain 25%, player 80%, floor 40, 4x field
 // (11-slate ledger backtest, small multi-entry: +53% vs -10% for the old 75% / no floor / no field rule, holdout +31%, 6/9 slates).
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
@@ -191,6 +191,7 @@ function rulesFor(sp, se=S.se){
       saved = o;
     } else saved = JSON.parse(raw||'{}');
     if(saved && !(saved.rv>=8) && String(saved.oQ)==='25') delete saved.oQ; /* PR 62's 25% quality floor becomes the new default 60 */
+    if(saved && !(saved.rv>=11) && String(saved.oMS==null ? '' : saved.oMS).trim()==='') delete saved.oMS; /* blank min salary saved before the $45,000 default gives way to it; a typed value stays */
     for(const k in d) if(saved[k]!=null) v[k] = saved[k]; }catch(e){}
   return {v, d, bt: saved && saved.src==='backtest' ? saved : null};
 }
@@ -212,7 +213,7 @@ function renderAllRules(){
   box.innerHTML = `<div class="tw"><table><thead><tr><th>Rules</th>${cols.map(([,t])=>`<th class="n">${t}</th>`).join('')}<th>Source</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
     <div class="note">What this device uses for each sport (SE = Single entry only). Bold = different from the default (hover or tap for the default). To change a sport's rules, load one of its pools (tick Single entry only for the single entry rules) and edit the boxes above; Reset rules goes back to the defaults.</div>`;
 }
-function saveRules(){ try{ const o={rv:10}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
+function saveRules(){ try{ const o={rv:11}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
 // switch to the slate's sport rules when the files tell us the sport
 function applySport(){
   const sp = S.pool ? PC.detectSport(S.poolName, S.pool, S.ent) : '';
