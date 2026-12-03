@@ -172,7 +172,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=36"></script>
 <script src="js/ledger.js?v=15"></script>
-<script src="js/backtest-core.js?v=18"></script>
+<script src="js/backtest-core.js?v=19"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -407,7 +407,7 @@ function migrateGrid(g){
 }
 function renderGrid(){
   const fmt = gFmt(), sv = gridSaved(fmt), mg = migrateGrid(sv); if(mg) storeGrid(mg, fmt);
-  const g = Object.assign({}, BC.GRID, mg || sv);
+  const g = Object.assign({}, BC.gridStd(fmt), mg || sv);
   $('gFmtL').textContent = fmt==='classic' ? 'Classic' : 'Showdown';
   $('gOpts').innerHTML = knobsOf(fmt).map(([k,l])=>`<label class="f">${l}<input type="text" data-g="${k}" value="${esc(g[k].map(v=>v==null?'off':v).join(', '))}" inputmode="text" autocomplete="off"></label>`).join('');
   $('gSort').innerHTML = SORTS.map(([k,t])=>`<label class="small"><input type="checkbox" data-gs="${k}"${g.sort.includes(k)?' checked':''}> ${t}</label>`).join('');
@@ -426,13 +426,13 @@ function readGrid(){
       if(k==='minSal' && v===0) continue; if((k==='cptField' && v===0) || ((k==='ownSum' || k==='ownProd') && (v===0 || v>=100))){ if(!out.includes(null)) out.push(null); continue; }
       if(!out.includes(v)) out.push(v); }
     i.classList.toggle('bad', !out.length && k!=='minSal');
-    g[k] = out.length || k==='minSal' ? out : BC.GRID[k]; });
+    g[k] = out.length || k==='minSal' ? out : BC.gridStd(gFmt())[k]; });
   g.sort = [...$('gSort').querySelectorAll('input:checked')].map(i=>i.dataset.gs); if(!g.sort.length) g.sort = ['top1'];
   g.pv = PV;
   return {g, bad};
 }
 // standard = the shown lists match the standard ones
-const isStandard = (g, fmt) => [...knobsOf(fmt).map(([k])=>k), 'sort'].every(k=>JSON.stringify(g[k]||BC.GRID[k])===JSON.stringify(BC.GRID[k]));
+const isStandard = (g, fmt) => [...knobsOf(fmt).map(([k])=>k), 'sort'].every(k=>JSON.stringify(g[k]||BC.gridStd(fmt)[k])===JSON.stringify(BC.gridStd(fmt)[k]));
 // showdown or classic: saved on the slate (else told by its number of games); checked again on the pool when loaded
 const fmtOfRec = r => window.Ledger && Ledger.formatOf ? Ledger.formatOf(r) : 'showdown';
 function slatesFor(sp, fmt){ return eligible().slates.filter(x=>x.r.sport===sp && fmtOfRec(x.r)===fmt).length; }
@@ -462,7 +462,7 @@ async function syncGrid(fmt){
   const localRaw = lsGet(gKey(fmt)), local = localRaw ? JSON.parse(localRaw) : null, at = gridAt(fmt);
   if(!remote){ if(local){ const a = at || Date.now(); lsSet(gKey(fmt,'At'), String(a)); SS.push(GSYNC(fmt), local, a).then(ok=>{ if(ok) $('gSync').textContent = ' Synced to your other devices.'; }); } return; }
   // values typed before sync existed have no time: keep the bigger list of the two
-  const newer = at ? remote.at > at : !local || BC.gridSize(remote.value||BC.GRID) >= BC.gridSize(local);
+  const newer = at ? remote.at > at : !local || BC.gridSize(BC.gridFor(remote.value||{}, 'NFL', fmt)) >= BC.gridSize(BC.gridFor(local, 'NFL', fmt));
   if(newer){ lsSet(gKey(fmt), remote.value ? JSON.stringify(remote.value) : null); lsSet(gKey(fmt,'At'), String(remote.at));
     if(JSON.stringify(remote.value||null)!==JSON.stringify(local) && fmt===gFmt()){ renderGrid(); $('gUndo').hidden = true; $('gSync').textContent = ' Values from your other device.'; } }
   else if(at > remote.at || !at){ const a = at || Date.now(); lsSet(gKey(fmt,'At'), String(a)); SS.push(GSYNC(fmt), local, a); }
