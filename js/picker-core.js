@@ -111,6 +111,8 @@ const SORTS = {
   top01: (a,b)=>dsc('top01')(a,b) || dsc('top1')(a,b) || a.i-b.i,
   roi: (a,b)=>dsc('roi')(a,b) || dsc('top1')(a,b) || a.i-b.i,
 };
+// Quality floor default: % of the best Top 1% a pick must reach (see pick)
+const QUALITY = 25;
 function pick(pool, ent, opt){
   const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, sortBy:'top1', limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, cptField:null, own:null}, opt||{});
   // identity, sort order and per-row player keys don't depend on the options: kept on the pool for repeat runs (Backtest search)
@@ -130,46 +132,70 @@ function pick(pool, ent, opt){
   // and never below 1 lineup: with only a few lineups (single entry) a % floor rounds down to 0 and would ban most players
   const fieldCap = w => { let c = Infinity; if(plus!=null) c = Math.min(c, w+plus); if(mult!=null) c = Math.min(c, w*mult); return c===Infinity ? null : Math.max(c, floor); };
   const cf = on(o.cptField) && Number(o.cptField)>0 ? Number(o.cptField) : null;
+  // caps in two parts: the rule caps (captain / player cap, field rule) that may be loosened when they would otherwise
+  // force a weak lineup, and your own Max % (incl. 0% fades), which are never loosened
   const capMemo = new Map(), totMemo = new Map();
-  const capFor = k => { if(!capMemo.has(k)){ let c = CC; const L = o.limits && o.limits[k];
+  const capParts = k => { if(!capMemo.has(k)){ let c = CC, u = Infinity; const L = o.limits && o.limits[k];
       if(cf!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.max(c, Math.min(N, roundHalfEven(N*w.cpt*cf/100))); }
-      if(L && L.cpt!=null && L.cpt!=='') c = Math.min(c, lim(L.cpt));
+      if(L && L.cpt!=null && L.cpt!=='') u = lim(L.cpt);
       if(plus!=null || mult!=null){ const w = o.own(k); if(w && !isNaN(w.cpt)) c = Math.min(c, Math.max(1, lim(fieldCap(w.cpt)))); }
-      capMemo.set(k,c); } return capMemo.get(k); };
-  const totFor = k => { if(!totMemo.has(k)){ let c = PC; const L = o.limits && o.limits[k];
-      if(L && L.total!=null && L.total!=='') c = Math.min(c, lim(L.total));
+      capMemo.set(k,[c,u]); } return capMemo.get(k); };
+  const totParts = k => { if(!totMemo.has(k)){ let c = PC, u = Infinity; const L = o.limits && o.limits[k];
+      if(L && L.total!=null && L.total!=='') u = lim(L.total);
       if(plus!=null || mult!=null){ const w = o.own(k); if(w){ const t = (isNaN(w.cpt)?0:w.cpt)+(isNaN(w.flex)?0:w.flex); c = Math.min(c, Math.max(1, lim(fieldCap(t)))); } }
-      totMemo.set(k,c); } return totMemo.get(k); };
+      totMemo.set(k,[c,u]); } return totMemo.get(k); };
+  const capFor = k => Math.min(...capParts(k)), totFor = k => Math.min(...totParts(k));
   const sortBy = SORTS[o.sortBy] ? o.sortBy : 'top1', so = pool._sorted || (pool._sorted = {});
   const sorted = so[sortBy] || (so[sortBy] = pool.rows.slice().sort(SORTS[sortBy]));
   // Uniqueness floor and min salary (a lineup with no salary in the file is kept)
   const ms = Number(o.minSal)||0;
   const order = o.uFloor>0 || ms>0 ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms)) : sorted;
-  const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1);
+  // Quality floor: a lineup must have at least quality% of the best Top 1% left after the filters above. When the caps
+  // and uniques run out of such lineups, the rule caps are loosened one lineup at a time before anything weaker is
+  // taken (DEN-PHI FD: pick 15 was pool rank 4,779 at 0.06% vs 2.63% because Jokic, Maxey and Edgecombe hit 80%).
+  const qPct = o.quality==null || o.quality==='' || isNaN(o.quality) ? QUALITY : Math.max(0, Number(o.quality));
+  let bestTop = -Infinity; for(const r of order) if(r.top1 > bestTop) bestTop = r.top1;
+  const qMin = qPct>0 && bestTop>0 ? bestTop*qPct/100 : -Infinity;
+  const good = qMin===-Infinity ? order : order.filter(r=>!(r.top1 < qMin)); // a lineup without a Top 1% is kept
+  const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1), taken=new Set();
   // opt.avoid: lineups already in play elsewhere (kept Coverage lineups, the other rule set's picks). A pick must differ
   // from each by the uniques rule (at least 1 player, a captain swap counts as 0); they don't count toward any cap.
   const avoidMax = o.avoidUniques!=null ? size - Math.max(1, Math.floor(o.avoidUniques)) : Math.min(maxShared, size-1);
   const avoid = (o.avoid||[]).filter(a=>a && a.length===size).map(a=>new Set(a.map(id=>key(String(id).trim()))));
-  let avoided = 0;
-  for(const r of order){
-    let pe = mm.ps.get(r.i); if(!pe){ const a = r.ids.map(key); pe = {ps:a, s:new Set(a), ix:a.map(k=>{ let v = mm.pid.get(k); if(v==null) mm.pid.set(k, v = mm.pid.size); return v; })}; mm.ps.set(r.i, pe); }
-    const ps = pe.ps, s = pe.s, ix = pe.ix;
-    if(s.size < ps.length) continue; // same player twice: not a legal lineup
-    const cap = pool.capIdx===0 ? ps[0] : null;
-    if(cap && (cc.get(cap)||0) >= capFor(cap)) continue;
-    if(ps.some(p=>(pc.get(p)||0) >= totFor(p))) continue;
-    // shared players with each earlier pick: count through each player's list of picks holding him
-    let bad=false;
-    if(maxShared < ps.length){ const touched=[];
-      for(let q=0;q<ix.length;q++){ const L = withP[ix[q]]; if(!L) continue; for(let z=0;z<L.length;z++){ const j = L[z]; if(shared[j]===0) touched.push(j); if(++shared[j] > maxShared){ bad=true; break; } } if(bad) break; }
-      for(const j of touched) shared[j]=0; }
-    if(bad) continue;
-    if(avoid.length && avoid.some(A=>{ let k=0; for(const p of s) if(A.has(p) && ++k > avoidMax) return true; return false; })){ avoided++; continue; }
-    for(const q of ix){ (withP[q] || (withP[q]=[])).push(picks.length); }
-    picks.push(r); pset.push(s); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
-    if(picks.length===N) break;
-  }
-  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, avoided, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf};
+  let avoided = 0, relaxed = 0, overCap = 0, weak = 0;
+  const scan = (rows, slack, tag) => {
+    const capOk = k => { const [c,u] = capParts(k); return (cc.get(k)||0) < Math.min(u, slack>=N ? Infinity : c+slack); };
+    const totOk = k => { const [c,u] = totParts(k); return (pc.get(k)||0) < Math.min(u, slack>=N ? Infinity : c+slack); };
+    for(const r of rows){
+      if(picks.length===N) return;
+      if(taken.has(r.i)) continue;
+      let pe = mm.ps.get(r.i); if(!pe){ const a = r.ids.map(key); pe = {ps:a, s:new Set(a), ix:a.map(k=>{ let v = mm.pid.get(k); if(v==null) mm.pid.set(k, v = mm.pid.size); return v; })}; mm.ps.set(r.i, pe); }
+      const ps = pe.ps, s = pe.s, ix = pe.ix;
+      if(s.size < ps.length) continue; // same player twice: not a legal lineup
+      const cap = pool.capIdx===0 ? ps[0] : null;
+      if(cap && !capOk(cap)) continue;
+      if(ps.some(p=>!totOk(p))) continue;
+      // shared players with each earlier pick: count through each player's list of picks holding him
+      let bad=false;
+      if(maxShared < ps.length){ const touched=[];
+        for(let q=0;q<ix.length;q++){ const L = withP[ix[q]]; if(!L) continue; for(let z=0;z<L.length;z++){ const j = L[z]; if(shared[j]===0) touched.push(j); if(++shared[j] > maxShared){ bad=true; break; } } if(bad) break; }
+        for(const j of touched) shared[j]=0; }
+      if(bad) continue;
+      if(avoid.length && avoid.some(A=>{ let k=0; for(const p of s) if(A.has(p) && ++k > avoidMax) return true; return false; })){ if(!tag) avoided++; continue; }
+      if(tag==='over' && ((cap && (cc.get(cap)||0) >= capFor(cap)) || ps.some(p=>(pc.get(p)||0) >= totFor(p)))) overCap++;
+      if(tag==='weak') weak++;
+      for(const q of ix){ (withP[q] || (withP[q]=[])).push(picks.length); }
+      picks.push(r); pset.push(s); taken.add(r.i); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
+    }
+  };
+  scan(good, 0, null);
+  // short of lineups: loosen (quality 0 = off: the old behaviour, caps hold and you get fewer lineups)
+  // short of lineups: loosen the rule caps (+1, +2, +4 ... lineups, then none) on the good lineups only
+  for(let sl=1; qPct>0 && picks.length<N && good.length>picks.length; sl = sl>=N ? Infinity : Math.min(N, sl*2)){ relaxed = sl; scan(good, sl, 'over'); if(sl===Infinity) break; }
+  // last resort, only when even uncapped good lineups can't be told apart by the uniques: the weaker ones, normal caps
+  if(picks.length<N && good.length<order.length) scan(order, 0, 'weak');
+  return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, avoided, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf,
+    quality:qPct, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak};
 }
 
 function summarize(pool, ent, res){
@@ -306,6 +332,6 @@ function detectSport(poolName, pool, ent){
   return '';
 }
 
-const api = {detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
+const api = {QUALITY, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
