@@ -129,7 +129,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f" title="A pick needs at least this % of the 10th-best lineup's Top 1% (not the single best, so one or two outliers at the top of the pool don't raise the bar). When the caps or the uniques run out of such lineups they are loosened instead of taking a weaker one (your own Max % never). 0 = off">Quality floor %<input type="number" id="oQ" min="0" max="100" step="any" value="60"></label>
       <label class="f" title="Keep only this % of the pool with the lowest summed ownership (Sim Savant's Own column). 50 = the less-owned half. A percentile of the pool, so it means the same on short and long slates. Blank = off">Max sum own (pool %)<input type="number" id="oOS" min="0" max="100" step="any" placeholder="off"></label>
       <label class="f" title="Keep only this % of the pool with the lowest product ownership (every player's projected ownership multiplied together; showdown uses CPT own for the captain). Needs the projections file. Blank = off">Max product own (pool %)<input type="number" id="oOP" min="0" max="100" step="any" placeholder="off"></label>
-      <label class="f" title="Only lineups with at least this total salary">Min salary $<input type="number" id="oMS" min="0" max="100000" step="100" placeholder="off"></label>
+      <label class="f" title="Only lineups with at least this total salary. Type it on the DraftKings scale ($50,000 cap). On FanDuel it is scaled to FanDuel's cap: x1.2 for a $60,000 cap, so $45,000 becomes $54,000 (NHL $55,000 cap: x1.1). The same rule then means the same thing on both sites.">Min salary $, DK scale<input type="number" id="oMS" min="0" max="100000" step="100" placeholder="off"><span class="muted tiny" id="oMSsite"></span></label>
       <label class="f" title="Which Sim Savant column picks lineups first">Sort by<select id="oSort"><option value="top1">Top 1%</option><option value="top01">Top 0.1%</option><option value="roi">ROI</option></select></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
@@ -149,7 +149,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
-const DEF = {oCap:35, oSC:'', oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oQ:60, oOS:'', oOP:'', oMS:'', oSort:'top1'};
+const DEF = {oCap:35, oSC:'', oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oQ:60, oOS:'', oOP:'', oMS:45000, oSort:'top1'}; // min salary $45,000 on the DK scale ($54,000 on FanDuel) as a safety rail (Dec 3, 2026)
 // Sport-specific defaults from the backtests. NBA multi-entry: captain 25%, player 80%, floor 40, 4x field
 // (11-slate ledger backtest, small multi-entry: +53% vs -10% for the old 75% / no floor / no field rule, holdout +31%, 6/9 slates).
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
@@ -191,6 +191,7 @@ function rulesFor(sp, se=S.se){
       saved = o;
     } else saved = JSON.parse(raw||'{}');
     if(saved && !(saved.rv>=8) && String(saved.oQ)==='25') delete saved.oQ; /* PR 62's 25% quality floor becomes the new default 60 */
+    if(saved && !(saved.rv>=11) && String(saved.oMS==null ? '' : saved.oMS).trim()==='') delete saved.oMS; /* blank min salary saved before the $45,000 default gives way to it; a typed value stays */
     for(const k in d) if(saved[k]!=null) v[k] = saved[k]; }catch(e){}
   return {v, d, bt: saved && saved.src==='backtest' ? saved : null};
 }
@@ -201,7 +202,7 @@ function loadRules(sp){
 // every sport's rules side by side (what this device would use)
 function renderAllRules(){
   const box = $('allRules'); if(!box) return;
-  const cols = [['oCap','CPT cap %'],['oSC','SE max/CPT'],['oCF','CPT ≥ x field'],['oPl','Player cap %'],['oU','Uniques'],['oF','Uniq. floor'],['oFP','Pts over field'],['oFM','x field'],['oFF','Field floor %'],['oQ','Quality %'],['oOS','Sum own pct'],['oOP','Prod own pct'],['oMS','Min salary'],['oSort','Sort']];
+  const cols = [['oCap','CPT cap %'],['oSC','SE max/CPT'],['oCF','CPT ≥ x field'],['oPl','Player cap %'],['oU','Uniques'],['oF','Uniq. floor'],['oFP','Pts over field'],['oFM','x field'],['oFF','Field floor %'],['oQ','Quality %'],['oOS','Sum own pct'],['oOP','Prod own pct'],['oMS','Min salary (DK scale)'],['oSort','Sort']];
   const show = (k,x) => x==null || String(x)==='' ? 'off' : k==='oSort' ? ({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[x]||x) : k==='oMS' ? Number(x).toLocaleString() : k==='oFM' || k==='oCF' ? x+'x' : String(x);
   const rows = [];
   for(const sp of ['NFL','NBA','NHL']) for(const se of [false,true]){
@@ -212,7 +213,7 @@ function renderAllRules(){
   box.innerHTML = `<div class="tw"><table><thead><tr><th>Rules</th>${cols.map(([,t])=>`<th class="n">${t}</th>`).join('')}<th>Source</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
     <div class="note">What this device uses for each sport (SE = Single entry only). Bold = different from the default (hover or tap for the default). To change a sport's rules, load one of its pools (tick Single entry only for the single entry rules) and edit the boxes above; Reset rules goes back to the defaults.</div>`;
 }
-function saveRules(){ try{ const o={rv:10}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
+function saveRules(){ try{ const o={rv:11}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
 // switch to the slate's sport rules when the files tell us the sport
 function applySport(){
   const sp = S.pool ? PC.detectSport(S.poolName, S.pool, S.ent) : '';
@@ -343,9 +344,13 @@ function run(){
   const warns = [];
   if(S.se && S.ent && !seN) warns.push('Single entry only is on, but no contest in this entries file has "Single Entry" in its name. Nothing to fill.');
   let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, PC.identity(S.pool, S.ent).key); }catch(e){ warns.push(S.projName+': '+e.message); } }
+  const site = S.ent ? S.ent.site : (/[-_ ]fd[-_ ]/i.test(S.poolName||'') ? 'FD' : 'DK');
+  const msOf = v => PC.siteMinSal(v.oMS, site, S.sport, S.pool);
+  const msTxt = v => { const m = msOf(v); return m ? '$'+Number(v.oMS).toLocaleString()+(m!==Number(v.oMS) ? ' DK scale = $'+m.toLocaleString()+' on FanDuel' : '') : ''; };
+  $('oMSsite').textContent = msOf({oMS: $('oMS').value}) && site==='FD' ? ' = $'+msOf({oMS: $('oMS').value}).toLocaleString()+' on FanDuel' : '';
   const optOf = (v, n) => { const val = k => { const x = String(v[k]==null?'':v[k]).trim(); return x==='' ? null : Number(x); };
     const fieldPlus = val('oFP'), fieldMult = val('oFM'), fieldFloor = val('oFF') ?? 0, cptField = val('oCF') || null;
-    return {n, capPct:Number(v.oCap)||35, playerPct:Number(v.oPl)||90, uniques: val('oU')==null?2:val('oU'), uFloor:Number(v.oF)||0, minSal:Number(v.oMS)||0, sortBy:v.oSort||'top1', quality: val('oQ')==null ? PC.QUALITY : val('oQ'), ownSum: val('oOS'), ownProd: own ? val('oOP') : null, _prod: val('oOP')!=null && val('oOP')>0 && val('oOP')<100,
+    return {n, capPct:Number(v.oCap)||35, playerPct:Number(v.oPl)||90, uniques: val('oU')==null?2:val('oU'), uFloor:Number(v.oF)||0, minSal:msOf(v), sortBy:v.oSort||'top1', quality: val('oQ')==null ? PC.QUALITY : val('oQ'), ownSum: val('oOS'), ownProd: own ? val('oOP') : null, _prod: val('oOP')!=null && val('oOP')>0 && val('oOP')<100,
       limits:S.limits, fieldPlus: own ? fieldPlus : null, fieldMult: own ? fieldMult : null, fieldFloor, cptField: own ? cptField : null, own, _field: fieldPlus!=null || fieldMult!=null || cptField!=null}; };
   let vNow = {}; for(const k in DEF) vNow[k] = $(k).value;
   // one upload, two rule sets: with Single entry only off, single-entry contests get their own lineups picked with
@@ -384,7 +389,7 @@ function run(){
   $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport==='NBA' ? ': captain cap 75%, Uniqueness floor and field rule off by default.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field by default, from the NBA ledger backtest.' : S.sport==='NFL' ? 'captain cap 25%, player cap 100%, 2 uniques, no Uniqueness floor and 4x field by default, from the NFL ledger backtest (Dec 3).' : 'the defaults below.');
   $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+(S.keep ? keepN+' small-contest entries kept · ' : '')+(S.mix ? res.picks.length+' multi-entry + '+S.mix.res.picks.length+' single-entry lineups picked' : res.picks.length+' lineups picked')+' · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   if(S.se) $('sportNote').textContent += ' Captain cap, player cap and the field rule don\'t apply to single-entry lineups (each is its own contest); "SE max per captain" (off by default) spreads their captains.';
-  const mixRule = v => 'best by '+({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[v.oSort]||'Top 1%')+', '+v.oU+' uniques, Uniqueness floor '+(v.oF||0)+(v.oMS ? ', min $'+Number(v.oMS).toLocaleString() : '')+(Number(v.oSC)>0 && showdown ? ', at most '+v.oSC+' per captain' : '')+'; no other exposure caps or field rule, never an exact copy of another entry';
+  const mixRule = v => 'best by '+({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[v.oSort]||'Top 1%')+', '+v.oU+' uniques, Uniqueness floor '+(v.oF||0)+(msOf(v) ? ', min '+msTxt(v) : '')+(Number(v.oSC)>0 && showdown ? ', at most '+v.oSC+' per captain' : '')+'; no other exposure caps or field rule, never an exact copy of another entry';
   const mixCard = S.mix ? `<section class="card"><h3>Single-entry contests <span class="muted tiny" style="font-weight:400">${S.mix.res.picks.length} of ${seN} lineups, picked separately</span></h3>
       <div class="small">Your ${seN} single-entry entr${seN===1?'y gets':'ies get'} lineups picked with the ${esc(S.sport||'')} single entry rules (${esc(mixRule(S.mix.v))}); the ${multiN} other entries get the ${res.picks.length} lineups below. Both go in one upload file. Tick Single entry only to change the single entry rules, or to fill only those contests.</div>
       <div class="tw" style="margin-top:6px"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n" title="Place in the pool by Top 1%">Pool rank</th></tr></thead><tbody>${S.mix.res.picks.map((r,i)=>{ const nm = S.mix.sm.names[i]; return `<tr><td class="n">${i+1}</td><td>${showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ')}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td><td class="n">${r.rank.toLocaleString()}</td></tr>`; }).join('')}</tbody></table></div><div class="note">Pool rank = the lineup's place in the pool by Top 1% (1 = best).</div></section>` : '';

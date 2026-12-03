@@ -205,4 +205,10 @@ if(process.argv[4]){
   const so = P.parseProjections(csv([['Name','DFS ID','FLEX Own','CPT Own'],['a','1','80','40'],['b','2','20','2'],['c','3','10','5']]), id=>id);
   const st = P.ownStats(sp, id=>id, so);
   t('showdown product uses CPT own for the captain', Math.abs(st.prod[0]-Math.log(.4*.2*.1))<1e-9 && Math.abs(st.prod[1]-Math.log(.02*.8*.1))<1e-9); }
+// min salary is typed on the DK scale and scaled to the site's salary cap
+const fdPool = {rows:[{sal:59800},{sal:53100}]}, bigPool = {rows:[{sal:61500}]};
+t('min salary: DK as typed, FD x1.2 ($45,000 -> $54,000), FD NHL x1.1, off stays off, cap follows a pool above the table',
+  P.siteMinSal(45000,'DK','NFL',null)===45000 && P.siteMinSal(45000,'FD','NFL',fdPool)===54000 && P.siteMinSal(49500,'FD','NBA',null)===59400
+  && P.siteMinSal(45000,'FD','NHL',null)===49500 && P.siteMinSal(0,'FD','NFL',null)===0 && P.siteMinSal('', 'FD','NFL',null)===0
+  && P.salaryCap('FD','NHL',bigPool)===65000);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
