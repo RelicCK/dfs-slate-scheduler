@@ -93,20 +93,26 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   const st = x => x.picks.map(y=>y.i).join();
   let r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:0});
   t('quality off: player cap 67% of 3 forces the 0.1% lineup in', st(r)==='0,1,3', st(r));
-  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67});
+  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1});
   t('quality floor 25%: the cap is loosened by 1 instead of taking a lineup under 25% of the best', st(r)==='0,1,2' && r.overCap===1 && r.relaxed===1 && r.weak===0 && r.belowQuality===1, [st(r), r.overCap, r.relaxed]);
-  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, limits:{[P.identity(qp,null).key('2')]:{total:67}}});
+  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1, limits:{[P.identity(qp,null).key('2')]:{total:67}}});
   t('your own Max % is never loosened: the weak lineup is the last resort', st(r)==='0,1,3' && r.weak===1, st(r));
-  t('quality 5%: 0.1% is under 0.15% (5% of 3%) and is skipped; at 3% it passes (0.09%) and is taken', st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:5}))==='0,1,2' && st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:3}))==='0,1,3');
-  t('enough good lineups: nothing loosened', (r = P.pick(qp, null, {n:2, capPct:100, playerPct:100}), st(r)==='0,1' && r.overCap===0 && r.weak===0)); }
+  t('quality 5%: 0.1% is under 0.15% (5% of 3%) and is skipped; at 3% it passes (0.09%) and is taken', st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1, quality:5}))==='0,1,2' && st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1, quality:3}))==='0,1,3');
+  t('enough good lineups: nothing loosened', (r = P.pick(qp, null, {n:2, capPct:100, playerPct:100, qualityRank:1}), st(r)==='0,1' && r.overCap===0 && r.weak===0)); }
 // uniques run out before the quality floor (small player pool, MIN@LAC DK): good lineups 1 player apart beat weak ones
 { const tp2 = P.parsePool(csv([H, L(1,[2,3,4,5,6],3.0), L(2,[1,3,4,5,6],2.95), L(1,[2,3,4,5,7],2.8), L(2,[11,12,13,14,15],0.5)]));
   const st = x => x.picks.map(y=>y.i).join();
   let r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100, quality:0});
   t('quality off: uniques 2 hold, the weak lineup fills', st(r)==='0,3', st(r));
-  r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100});
+  r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100, qualityRank:1});
   t('quality on: a good lineup 1 player apart before a weak one; never the captain swap (0 apart)', st(r)==='0,2,3' && r.twins===1 && r.weak===1, [st(r), r.twins, r.weak]);
   t('default quality floor is 60%', P.QUALITY===60 && r.quality===60); }
+// outliers at the top: the floor is a % of the 10th-best Top 1%, not of the single best
+{ const op3 = P.parsePool(csv([H, L(1,[2,3,4,5,6],9.0), L(2,[3,4,5,6,7],8.0), ...Array.from({length:10}, (_,k)=>L(20+k,[40+k,50+k,60+k,70+k,80+k],2.0-k*0.05)), L(90,[91,92,93,94,95],0.7)]));
+  const r = P.pick(op3, null, {n:13, capPct:100, playerPct:100});
+  t('two outliers (9%, 8%) don\'t set the floor: 60% of the 10th best (1.65%) = 0.99%, so the 0.7% lineup is the only one under it', P.QUALITY_RANK===10 && Math.abs(r.qualityRef-1.65)<1e-9 && r.belowQuality===1 && r.picks.length===13 && r.weak===1, [r.qualityRef, r.belowQuality, r.weak]);
+  const r1 = P.pick(op3, null, {n:13, capPct:100, playerPct:100, qualityRank:1});
+  t('with the single best as reference (old way) 60% of 9% = 5.4% leaves only the two outliers', r1.belowQuality===11); }
 // sports: detection, NHL classic, FanDuel single-game projections, classic projections
 { t('sport from Sim Savant file name', P.detectSport('nba-dk-min-sac-2026-11-29.csv')==='NBA' && P.detectSport('nhl-fd-bos-nyr.csv')==='NHL' && P.detectSport('nfl-dk-car-tb-2026-11-30 (3).csv')==='NFL');
   const hp = P.parsePool(csv([['C','C','W','W','W','D','D','G','UTIL','Proj','Top 1%','Top 0.1%'],
