@@ -132,7 +132,7 @@ function seOpts(slate, rules, n, avoid){
 function pickOpts(slate, rules, n){
   const r = Object.assign({}, defaults(slate.sport), rules||{});
   const fieldOn = slate.own && (r.fieldMult!=null || r.fieldPlus!=null);
-  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0, sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
+  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: PC.siteMinSal(r.minSal, slate.ent && slate.ent.site, slate.sport, slate.pool), sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
     cptField: slate.own && slate.pool.capIdx===0 && r.cptField!=null && r.cptField!=='' && Number(r.cptField)>0 ? Number(r.cptField) : null,
     ownSum: r.ownSum==null || r.ownSum==='' ? null : Number(r.ownSum), ownProd: slate.own && r.ownProd!=null && r.ownProd!=='' ? Number(r.ownProd) : null,
     limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own};

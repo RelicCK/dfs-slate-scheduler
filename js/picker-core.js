@@ -376,6 +376,21 @@ function detectSport(poolName, pool, ent){
   return '';
 }
 
-const api = {QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
+/* Min salary is always typed on the DraftKings scale ($50,000 cap) and scaled to the site's salary cap, so the same
+   rule means the same thing on both sites: FanDuel $60,000 cap -> x1.2 ($45,000 -> $54,000), FanDuel NHL $55,000,
+   FanDuel MLB $35,000. On FanDuel, if the pool has a lineup above the table's cap, the cap is the pool's top salary rounded up to $5,000. */
+const DK_CAP = 50000, FD_CAPS = {NHL:55000, MLB:35000};
+function salaryCap(site, sport, pool){
+  let c = site==='FD' ? (FD_CAPS[sport] || 60000) : DK_CAP;
+  let mx = 0; for(const r of (pool && pool.rows) || []) if(r.sal > mx) mx = r.sal;
+  if(site==='FD' && mx > c) c = Math.ceil(mx/5000)*5000;
+  return c;
+}
+function siteMinSal(dkMin, site, sport, pool){
+  const v = Number(dkMin)||0; if(!(v>0)) return 0;
+  return Math.round(v * salaryCap(site, sport, pool) / DK_CAP / 100) * 100;
+}
+
+const api = {DK_CAP, salaryCap, siteMinSal, QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

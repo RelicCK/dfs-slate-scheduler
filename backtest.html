@@ -177,7 +177,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own (pool %)'],['ownProd','Max product own (pool %)'],['minSal','Min salary $'],['sort','Sort by']];
+const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own (pool %)'],['ownProd','Max product own (pool %)'],['minSal','Min salary $, DK scale (FanDuel x1.2)'],['sort','Sort by']];
 const SORTS = [['top1','Top 1%'],['top01','Top 0.1%'],['roi','ROI']];
 // ownership caps: keep only the least-owned X% of the pool by summed / multiplied ownership
 const ownTxt = r => [r.ownSum ? 'sum own ≤ '+r.ownSum+'th pct' : '', r.ownProd ? 'product own ≤ '+r.ownProd+'th pct' : ''].filter(Boolean).join(', ');
@@ -377,13 +377,13 @@ function label(sp, r){
   if(r.ownSum || d.ownSum) parts.push(b('ownSum', r.ownSum ? 'Sum own ≤ '+r.ownSum+'th pct' : 'No sum own cap'));
   if(r.ownProd || d.ownProd) parts.push(b('ownProd', r.ownProd ? 'Product own ≤ '+r.ownProd+'th pct' : 'No product own cap'));
   if(norm('sort',r.sort)!=='top1' || norm('sort',d.sort)!=='top1') parts.push(b('sort','Sort '+sortName(r.sort)));
-  if(r.minSal || d.minSal) parts.push(b('minSal', r.minSal ? 'Min '+kSal(r.minSal) : 'No min salary'));
+  if(r.minSal || d.minSal) parts.push(b('minSal', r.minSal ? 'Min '+kSal(r.minSal)+' DK scale' : 'No min salary'));
   if(!isClassic() && r.seCap) parts.push(b('seCap', 'SE max '+r.seCap+' per captain'));
   return parts.join(' · ');
 }
 
 /* --- values to try (editable, saved on this device): showdown and classic each keep their own lists --- */
-const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own, pool %'],['ownProd','Max product own, pool %'],['minSal','Min salary $'],['seCap','SE max per captain (off, 1, 2)']];
+const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own, pool %'],['ownProd','Max product own, pool %'],['minSal','Min salary $, DK scale (FanDuel x1.2)'],['seCap','SE max per captain (off, 1, 2)']];
 // knobs a format doesn't search are hidden: classic has no captain, showdown leaves the ownership caps off
 const GSKIP = {showdown: ['ownSum','ownProd'], classic: ['cap','cptField','seCap']};
 const knobsOf = fmt => GKNOBS.filter(([k])=>!GSKIP[fmt].includes(k));
@@ -754,7 +754,7 @@ function minSalTable(V){
     return `<tr><td>${c.rules.minSal ? '$'+c.rules.minSal.toLocaleString() : '<b>None</b>'}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${c.rules.minSal ? st.slatesBeat+'/'+st.slatesOf : '–'}</td><td class="n">${sh||''}</td></tr>`; }).join('');
   const H = BC.holdout(cands, V.defAgg, V.meth, c=>c.rules.minSal?1:0);
   const verdict = H.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : H.roi > H.def.roi + 0.02 ? `Choosing a floor from the other slates beat no floor on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}), so a minimum may help.` : `Choosing a floor from the other slates did not beat no floor on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}), so keep it at 0.`;
-  return `<div class="tw"><table><thead><tr><th>Min salary <span class="tiny" style="font-weight:400">on the defaults</span></th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n">Slates beat none</th><th class="n" title="Contests where too few lineups were left to fill every entry">Short fills</th></tr></thead><tbody>${rowsH}</tbody></table></div>
+  return `<div class="tw"><table><thead><tr><th>Min salary <span class="tiny" style="font-weight:400">on the defaults, DK scale (FanDuel slates use x1.2: $45,000 = $54,000)</span></th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n">Slates beat none</th><th class="n" title="Contests where too few lineups were left to fill every entry">Short fills</th></tr></thead><tbody>${rowsH}</tbody></table></div>
     <div class="small" style="margin-top:6px"><b>${esc(verdict)}</b></div>
     <div class="note">The pool is cut to lineups with at least that total salary before the Picker runs, like setting it in Sim Savant. The top settings table also includes each floor on the 10 best settings.</div>`;
 }
@@ -874,7 +874,7 @@ function exportText(meth){
   out.push(`Defaults: ${txtRules(F.sport, V.def)}`);
   out.push('', `== ALL CONTESTS == call: ${callOf(ver)}${ver.kind==='switch' ? txtRules(F.sport, ver.top.rules) : ''}`);
   viewLines(V, 10, out); if(F.fmt!=='classic') cfLines(V, 10, out);
-  if(V.msal && V.msal.length){ out.push('Min salary on the defaults (ROI | w/o best | slates beat no floor | short fills):');
+  if(V.msal && V.msal.length){ out.push('Min salary on the defaults, DK scale, FanDuel x1.2 (ROI | w/o best | slates beat no floor | short fills):');
     out.push(`  - none: ${p0(V.dst.roi)} | ${p0(V.dst.trim)}`);
     const off = new Map(V.defRows.map(x=>[x.key, x]));
     for(const m of V.msal){ const st = BC.aggStats(BC.slateAgg(m.rows), V.defAgg); let sh = 0; for(const x of m.rows){ const o = off.get(x.key); if(o && x.picker.n < o.picker.n) sh++; }
