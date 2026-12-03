@@ -125,12 +125,14 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f" title="Needs the projections file">Max multiple of field<input type="number" id="oFM" min="0" max="50" step="any" value="3" placeholder="off"></label>
       <label class="f" title="Field rules never cap anyone below this">Field rule floor %<input type="number" id="oFF" min="0" max="100" step="any" value="5"></label>
       <label class="f" title="A pick needs at least this % of the best lineup's Top 1%. When the caps or the uniques run out of such lineups they are loosened instead of taking a weaker one (your own Max % never). 0 = off">Quality floor %<input type="number" id="oQ" min="0" max="100" step="any" value="60"></label>
+      <label class="f" title="Keep only this % of the pool with the lowest summed ownership (Sim Savant's Own column). 50 = the less-owned half. A percentile of the pool, so it means the same on short and long slates. Blank = off">Max sum own (pool %)<input type="number" id="oOS" min="0" max="100" step="any" placeholder="off"></label>
+      <label class="f" title="Keep only this % of the pool with the lowest product ownership (every player's projected ownership multiplied together; showdown uses CPT own for the captain). Needs the projections file. Blank = off">Max product own (pool %)<input type="number" id="oOP" min="0" max="100" step="any" placeholder="off"></label>
       <label class="f" title="Only lineups with at least this total salary">Min salary $<input type="number" id="oMS" min="0" max="100000" step="100" placeholder="off"></label>
       <label class="f" title="Which Sim Savant column picks lineups first">Sort by<select id="oSort"><option value="top1">Top 1%</option><option value="top01">Top 0.1%</option><option value="roi">ROI</option></select></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field (NBA ledger backtest), and to the old 75% captain cap with no floor or field rule under Single entry only. The captain cap applies to showdown / single-game slates only. Quality floor 60%: a pick needs at least 60% of the best lineup's Top 1%; when the caps or the uniques run out of such lineups, the caps are loosened first (never your own Max %), then lineups 1 player apart are allowed, before a weak lineup is taken (never an exact copy or a captain swap). Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single-entry contests always get their own lineups picked with the single entry rules (in the same upload file); tick Single entry only to edit those rules or fill only those contests. NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
+    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field (NBA ledger backtest), and to the old 75% captain cap with no floor or field rule under Single entry only. The captain cap applies to showdown / single-game slates only. Quality floor 60%: a pick needs at least 60% of the best lineup's Top 1%; when the caps or the uniques run out of such lineups, the caps are loosened first (never your own Max %), then lineups 1 player apart are allowed, before a weak lineup is taken (never an exact copy or a captain swap). Max sum own / product own (off by default, meant mostly for classic) keep only the least-owned part of the pool, as a percentile: 50 keeps the half of the pool with the lowest summed (or multiplied) ownership. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single-entry contests always get their own lineups picked with the single entry rules (in the same upload file); tick Single entry only to edit those rules or fill only those contests. NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
   </section>
 
   <section class="card"><details id="allRulesD"><summary><b>Rules for every sport</b> <span class="muted tiny">NFL, NBA and NHL, regular and single entry</span></summary><div id="allRules" style="margin-top:8px"></div></details></section>
@@ -139,13 +141,13 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=23"></script>
-<script src="js/picker-core.js?v=33"></script>
+<script src="js/picker-core.js?v=34"></script>
 <script src="js/ledger.js?v=13"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
-const DEF = {oCap:35, oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oQ:60, oMS:'', oSort:'top1'};
+const DEF = {oCap:35, oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oQ:60, oOS:'', oOP:'', oMS:'', oSort:'top1'};
 // Sport-specific defaults from the backtests. NBA multi-entry: captain 25%, player 80%, floor 40, 4x field
 // (11-slate ledger backtest, small multi-entry: +53% vs -10% for the old 75% / no floor / no field rule, holdout +31%, 6/9 slates).
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
@@ -195,7 +197,7 @@ function loadRules(sp){
 // every sport's rules side by side (what this device would use)
 function renderAllRules(){
   const box = $('allRules'); if(!box) return;
-  const cols = [['oCap','CPT cap %'],['oCF','CPT ≥ x field'],['oPl','Player cap %'],['oU','Uniques'],['oF','Uniq. floor'],['oFP','Pts over field'],['oFM','x field'],['oFF','Field floor %'],['oQ','Quality %'],['oMS','Min salary'],['oSort','Sort']];
+  const cols = [['oCap','CPT cap %'],['oCF','CPT ≥ x field'],['oPl','Player cap %'],['oU','Uniques'],['oF','Uniq. floor'],['oFP','Pts over field'],['oFM','x field'],['oFF','Field floor %'],['oQ','Quality %'],['oOS','Sum own pct'],['oOP','Prod own pct'],['oMS','Min salary'],['oSort','Sort']];
   const show = (k,x) => x==null || String(x)==='' ? 'off' : k==='oSort' ? ({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[x]||x) : k==='oMS' ? Number(x).toLocaleString() : k==='oFM' || k==='oCF' ? x+'x' : String(x);
   const rows = [];
   for(const sp of ['NFL','NBA','NHL']) for(const se of [false,true]){
@@ -288,7 +290,7 @@ $('fProj').onchange = e=>{ readFiles([...e.target.files],'proj'); e.target.value
 document.body.addEventListener('dragover', e=>{ e.preventDefault(); document.body.classList.add('over'); });
 document.body.addEventListener('dragleave', e=>{ if(e.target===document.body||!e.relatedTarget) document.body.classList.remove('over'); });
 document.body.addEventListener('drop', e=>{ e.preventDefault(); document.body.classList.remove('over'); readFiles([...e.dataTransfer.files]); });
-['oCap','oCF','oPl','oU','oF','oFP','oFM','oFF','oQ','oMS','oSort'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
+['oCap','oCF','oPl','oU','oF','oFP','oFM','oFF','oQ','oOS','oOP','oMS','oSort'].forEach(k=>$(k).oninput=()=>{ saveRules(); run(); });
 // per-player max %, set in the Captain / Flex tables; kept per slate on this device
 const slateSig = () => { if(!S.pool) return ''; const ids=[...new Set(S.pool.rows.slice(0,300).flatMap(r=>r.ids))].sort().join(','); let h=0; for(let i=0;i<ids.length;i++) h=(h*31+ids.charCodeAt(i))|0; return S.pool.slots.join('')+':'+h; };
 function loadLimits(){ try{ return (JSON.parse(localStorage.getItem('pickerLimits')||'{}')[slateSig()]||{}); }catch(e){ return {}; } }
@@ -338,7 +340,7 @@ function run(){
   let own = null; if(S.projText){ try{ own = PC.parseProjections(S.projText, PC.identity(S.pool, S.ent).key); }catch(e){ warns.push(S.projName+': '+e.message); } }
   const optOf = (v, n) => { const val = k => { const x = String(v[k]==null?'':v[k]).trim(); return x==='' ? null : Number(x); };
     const fieldPlus = val('oFP'), fieldMult = val('oFM'), fieldFloor = val('oFF') ?? 0, cptField = val('oCF') || null;
-    return {n, capPct:Number(v.oCap)||35, playerPct:Number(v.oPl)||90, uniques: val('oU')==null?2:val('oU'), uFloor:Number(v.oF)||0, minSal:Number(v.oMS)||0, sortBy:v.oSort||'top1', quality: val('oQ')==null ? PC.QUALITY : val('oQ'),
+    return {n, capPct:Number(v.oCap)||35, playerPct:Number(v.oPl)||90, uniques: val('oU')==null?2:val('oU'), uFloor:Number(v.oF)||0, minSal:Number(v.oMS)||0, sortBy:v.oSort||'top1', quality: val('oQ')==null ? PC.QUALITY : val('oQ'), ownSum: val('oOS'), ownProd: own ? val('oOP') : null, _prod: val('oOP')!=null && val('oOP')>0 && val('oOP')<100,
       limits:S.limits, fieldPlus: own ? fieldPlus : null, fieldMult: own ? fieldMult : null, fieldFloor, cptField: own ? cptField : null, own, _field: fieldPlus!=null || fieldMult!=null || cptField!=null}; };
   let vNow = {}; for(const k in DEF) vNow[k] = $(k).value;
   // one upload, two rule sets: with Single entry only off, single-entry contests get their own lineups picked with
@@ -359,6 +361,7 @@ function run(){
   const opt = optOf(vNow, S.mix ? multiN : n); opt.avoid = keptL; if(S.se || S.seOnlyLeft) seOpt(opt);
   if(S.keep && keptL.length < keepN) warns.push((keepN-keptL.length)+' of '+keepN+' entries in small contests have no lineup in this entries file yet, so the Picker can\'t check its lineups against them. Export the entries file from DraftKings after Sim Savant has put your Coverage lineups in, and add it here.');
   if((opt._field || (S.mix && optOf(S.mix.v, 1)._field)) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
+  if((opt._prod || (S.mix && optOf(S.mix.v, 1)._prod)) && !own) warns.push('Max product own needs the Sim Savant projections file (each player\'s ownership). It is off until you add it.');
   const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
   if(S.mix){ const o2 = seOpt(optOf(S.mix.v, seN)); o2.avoid = keptL.concat(res.picks.map(r=>r.ids)); S.mix.res = PC.pick(S.pool, S.ent, o2); S.mix.sm = PC.summarize(S.pool, S.ent, S.mix.res);
     if(S.mix.res.picks.length < seN) warns.push('Only '+S.mix.res.picks.length+' of '+seN+' single-entry lineups fit the single entry rules.'); }
@@ -430,7 +433,7 @@ function run(){
     ${mixCard}
     <section class="card"><h3>${S.mix ? 'Multi-entry lineups' : 'Picked lineups'} <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Salary</th><th class="n" title="Place in the pool by Top 1%">Pool rank</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}.${keptL.length ? ' '+res.avoided.toLocaleString()+' pool lineups skipped for being too close to one of your '+keptL.length+' kept small-contest lineups (same uniques rule).' : ''} ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor.</div>
+      <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}.${keptL.length ? ' '+res.avoided.toLocaleString()+' pool lineups skipped for being too close to one of your '+keptL.length+' kept small-contest lineups (same uniques rule).' : ''} ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor${res.ownSum!=null || res.ownProd!=null ? ', min salary and ownership caps ('+[res.ownSum!=null ? 'sum own at most '+fmt(res.ownSumCut,1)+'%, the '+res.ownSum+'th percentile' : '', res.ownProd!=null ? 'product own at most the '+res.ownProd+'th percentile' : ''].filter(Boolean).join('; ')+')' : ''}.</div>
     </section>`;
   $('dl').disabled = !(S.ent && S.ent.entries.length && res.picks.length && (!S.se || seN)); $('dl').textContent = 'Download '+(S.ent && S.ent.site==='FD' ? 'FanDuel' : 'DraftKings')+' upload CSV';
 }
