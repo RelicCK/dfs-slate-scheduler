@@ -173,4 +173,25 @@ if(process.argv[4]){
 { const r1 = P.pick(pool, null, {n:2, capPct:100, playerPct:100, uniques:2, avoid:[pool.rows[0].ids]});
   const r2 = P.pick(pool, null, {n:2, capPct:100, playerPct:100, uniques:2, avoid:[pool.rows[0].ids], avoidUniques:1});
   t('avoidUniques 1: only exact copies (and captain swaps) of avoided lineups are skipped', !r1.picks.some(x=>x.i===2) && r2.picks.some(x=>x.i===2) && !r2.picks.some(x=>x.i===0||x.i===1), [r1.picks.map(x=>x.i), r2.picks.map(x=>x.i)]); }
+{ // ownership caps (pool percentiles): classic pool, Own column summed, product from projections
+  const OH = ['PG','SG','C','Proj','Own','Top 1%'];
+  const op = P.parsePool(csv([OH, ['1','2','3','1','150%','5%'], ['4','5','6','1','60%','4%'], ['7','8','9','1','90%','3%'], ['1','5','9','1','100%','2%']]));
+  let rr = P.pick(op, null, {n:4, quality:0, playerPct:100, uniques:0, ownSum:50});
+  t('sum own 50: only the less-owned half of the pool (Own column)', rr.picks.map(x=>x.i).sort().join()==='1,2' && rr.ownSumCut===90, [rr.picks.map(x=>x.i), rr.ownSumCut]);
+  rr = P.pick(op, null, {n:4, quality:0, playerPct:100, uniques:0, ownProd:50});
+  t('product own without projections: off, nothing dropped', rr.picks.length===4 && rr.ownProdOff);
+  // lineup 0: 50*50*50 = big product; lineup 3: 50*1*1; others: 10% each
+  const own = P.parseProjections(csv([['Name','DFS ID','Own'],['a','1','50'],['b','2','50'],['c','3','50'],['d','4','10'],['e','5','1'],['f','6','10'],['g','7','10'],['h','8','10'],['i','9','1']]), id=>'id:'+id);
+  const op2 = P.parsePool(csv([['PG','SG','C','Proj','Top 1%'], ['1','2','3','1','5%'], ['4','5','6','1','4%'], ['7','8','9','1','3%'], ['1','5','9','1','2%']]));
+  rr = P.pick(op2, null, {n:4, quality:0, playerPct:100, uniques:0, ownProd:50, own});
+  t('product own 50: drops the highest product (ties at the cut kept)', rr.picks.map(x=>x.i).sort().join()==='1,2,3', rr.picks.map(x=>x.i));
+  rr = P.pick(op2, null, {n:4, quality:0, playerPct:100, uniques:0, ownSum:50, own});
+  t('sum own from projections when the pool has no Own column', rr.picks.map(x=>x.i).sort().join()==='1,2' && rr.ownSumCut===21, [rr.picks.map(x=>x.i), rr.ownSumCut]);
+  rr = P.pick(op2, null, {n:4, quality:0, playerPct:100, uniques:0, ownSum:100, ownProd:'', own});
+  t('100 or blank = off', rr.picks.length===4 && rr.ownSum==null && rr.ownProd==null);
+  // showdown: captain uses CPT own
+  const sp = P.parsePool(csv([['CPT','FLEX','FLEX','Proj','Top 1%'], ['1','2','3','1','5%'], ['2','1','3','1','4%']]));
+  const so = P.parseProjections(csv([['Name','DFS ID','FLEX Own','CPT Own'],['a','1','80','40'],['b','2','20','2'],['c','3','10','5']]), id=>id);
+  const st = P.ownStats(sp, id=>id, so);
+  t('showdown product uses CPT own for the captain', Math.abs(st.prod[0]-Math.log(.4*.2*.1))<1e-9 && Math.abs(st.prod[1]-Math.log(.02*.8*.1))<1e-9); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
