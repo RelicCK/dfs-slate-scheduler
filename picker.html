@@ -132,7 +132,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload CSV</button><button class="sm" id="reset">Reset rules</button><button class="sm" id="clear">Clear files</button></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). Uniqueness floor defaults to 20 for NFL and NHL, and Max multiple of field to 2 for NFL and 3 for NHL (NFL backtests); NBA defaults to captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field (NBA ledger backtest), and to the old 75% captain cap with no floor or field rule under Single entry only. The captain cap applies to showdown / single-game slates only. Quality floor 60%: a pick needs at least 60% of the best lineup's Top 1%; when the caps or the uniques run out of such lineups, the caps are loosened first (never your own Max %), then lineups 1 player apart are allowed, before a weak lineup is taken (never an exact copy or a captain swap). Max sum own / product own (off by default, meant mostly for classic) keep only the least-owned part of the pool, as a percentile: 50 keeps the half of the pool with the lowest summed (or multiplied) ownership. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single-entry contests always get their own lineups picked with the single entry rules (in the same upload file); tick Single entry only to edit those rules or fill only those contests. NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
+    <div class="note">Rules from the backtests: sort by Top 1%, captain cap 35%, player cap 90%, every pair of lineups at least 2 players different (a captain swap of the same players counts as 0). NHL uses Uniqueness floor 20 and 3x field; NFL defaults to captain cap 25%, 1 unique, Uniqueness floor 10 and 2x field (15-slate NFL ledger backtest, Dec 3); NBA defaults to captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field (NBA ledger backtest), and to the old 75% captain cap with no floor or field rule under Single entry only. The captain cap applies to showdown / single-game slates only. Quality floor 60%: a pick needs at least 60% of the best lineup's Top 1%; when the caps or the uniques run out of such lineups, the caps are loosened first (never your own Max %), then lineups 1 player apart are allowed, before a weak lineup is taken (never an exact copy or a captain swap). Max sum own / product own (off by default, meant mostly for classic) keep only the least-owned part of the pool, as a percentile: 50 keeps the half of the pool with the lowest summed (or multiplied) ownership. Lineups count defaults to your number of entries (single-entry entries when Single entry only is on). Single-entry contests always get their own lineups picked with the single entry rules (in the same upload file); tick Single entry only to edit those rules or fill only those contests. NFL defaults to Uniqueness floor 60 there (backtest). Files stay in this browser.</div>
   </section>
 
   <section class="card"><details id="allRulesD"><summary><b>Rules for every sport</b> <span class="muted tiny">NFL, NBA and NHL, regular and single entry</span></summary><div id="allRules" style="margin-top:8px"></div></details></section>
@@ -152,9 +152,10 @@ const DEF = {oCap:35, oCF:'', oPl:90, oU:2, oF:20, oFP:'', oFM:3, oFF:5, oQ:60, 
 // (11-slate ledger backtest, small multi-entry: +53% vs -10% for the old 75% / no floor / no field rule, holdout +31%, 6/9 slates).
 // NFL, NHL and anything else use DEF. Each sport with its own defaults keeps its own saved rules.
 const SPORT_DEF = {NBA:{oCap:25, oPl:80, oF:40, oFM:4},
-  NFL:{oFM:2}}; // NFL 2x field: every top setting in the 11-slate / 35-contest ledger backtest used 2x (NHL keeps 3x)
+  NFL:{oCap:25, oU:1, oF:10, oFM:2}}; // NFL: 15-slate / 54-contest showdown ledger backtest (Dec 3, 2026): captain 25%, 1 unique, floor 10, 2x field
+// was best in every contest size (+22% without its best contest, beat the old 35/2/20 defaults on 10 of 15 slates, holdout -38% vs -48%). NHL keeps DEF.
 // Single entry only has its own saved rules per sport. NFL: Uniqueness floor 60 (ledger backtest: best holdout setting for single entry, picked on 14 of 15 slates)
-const SE_DEF = {NFL:{oF:60}, NBA:{oCap:75, oPl:90, oF:0, oFM:''}}; // NBA single entry keeps the old NBA defaults
+const SE_DEF = {NFL:{oCap:35, oU:2, oF:60}, NBA:{oCap:75, oPl:90, oF:0, oFM:''}}; // NBA single entry keeps the old NBA defaults
 const defFor = (sp, se=S.se) => Object.assign({}, DEF, SPORT_DEF[sp]||{}, se ? SE_DEF[sp]||{} : {});
 // a sport gets its own saved rules when it has its own defaults, or once you apply settings from the Backtest tab
 const hasOwnRules = sp => { try{ return localStorage.getItem('pickerRules:'+sp)!=null; }catch(e){ return false; } };
@@ -162,9 +163,9 @@ const rulesKey = (sp, se=S.se) => se ? 'pickerRules:SE:'+(sp||'') : sp && (SPORT
 const fromBacktest = sp => { try{ const o = JSON.parse(localStorage.getItem('pickerRules:'+sp)||'{}'); return o.src==='backtest' ? o : null; }catch(e){ return null; } };
 S.sport = ''; S.rulesSport = null;
 S.se = (()=>{ try{ return localStorage.getItem('pickerSE')==='1'; }catch(e){ return false; } })();
-// Keep small multi-entry contests (their Sim Savant Coverage lineups), per sport. NFL on by default (ledger backtest:
-// Coverage beat every Picker setting in small multi-entry NFL contests); other sports fill everything (PR 56) unless you tick it.
-const KEEP_SMALL_DEF = {NFL:true};
+// Keep small multi-entry contests (their Sim Savant Coverage lineups), per sport. Off by default for every sport: the Picker fills
+// everything (PR 56) unless you tick it. NFL had it on until Dec 3, 2026, when the new NFL rules beat Coverage in small contests too.
+const KEEP_SMALL_DEF = {};
 const keepSmall = sp => { try{ const o = JSON.parse(localStorage.getItem('pickerKeepSmall')||'{}'); return o[sp]!=null ? !!o[sp] : !!KEEP_SMALL_DEF[sp]; }catch(e){ return !!KEEP_SMALL_DEF[sp]; } };
 const setKeepSmall = (sp, on) => { try{ const o = JSON.parse(localStorage.getItem('pickerKeepSmall')||'{}'); if(on===!!KEEP_SMALL_DEF[sp]) delete o[sp]; else o[sp] = on; localStorage.setItem('pickerKeepSmall', JSON.stringify(o)); }catch(e){} };
 // contests you marked small or large by hand (contest ID -> 'small' | 'large'), newest 300 kept
@@ -183,6 +184,7 @@ function rulesFor(sp, se=S.se){
       if(sp==='NFL' && o.src!=='backtest' && !(o.rv>=6) && String(o.oFM)==='3') delete o.oFM; /* old NFL default 3x becomes 2x */
       if(shared){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
       else if(sp==='NBA' && !(o.rv>=5) && String(o.oCap)==='35') delete o.oCap; /* old NBA captain cap 35 becomes 75 */
+      if(sp==='NFL' && o.src!=='backtest' && !(o.rv>=9)) for(const k of Object.keys(o)) delete o[k]; /* NFL rules saved before the new multi-entry defaults (Dec 3, 2026) give way to them */
       if(sp==='NBA' && !(o.rv>=7)) for(const k of Object.keys(o)) delete o[k]; /* NBA rules saved before the new multi-entry defaults (Dec 2, 2026) give way to them */
       saved = o;
     } else saved = JSON.parse(raw||'{}');
@@ -208,7 +210,7 @@ function renderAllRules(){
   box.innerHTML = `<div class="tw"><table><thead><tr><th>Rules</th>${cols.map(([,t])=>`<th class="n">${t}</th>`).join('')}<th>Source</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
     <div class="note">What this device uses for each sport (SE = Single entry only). Bold = different from the default (hover or tap for the default). To change a sport's rules, load one of its pools (tick Single entry only for the single entry rules) and edit the boxes above; Reset rules goes back to the defaults.</div>`;
 }
-function saveRules(){ try{ const o={rv:8}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
+function saveRules(){ try{ const o={rv:9}; for(const k in DEF) o[k]=$(k).value; localStorage.setItem(rulesKey(S.rulesSport||''), JSON.stringify(o)); }catch(e){} }
 // switch to the slate's sport rules when the files tell us the sport
 function applySport(){
   const sp = S.pool ? PC.detectSport(S.poolName, S.pool, S.ent) : '';
@@ -329,7 +331,7 @@ function run(){
   const seN = S.ent ? S.ent.entries.filter(PC.isSingleEntry).length : 0;
   // small multi-entry contests keep their lineups (Sim Savant Coverage) when the sport says so
   const over = sizeOver(), ks = keepSmall(S.sport||''); $('oKS').checked = ks; $('oKS').disabled = S.se;
-  $('ksDef').textContent = S.sport ? '('+S.sport+': '+(KEEP_SMALL_DEF[S.sport] ? 'on' : 'off')+' by default'+(S.sport==='NFL' ? ', from the NFL ledger backtest' : '')+'.)' : '';
+  $('ksDef').textContent = S.sport ? '('+S.sport+': '+(KEEP_SMALL_DEF[S.sport] ? 'on' : 'off')+' by default'+(S.sport==='NFL' ? ': the new NFL rules beat Coverage in small contests in the Dec 3 backtest' : '')+'.)' : '';
   const kept = e => ks && !S.se && PC.contestGroup(e, over)==='small';
   const keepN = S.ent ? S.ent.entries.filter(kept).length : 0;
   const allN = S.ent ? S.ent.entries.length - keepN : 0;
@@ -375,7 +377,7 @@ function run(){
   if(!S.ent) warns.push('No entries file for this slate yet. Add it on Slate Locks (on any device once Dupe Checker History sync is on) or here, to fill in entry IDs and show player names.');
   const showdown = S.pool.capIdx===0;
   const bt = !S.se && S.sport && fromBacktest(S.sport);
-  $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport==='NBA' ? ': captain cap 75%, Uniqueness floor and field rule off by default.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field by default, from the NBA ledger backtest.' : S.sport==='NFL' ? 'Max multiple of field 2 by default, from the NFL ledger backtest.' : 'the defaults below.');
+  $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport==='NBA' ? ': captain cap 75%, Uniqueness floor and field rule off by default.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? S.sport+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : S.sport+(SPORT_DEF[S.sport] ? ' rules (its own saved settings): ' : ' rules: ')+(S.sport==='NBA' ? 'captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field by default, from the NBA ledger backtest.' : S.sport==='NFL' ? 'captain cap 25%, 1 unique, Uniqueness floor 10 and 2x field by default, from the NFL ledger backtest (Dec 3).' : 'the defaults below.');
   $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+(S.keep ? keepN+' small-contest entries kept · ' : '')+(S.mix ? res.picks.length+' multi-entry + '+S.mix.res.picks.length+' single-entry lineups picked' : res.picks.length+' lineups picked')+' · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   if(S.se) $('sportNote').textContent += ' Captain cap, player cap and the field rule don\'t apply to single-entry lineups (each is its own contest).';
   const mixRule = v => 'best by '+({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[v.oSort]||'Top 1%')+', '+v.oU+' uniques, Uniqueness floor '+(v.oF||0)+(v.oMS ? ', min $'+Number(v.oMS).toLocaleString() : '')+'; no exposure caps or field rule, never an exact copy of another entry';
