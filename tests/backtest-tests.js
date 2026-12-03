@@ -54,4 +54,8 @@ t('robust: jackpot ROI +400% but 0 without its best contest, 100% of payout from
 t('robust ranking prefers steady, plain ROI prefers jackpot', B.scoreOf(ss,'robust') > B.scoreOf(sj,'robust') && B.scoreOf(sj,'roi') > B.scoreOf(ss,'roi') && B.scoreOf(ss,'slates')>B.scoreOf(sj,'slates'));
 const H1 = B.holdout([{rules:'jack', agg:jack}, {rules:'steady', agg:steady}], defA, 'roi');
 t('holdout: plain ROI picks steady when A is held out, jackpot otherwise', H1.picks.map(p=>p.slate+':'+p.c.rules).join()==='A:steady,B:jack,C:jack' && H1.of===3 && H1.beat===1, H1.picks.map(p=>p.c.rules));
+// quality floor is a searchable value; the standard grid stays 1,080 settings
+{ const P = require('../js/picker-core.js');
+  t('quality floor in the search grid, standard grid still 1,080', B.gridSize(B.GRID)===1080 && B.gridSize({...B.GRID, quality:[0,P.QUALITY]})===2160 && B.grid('NBA', {quality:[0,60]}).length===2160
+    && B.ruleId({...B.defaults('NBA'), quality:0})!==B.ruleId(B.defaults('NBA')) && B.defaults('NBA').quality===P.QUALITY); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
