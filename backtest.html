@@ -157,8 +157,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <details class="gbox" id="gBox"><summary>Values to try <span class="muted tiny" id="gSum"></span></summary>
       <div class="opts" id="gOpts"></div>
       <div class="row" style="margin-top:8px"><span class="small muted">Sort by</span><span id="gSort" class="row"></span></div>
-      <div class="row" style="margin-top:8px"><button class="sm" id="gReset">Reset values</button><span class="muted tiny" id="gSync"></span></div>
-      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the 10th-best lineup's Top 1% every pick must stay (the 10th best, so one or two outliers at the top don't raise the bar) (Picker default 60; 0 = off, the old behaviour). Max sum own / product own = keep only the least-owned X% of the pool by summed or multiplied player ownership (50 = the less-owned half; "off" = no cap); a percentile of each slate's pool, so the same value works on a 2-game and a 10-game slate. Product own needs the slate's projections file. They're searched on classic slates only; a showdown search leaves them off. Your values are saved on this device, and on all your devices when Dupe Checker History sync is set up (the newest change wins); Reset values goes back to the standard list. Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values; classic results are also split by number of games) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
+      <div class="row" style="margin-top:8px"><button class="sm" id="gReset">Reset values</button><button class="sm" id="gUndo" hidden>Undo reset</button><span class="muted tiny" id="gSync"></span></div>
+      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the 10th-best lineup's Top 1% every pick must stay (the 10th best, so one or two outliers at the top don't raise the bar) (Picker default 60; 0 = off, the old behaviour). Max sum own / product own = keep only the least-owned X% of the pool by summed or multiplied player ownership (50 = the less-owned half; "off" = no cap); a percentile of each slate's pool, so the same value works on a 2-game and a 10-game slate. Product own needs the slate's projections file. They're searched on classic slates only; a showdown search leaves them off. Your values are saved on this device, and on all your devices when Dupe Checker History sync is set up (the newest change wins); Reset values goes back to the standard list (it asks first, and Undo reset brings your values back). Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values; classic results are also split by number of games) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
     </details>
     <div class="small" id="gCount" style="margin-top:8px"></div>
     <div class="prog" id="fprog" hidden><i></i></div>
@@ -450,11 +450,24 @@ async function syncGrid(){
   // values typed before sync existed have no time: keep the bigger list of the two
   const newer = at ? remote.at > at : !local || BC.gridSize(remote.value||BC.GRID) >= BC.gridSize(local);
   if(newer){ try{ if(remote.value) localStorage.setItem('findGrid', JSON.stringify(remote.value)); else localStorage.removeItem('findGrid'); localStorage.setItem('findGridAt', String(remote.at)); }catch(e){}
-    if(JSON.stringify(remote.value||null)!==JSON.stringify(local)){ renderGrid(); $('gSync').textContent = ' Values from your other device.'; } }
+    if(JSON.stringify(remote.value||null)!==JSON.stringify(local)){ renderGrid(); $('gUndo').hidden = true; $('gSync').textContent = ' Values from your other device.'; } }
   else if(at > remote.at || !at){ const a = at || Date.now(); try{ localStorage.setItem('findGridAt', String(a)); }catch(e){} SS.push(GSYNC, local, a); }
 }
-$('gBox').addEventListener('input', ()=>{ const {g} = readGrid(); storeGrid(g); gridCount(); });
-$('gReset').onclick = ()=>{ storeGrid(null); renderGrid(); };
+// Reset asks first and keeps the replaced values (on this device) so Undo reset can put them back
+const gPrev = () => { try{ return JSON.parse(localStorage.getItem('findGridPrev')||'null'); }catch(e){ return null; } };
+const gHas = () => { try{ return !!localStorage.getItem('findGrid'); }catch(e){ return false; } };
+const gUndoShow = () => { $('gUndo').hidden = !gPrev() || gHas(); };
+$('gBox').addEventListener('input', ()=>{ const {g} = readGrid(); storeGrid(g); gridCount(); $('gUndo').hidden = true; });
+$('gReset').onclick = ()=>{
+  const cur = gHas() ? gridSaved() : null;
+  if(cur){
+    if(!confirm('Replace your custom "Values to try" with the standard list?\n\nThis also changes them on your other devices. You can press "Undo reset" to get them back.')) return;
+    try{ localStorage.setItem('findGridPrev', JSON.stringify(cur)); }catch(e){}
+  }
+  storeGrid(null); renderGrid(); gUndoShow();
+};
+$('gUndo').onclick = ()=>{ const p = gPrev(); if(!p) return; storeGrid(p); renderGrid(); $('gUndo').hidden = true; $('gSync').textContent = ' Your values are back.'; };
+gUndoShow();
 
 let FIND = null;
 // number of games on a slate: saved with the entries file's Game Info, else read from a label like "5 games from 7:00 PM"
