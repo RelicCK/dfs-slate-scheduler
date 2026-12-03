@@ -148,6 +148,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row">
       <label class="small">Sport <select id="fSport"></select></label>
       <label class="small">Slate type <select id="fFmt"><option value="showdown">Showdown</option><option value="classic">Classic</option></select></label>
+      <label class="small" id="fSiteL">Site <select id="fSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
       <label class="small">Contest size <select id="fSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
       <label class="small" id="fGamesL" hidden>Games <select id="fGames"><option value="all">All classic slates</option><option value="2">2 games</option><option value="3-4">3-4 games</option><option value="5-7">5-7 games</option><option value="8+">8+ games</option></select></label>
       <label class="small">Rank by <select id="fRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating the defaults</option><option value="roi">Plain ROI</option></select></label>
@@ -302,11 +303,15 @@ function groups(rows){
   const sports = [...new Set(rows.map(r=>r.sport))].sort();
   for(const sp of sports){
     g.push({name: sp, lvl:1, f:r=>r.sport===sp});
+    const sites = [...new Set(rows.filter(r=>r.sport===sp).map(r=>r.site))].sort();
+    if(sites.length>1) for(const st of sites) g.push({name: sp+' · '+st+' (all types)', lvl:2, f:r=>r.sport===sp && r.site===st});
     const types = [...new Set(rows.filter(r=>r.sport===sp).map(r=>r.site+' '+r.format))].sort();
     if(types.length>1 || sports.length>1) for(const t of types) g.push({name: sp+' · '+t, lvl:2, f:r=>r.sport===sp && r.site+' '+r.format===t});
   }
   const types = [...new Set(rows.map(r=>r.site+' '+r.format))].sort();
   if(sports.length>1 && types.length>1) for(const t of types) g.push({name: t+' (all sports)', lvl:1, f:r=>r.site+' '+r.format===t});
+  const allSites = [...new Set(rows.map(r=>r.site))].sort();
+  if(allSites.length>1) for(const st of allSites) g.push({name: (st==='FD'?'FanDuel':'DraftKings')+' (all sports and types)', lvl:1, f:r=>r.site===st});
   return g;
 }
 function render(){
@@ -471,7 +476,7 @@ async function loadItems(sport, fmt, say){
 function scoreRows(items, rules, mode){
   const rows = [];
   for(const it of items){ if(it.cache.size > 4000) it.cache.clear(); // bound memory on big searches
-    for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.key, key: it.key+'|'+x.C.id, size: BC.sizeOf(x.C), gb: it.gb, played: x.played, picker: x.picker}); }
+    for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.key, key: it.key+'|'+x.C.id, site: it.r.site||'DK', size: BC.sizeOf(x.C), gb: it.gb, played: x.played, picker: x.picker}); }
   return rows;
 }
 // each saved Sim Savant set as a candidate: its lineups in the contests it has entries for (always "as played", so the lineup count is the set's)
@@ -480,7 +485,7 @@ function setCandidates(items){
   for(const [k] of (window.Ledger ? Ledger.SETS : [])){
     const rows = [];
     for(const it of items){ const st = it.sets.find(x=>x[0]===k); if(!st) continue;
-      for(const C of it.cs){ const sc = BC.scoreSet(st[1], C, it.s); if(sc && sc.n) rows.push({slate: it.key, key: it.key+'|'+C.id, size: BC.sizeOf(C), gb: it.gb, played: BC.playedOf(C), picker: sc}); } }
+      for(const C of it.cs){ const sc = BC.scoreSet(st[1], C, it.s); if(sc && sc.n) rows.push({slate: it.key, key: it.key+'|'+C.id, site: it.r.site||'DK', size: BC.sizeOf(C), gb: it.gb, played: BC.playedOf(C), picker: sc}); } }
     if(rows.length) out.push({rules: {set: k}, rows});
   }
   return out;
@@ -512,8 +517,8 @@ $('find').onclick = async ()=>{
       results.push({rules, rows}); if(i===0) msal.push({ms, rows});
       if(Date.now()-t0 > 120){ say(`Testing min salary on the top settings (${i+1} of ${base.length})…`, 0.97); await tick(); t0 = Date.now(); }
     }
-    FIND = {sport, fmt, mode, items: items.length, results, def, defRows, sets, msal, grid: g, slateInfo: items.map(it=>({key: it.key, date: it.r.date, label: it.r.label, games: gamesN(it.r)||null, gb: it.gb||null})),
-      contests: items.flatMap(it=>it.cs.map(C=>({key: it.key+'|'+C.id, slate: it.key, date: it.r.date, label: it.r.label, name: C.name||'Contest '+C.id, cid: C.id, size: BC.sizeOf(C), gb: it.gb||null, maxN: C.maxN, fee: C.free ? 0 : C.fee, field: C.std.entries.length, yours: C.entries})))};
+    FIND = {sport, fmt, mode, items: items.length, results, def, defRows, sets, msal, grid: g, slateInfo: items.map(it=>({key: it.key, site: it.r.site||'DK', date: it.r.date, label: it.r.label, games: gamesN(it.r)||null, gb: it.gb||null})),
+      contests: items.flatMap(it=>it.cs.map(C=>({key: it.key+'|'+C.id, slate: it.key, site: it.r.site||'DK', date: it.r.date, label: it.r.label, name: C.name||'Contest '+C.id, cid: C.id, size: BC.sizeOf(C), gb: it.gb||null, maxN: C.maxN, fee: C.free ? 0 : C.fee, field: C.std.entries.length, yours: C.entries})))};
     say('', 1); renderFind();
   }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('run').disabled = false; gridCount(); setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
@@ -522,8 +527,13 @@ $('find').onclick = async ()=>{
 /* --- results --- */
 // the search limited to one contest-size group, with per-slate totals, grouped by identical results
 // gb: classic slates with that many games only ('all' = every slate)
-function viewOf(F0, g, meth, gb='all'){
-  const keep = rows => g==='all' && gb==='all' ? rows : rows.filter(x=>(g==='all' || x.size===g) && (gb==='all' || x.gb===gb));
+// site: 'DK', 'FD' or 'all' (both together); left out = the Site box
+const siteSel = () => ($('fSite') && $('fSite').value) || 'all';
+const siteName = st => st==='DK' ? 'DraftKings' : st==='FD' ? 'FanDuel' : 'DraftKings + FanDuel';
+const siteOk = (x, st) => st==='all' || (x.site||'DK')===st;
+function viewOf(F0, g, meth, gb='all', site){
+  site = site || siteSel();
+  const keep = rows => g==='all' && gb==='all' && site==='all' ? rows : rows.filter(x=>(g==='all' || x.size===g) && (gb==='all' || x.gb===gb) && siteOk(x, site));
   const defRows = keep(F0.defRows), defAgg = BC.slateAgg(defRows), groups = new Map();
   for(const R of F0.results){ const rows = keep(R.rows), agg = BC.slateAgg(rows), st = BC.aggStats(agg, defAgg);
     const k = st.pay.toFixed(6)+'|'+st.cost.toFixed(6)+'|'+st.slatesBeat, d = dist(F0.sport, R.rules), G = groups.get(k);
@@ -533,7 +543,7 @@ function viewOf(F0, g, meth, gb='all'){
   cands.sort((a,b)=>score(b)-score(a) || a.d-b.d);
   const H = BC.holdout(cands, defAgg, meth, tie);
   const picks = new Map(); for(const p of H.picks) picks.set(p.c, (picks.get(p.c)||0)+1);
-  return {...F0, meth, size: g, gb, defRows, defAgg, dst: BC.aggStats(defAgg, defAgg), cands, H, picks, tie,
+  return {...F0, meth, size: g, gb, site, defRows, defAgg, dst: BC.aggStats(defAgg, defAgg), cands, H, picks, tie,
     msal: (F0.msal||[]).map(m=>({ms:m.ms, rows:keep(m.rows)})), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length)};
 }
 // the call: switch or keep, and how sure
@@ -555,7 +565,7 @@ const useBtn = (rules, primary) => isClassic() ? '' : `<button class="sm${primar
 function renderFind(){
   if(!FIND) return; sizeOptions();
   const V = viewOf(FIND, $('fSize').value || 'all', $('fRank').value || 'robust', FIND.fmt==='classic' ? $('fGames').value || 'all' : 'all');
-  const sizeLbl = (V.fmt==='classic' ? ' classic'+(V.gb!=='all' ? ' '+gamesLabel(V.gb) : '') : ' showdown')+(V.size==='all' ? '' : ' '+((BC.SIZES.find(x=>x[0]===V.size)||[])[1]||'').toLowerCase());
+  const sizeLbl = (V.site!=='all' ? ' '+siteName(V.site) : '')+(V.fmt==='classic' ? ' classic'+(V.gb!=='all' ? ' '+gamesLabel(V.gb) : '') : ' showdown')+(V.size==='all' ? '' : ' '+((BC.SIZES.find(x=>x[0]===V.size)||[])[1]||'').toLowerCase());
   if(!V.defRows.length){ $('fout').innerHTML = `<div class="small" style="margin-top:8px">No ${esc(V.sport)}${esc(sizeLbl)} contests in this search.</div>`; return; }
   const you = BC.summarize(V.defRows, 'played'), H = V.H, ver = verdictOf(V), top = ver.top;
   const vsDef = (a, b) => a==null || b==null ? '' : ` (${a>=b?'+':''}${Math.round((a-b)*100)} pts vs defaults)`;
@@ -598,6 +608,7 @@ function renderFind(){
   const fold = (title, html) => html ? `<details class="more"><summary>${title}</summary>${html}</details>` : '';
   const exp = `<div class="row" style="margin-top:12px"><button class="sm primary" data-exp="copy">Copy results</button><button class="sm" data-exp="csv">Per-contest CSV</button><button class="sm" data-exp="json">Full data (JSON)</button><span class="tiny muted">Each covers every contest size and all three rankings, whatever is selected above. Copy is a summary to paste into the chat; the files carry every contest and setting.</span></div><div class="msg" id="expMsg"></div>`;
   $('fout').innerHTML = exp + verdict + small + methods + table +
+    (V.site==='all' && siteOverview(FIND, V.meth, V.size, V.gb) ? fold('By site (DraftKings / FanDuel)', siteOverview(FIND, V.meth, V.size, V.gb)) : '') +
     (V.size==='all' && V.gb==='all' ? fold('By contest size', sizeOverview(FIND, V.meth)) : '') +
     (V.fmt==='classic' && V.gb==='all' ? fold('By number of games', gamesOverview(FIND, V.meth, V.size)) : '') +
     (V.fmt==='classic' ? `<div class="note">Classic slates have no captain, so the captain values aren't searched. The Picker keeps one setting per sport, used for showdown and classic alike, so there's no Use button here: a classic result would change your showdown rules too.</div>` : fold('Captain cap at least field ownership: on vs off', cfTable(V))) +
@@ -624,6 +635,16 @@ function gamesOverview(F0, meth, size){
   return rowsH ? `<div class="tw"><table><thead><tr><th>Slate</th><th>Call</th><th class="n">Holdout ROI</th><th class="n">Defaults</th><th class="n">You</th></tr></thead><tbody>${rowsH}</tbody></table></div>
     <div class="note">The same check run on each slate length alone. Short slates are chalkier and reward different rules from a main slate, so a setting can win on one and lose on the other. Choose one in "Games" for its full ranking.${unk ? ' '+unk+' contest'+(unk===1?' is':'s are')+' on slates whose number of games isn\'t known (saved without an entries file).' : ''}</div>` : '';
 }
+// one line per site, each alone, next to both together
+function siteOverview(F0, meth, size, gb){
+  const sites = new Set(F0.defRows.map(x=>x.site||'DK')); if(sites.size < 2) return '';
+  const rowsH = ['all','DK','FD'].map(st=>{ const V = viewOf(F0, size||'all', meth, gb||'all', st); if(!V.defRows.length) return '';
+    const ver = verdictOf(V), y = BC.summarize(V.defRows,'played');
+    const call = ver.kind==='switch' ? '<b>Switch</b> ('+ver.conf.toLowerCase()+'): '+label(F0.sport, ver.top.rules) : ver.kind==='few' ? 'Not enough slates' : 'Keep defaults';
+    return `<tr><td>${esc(siteName(st))}<span class="tiny">${y.contests} contest${y.contests===1?'':'s'}, ${V.H.slates} slate${V.H.slates===1?'':'s'}</span></td><td>${call}</td><td class="n"><b class="${cls(V.H.roi)}">${pct(V.H.roi)}</b></td><td class="n">${pct(V.H.def.roi)}</td><td class="n">${pct(y.roi)}</td></tr>`; }).join('');
+  return `<div class="tw"><table><thead><tr><th>Site</th><th>Call</th><th class="n">Holdout ROI</th><th class="n">Defaults</th><th class="n">You</th></tr></thead><tbody>${rowsH}</tbody></table></div>
+    <div class="note">The same check run on each site alone and on both together. Choose one in "Site" for its full ranking. The Picker keeps one setting per sport for both sites, so Use applies to both.</div>`;
+}
 // one line per contest size: the call there
 function sizeOverview(F0, meth){
   const rowsH = BC.SIZES.map(([g, l])=>{ const V = viewOf(F0, g, meth); if(!V.defRows.length) return '';
@@ -637,7 +658,7 @@ function sizeOverview(F0, meth){
 /* Captain field floor: each setting with the floor off next to the same setting with it on (cptField 1 or
    whatever multiple was searched), on the view's contests. Also a holdout over only-off and only-on settings. */
 function cfCompare(V){
-  const F0 = FIND, keep = rows => V.size==='all' ? rows : rows.filter(x=>x.size===V.size);
+  const F0 = FIND, keep = rows => rows.filter(x=>(V.size==='all' || x.size===V.size) && siteOk(x, V.site||'all'));
   const base = r => JSON.stringify({...r, cptField: undefined});
   const off = [], on = new Map();
   for(const R of F0.results){ if(R.rules.set) continue;
@@ -795,7 +816,7 @@ function viewLines(V, topN, out){
 }
 function exportText(meth){
   const F = FIND, g = F.grid || {}, out = [], V = viewOf(F, 'all', meth), ver = verdictOf(V);
-  out.push(`BACKTEST ${F.sport} ${F.fmt==='classic' ? 'CLASSIC' : 'SHOWDOWN'} | lineups: ${F.mode==='max'?'contest max entries':'your entries'} | page ranking: ${methName(meth)} | ${new Date().toISOString().slice(0,10)}`);
+  out.push(`BACKTEST ${F.sport} ${F.fmt==='classic' ? 'CLASSIC' : 'SHOWDOWN'} | site: ${siteName(V.site)} | lineups: ${F.mode==='max'?'contest max entries':'your entries'} | page ranking: ${methName(meth)} | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${F.results.length.toLocaleString()} settings searched (${V.cands.length.toLocaleString()} distinct results). ROI = est. payout / fees - 1 (13% rake model). "w/o best" = ROI with that setting's single most profitable contest removed.`);
   out.push('Values: '+['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','ownSum','ownProd','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
   out.push(`Defaults: ${txtRules(F.sport, V.def)}`);
@@ -806,6 +827,8 @@ function exportText(meth){
     const off = new Map(V.defRows.map(x=>[x.key, x]));
     for(const m of V.msal){ const st = BC.aggStats(BC.slateAgg(m.rows), V.defAgg); let sh = 0; for(const x of m.rows){ const o = off.get(x.key); if(o && x.picker.n < o.picker.n) sh++; }
       out.push(`  - $${m.ms}: ${p0(st.roi)} | ${p0(st.trim)} | ${st.slatesBeat}/${st.slatesOf} | ${sh}`); } }
+  if(V.site==='all' && new Set(F.defRows.map(x=>x.site||'DK')).size > 1) for(const st of ['DK','FD']){ const W = viewOf(F, 'all', meth, 'all', st); if(!W.defRows.length) continue; const v2 = verdictOf(W);
+    out.push('', `== ${siteName(st).toUpperCase()} ONLY == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`); viewLines(W, 5, out); }
   for(const [sg] of BC.SIZES){ const W = viewOf(F, sg, meth); if(!W.defRows.length) continue; const v2 = verdictOf(W);
     if(W.defRows.length===V.defRows.length){ out.push('', `== ${sizeLabel(sg).toUpperCase()} == every contest is in this group, so it matches ALL CONTESTS.`); continue; }
     out.push('', `== ${sizeLabel(sg).toUpperCase()} == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`);
@@ -906,7 +929,7 @@ $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use
   }catch(e){ $('useMsg').innerHTML = '<span class="warn">Could not save: '+esc(e.message)+'</span>'; }
 });
 renderSportPick(); renderGrid(); syncGrid();
-$('fSize').onchange = renderFind; $('fGames').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = gridCount;
+$('fSite').onchange = renderFind; $('fSize').onchange = renderFind; $('fGames').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = gridCount;
 
 renderRules(); renderData();
 let shownSports = sportsInLedger().join();
