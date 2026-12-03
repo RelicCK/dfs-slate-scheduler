@@ -170,9 +170,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=24"></script>
-<script src="js/picker-core.js?v=34"></script>
+<script src="js/picker-core.js?v=35"></script>
 <script src="js/ledger.js?v=15"></script>
-<script src="js/backtest-core.js?v=16"></script>
+<script src="js/backtest-core.js?v=17"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -363,9 +363,9 @@ function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML
 const kSal = v => '$'+(v/1000).toFixed(1).replace(/[.]0$/,'')+'K';
 const sortName = k => (SORTS.find(x=>x[0]===(k||'top1'))||[])[1] || k;
 const isClassic = () => !!(FIND && FIND.fmt==='classic');
-const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${isClassic() ? '' : r.cap+'%'+(r.cptField ? ' (≥ '+cfTxt(r.cptField)+')' : '')+' / '}${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`+(r.fieldFloor!=null && r.fieldFloor!==5 && r.fieldMult!=null ? ' ('+r.fieldFloor+'%)' : '')+(r.sort && r.sort!=='top1' ? ' / '+sortName(r.sort) : '')+(r.minSal ? ' / min '+kSal(r.minSal) : '')+(r.quality!=null && r.quality!==window.PickerCore.QUALITY ? ' / quality '+r.quality+'%' : '')+(r.ownSum ? ' / sum own '+r.ownSum+'%' : '')+(r.ownProd ? ' / prod own '+r.ownProd+'%' : '');
-const DKEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','minSal','sort','ownSum','ownProd'];
-const norm = (k, v) => k==='quality' ? String(v==null ? window.PickerCore.QUALITY : v) : k==='floor' ? String(v||0) : k==='minSal' || k==='cptField' || k==='ownSum' || k==='ownProd' ? String(v||'') : k==='sort' ? (v||'top1') : String(v==null?'':v);
+const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${isClassic() ? '' : r.cap+'%'+(r.cptField ? ' (≥ '+cfTxt(r.cptField)+')' : '')+' / '}${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`+(r.fieldFloor!=null && r.fieldFloor!==5 && r.fieldMult!=null ? ' ('+r.fieldFloor+'%)' : '')+(r.sort && r.sort!=='top1' ? ' / '+sortName(r.sort) : '')+(r.minSal ? ' / min '+kSal(r.minSal) : '')+(r.quality!=null && r.quality!==window.PickerCore.QUALITY ? ' / quality '+r.quality+'%' : '')+(r.ownSum ? ' / sum own '+r.ownSum+'%' : '')+(r.ownProd ? ' / prod own '+r.ownProd+'%' : '')+(r.seCap ? ' / SE '+r.seCap+' per captain' : '');
+const DKEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','minSal','sort','ownSum','ownProd','seCap'];
+const norm = (k, v) => k==='quality' ? String(v==null ? window.PickerCore.QUALITY : v) : k==='floor' ? String(v||0) : k==='minSal' || k==='cptField' || k==='ownSum' || k==='ownProd' || k==='seCap' ? String(v||'') : k==='sort' ? (v||'top1') : String(v==null?'':v);
 // how many rules differ from the sport's defaults (ties go to the setting closest to the defaults)
 const dist = (sp, r) => { const d = BC.defaults(sp); return DKEYS.filter(k=>!(k==='fieldFloor' && r.fieldMult==null) && norm(k,d[k])!==norm(k,r[k])).length; };
 // readable settings, with what differs from the defaults in bold
@@ -378,11 +378,12 @@ function label(sp, r){
   if(r.ownProd || d.ownProd) parts.push(b('ownProd', r.ownProd ? 'Product own ≤ '+r.ownProd+'th pct' : 'No product own cap'));
   if(norm('sort',r.sort)!=='top1' || norm('sort',d.sort)!=='top1') parts.push(b('sort','Sort '+sortName(r.sort)));
   if(r.minSal || d.minSal) parts.push(b('minSal', r.minSal ? 'Min '+kSal(r.minSal) : 'No min salary'));
+  if(!isClassic() && r.seCap) parts.push(b('seCap', 'SE max '+r.seCap+' per captain'));
   return parts.join(' · ');
 }
 
 /* --- values to try (editable, saved on this device) --- */
-const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own, pool % (classic)'],['ownProd','Max product own, pool % (classic)'],['minSal','Min salary $']];
+const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own, pool % (classic)'],['ownProd','Max product own, pool % (classic)'],['minSal','Min salary $'],['seCap','SE max per captain (off, 1, 2; showdown)']];
 const MAX_SETTINGS = 20000;
 function gridSaved(){ try{ return JSON.parse(localStorage.getItem('findGrid')||'{}'); }catch(e){ return {}; } }
 /* Once: a saved custom player cap list gets 20, 30 and 40 added (Dec 3, 2026), unless that would take the showdown
@@ -406,9 +407,10 @@ function readGrid(){
   const g = {}, bad = [];
   $('gOpts').querySelectorAll('input[data-g]').forEach(i=>{ const k = i.dataset.g, out = [];
     for(const t of i.value.split(/[,\s]+/).filter(Boolean)){
-      if(/^off$/i.test(t) && (k==='fieldMult' || k==='cptField' || k==='ownSum' || k==='ownProd')){ if(!out.includes(null)) out.push(null); continue; }
+      if(/^off$/i.test(t) && (k==='fieldMult' || k==='cptField' || k==='ownSum' || k==='ownProd' || k==='seCap')){ if(!out.includes(null)) out.push(null); continue; }
       let v = Number(t.replace(/[$%,]/g,'')); if(k==='minSal' && /k$/i.test(t)) v = Number(t.replace(/[$k]/gi,''))*1000;
-      if(!isFinite(v) || v<0 || (k==='uniques' && v!==Math.floor(v))){ bad.push(t); continue; }
+      if(!isFinite(v) || v<0 || ((k==='uniques' || k==='seCap') && v!==Math.floor(v))){ bad.push(t); continue; }
+      if(k==='seCap' && v===0){ if(!out.includes(null)) out.push(null); continue; }
       if(k==='minSal' && v===0) continue; if((k==='cptField' && v===0) || ((k==='ownSum' || k==='ownProd') && (v===0 || v>=100))){ if(!out.includes(null)) out.push(null); continue; }
       if(!out.includes(v)) out.push(v); }
     i.classList.toggle('bad', !out.length && k!=='minSal');
@@ -506,7 +508,7 @@ $('find').onclick = async ()=>{
         say(`Testing settings ${(i+1).toLocaleString()} of ${combos.length.toLocaleString()} on ${items.length} slates… ${left>90?'about '+Math.round(left/60)+' min left':left>5?Math.round(left)+' s left':''}`, 0.2+0.75*i/combos.length); await tick(); t0 = Date.now(); }
     }
     try{ localStorage.setItem('findMsPer', String(Math.max(0.5, (Date.now()-tStart)/combos.length/items.length))); }catch(e){}
-    const def = BC.defaults(sport), defRows = scoreRows(items, def, mode), sets = setCandidates(items);
+    const def = BC.defaults(sport), defRows = scoreRows(items, {...def, se: BC.seDefaults(sport)}, mode), sets = setCandidates(items);
     // min salary: each floor on top of the defaults and of the 10 best distinct settings (by the robust ranking)
     const defAgg = BC.slateAgg(defRows), seen = new Set(), base = [def];
     for(const R of results.map(R=>({R, st: BC.aggStats(BC.slateAgg(R.rows), defAgg)})).sort((a,b)=>BC.scoreOf(b.st,'robust')-BC.scoreOf(a.st,'robust'))){
@@ -611,7 +613,7 @@ function renderFind(){
     (V.site==='all' && siteOverview(FIND, V.meth, V.size, V.gb) ? fold('By site (DraftKings / FanDuel)', siteOverview(FIND, V.meth, V.size, V.gb)) : '') +
     (V.size==='all' && V.gb==='all' ? fold('By contest size', sizeOverview(FIND, V.meth)) : '') +
     (V.fmt==='classic' && V.gb==='all' ? fold('By number of games', gamesOverview(FIND, V.meth, V.size)) : '') +
-    (V.fmt==='classic' ? `<div class="note">Classic slates have no captain, so the captain values aren't searched. The Picker keeps one setting per sport, used for showdown and classic alike, so there's no Use button here: a classic result would change your showdown rules too.</div>` : fold('Captain cap at least field ownership: on vs off', cfTable(V))) +
+    (V.fmt==='classic' ? `<div class="note">Classic slates have no captain, so the captain values aren't searched. The Picker keeps one setting per sport, used for showdown and classic alike, so there's no Use button here: a classic result would change your showdown rules too.</div>` : fold('Captain cap at least field ownership: on vs off', cfTable(V)) + fold('Single entry: max per captain, on vs off', scTable(V))) +
     fold('Min salary', minSalTable(V)) +
     fold('Sim Savant sets vs the rules', setsVsRules(V));
 }
@@ -657,13 +659,13 @@ function sizeOverview(F0, meth){
 /* Min salary floors on top of the Picker defaults, against no floor, with a holdout pick of the floor. */
 /* Captain field floor: each setting with the floor off next to the same setting with it on (cptField 1 or
    whatever multiple was searched), on the view's contests. Also a holdout over only-off and only-on settings. */
-function cfCompare(V){
+function cfCompare(V, key='cptField'){
   const F0 = FIND, keep = rows => rows.filter(x=>(V.size==='all' || x.size===V.size) && siteOk(x, V.site||'all'));
-  const base = r => JSON.stringify({...r, cptField: undefined});
+  const base = r => JSON.stringify({...r, [key]: undefined});
   const off = [], on = new Map();
   for(const R of F0.results){ if(R.rules.set) continue;
     const c = {rules: R.rules, rows: keep(R.rows)}; c.agg = BC.slateAgg(c.rows); c.st = BC.aggStats(c.agg, V.defAgg); c.d = dist(V.sport, R.rules);
-    if(R.rules.cptField==null) off.push(c); else { const k = base(R.rules); if(!on.has(k)) on.set(k, []); on.get(k).push(c); } }
+    if(R.rules[key]==null) off.push(c); else { const k = base(R.rules); if(!on.has(k)) on.set(k, []); on.get(k).push(c); } }
   if(!on.size) return null;
   const sc = c => BC.scoreOf(c.st, V.meth), pairs = [];
   for(const o of off) for(const n of (on.get(base(o.rules))||[])) pairs.push({off:o, on:n, same: Math.abs(o.st.pay-n.st.pay)<1e-6 && Math.abs(o.st.cost-n.st.cost)<1e-6});
@@ -693,6 +695,29 @@ function cfLines(V, topN, out){
   out.push(`  best off: ${txtRules(FIND.sport, X.bestOff.rules)} | ${s(X.bestOff.st)}`);
   out.push(`  best on:  ${txtRules(FIND.sport, X.bestOn.rules)} | ${s(X.bestOn.st)}`);
   X.pairs.slice(0, topN).forEach((p,i)=>out.push(`  ${i+1}. ${noCf(FIND.sport, p.off.rules)} || OFF ${s(p.off.st)} || ON (${cfTxt(p.on.rules.cptField)}) ${p.same ? 'same lineups' : s(p.on.st)}`));
+}
+/* SE max per captain: each setting with it off (single-entry captains free) next to the same setting with it on,
+   on the view's contests (choose Contest size: Single entry; other contests don't change). */
+const noSc = (sp, r) => txtRules(sp, {...r, seCap: null});
+function scTable(V){
+  const X = cfCompare(V, 'seCap'); if(!X) return '<div class="small">Add "1, 2" to "SE max per captain" under Values to try (keep "off" in it too), then search again. Then choose Contest size: Single entry.</div>';
+  const cell = st => `<td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${pct(st.trim)}</td><td class="n">${st.slatesBeat}/${st.slatesOf}</td>`;
+  const rows = X.pairs.slice(0, 15).map(p=>`<tr><td>${esc(noSc(V.sport, p.off.rules))}</td>${cell(p.off.st)}<td class="tiny">${p.same ? 'same lineups' : 'max '+p.on.rules.seCap+' per captain'}</td>${p.same ? '<td></td><td></td><td></td>' : cell(p.on.st)}</tr>`).join('');
+  const h = H => H.slates>=2 ? `${pct(H.roi)} vs ${pct(H.def.roi)} defaults, beat ${H.beat}/${H.of}` : 'needs 2+ slates';
+  return `<div class="small">Each setting with single-entry captains <b>free</b> next to the same setting with at most N single-entry lineups per captain on a slate. Only single-entry contests change, so choose Contest size: Single entry. Use doesn't set this one: type the number into the Picker's "SE max per captain" box (tick Single entry only to see it). Ranked by ${esc(methName(V.meth))}.${V.size!=='single' ? ' <b>Showing '+esc(V.size==='all' ? 'all contests' : sizeLabel(V.size))+'.</b>' : ''}</div>
+    <ul class="small"><li>The rule changed the lineups in ${X.diff} of ${X.pairs.length} pairs; with it <b>on</b> the setting ranked higher in ${X.onBetter} of those ${X.diff}.</li>
+    <li>Best with captains free: ${esc(txtRules(V.sport, X.bestOff.rules))} (${pct(X.bestOff.st.roi)} ROI, ${pct(X.bestOff.st.trim)} w/o best). Best with the rule on: ${esc(txtRules(V.sport, X.bestOn.rules))} (${pct(X.bestOn.st.roi)} ROI, ${pct(X.bestOn.st.trim)} w/o best).</li>
+    <li>Holdout choosing only among captains-free settings: ${h(X.Hoff)}. Only among rule-on settings: ${h(X.Hon)}.</li></ul>
+    <div class="tw"><table><thead><tr><th>Settings</th><th class="n">Free ROI</th><th class="n">Free w/o best</th><th class="n">Free beat</th><th></th><th class="n">On ROI</th><th class="n">On w/o best</th><th class="n">On beat</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function scLines(V, topN, out){
+  const X = cfCompare(V, 'seCap'); if(!X) return;
+  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, best contest ${st.pay>0?Math.round(st.jackpot*100)+'%':'-'}`;
+  const h = H => H.slates>=2 ? `${p0(H.roi)} vs defaults ${p0(H.def.roi)}, beat ${H.beat}/${H.of}` : '-';
+  out.push(`SE MAX PER CAPTAIN (free vs on, ranked by ${methName(V.meth)}): lineups changed in ${X.diff}/${X.pairs.length} pairs; on ranked higher in ${X.onBetter}/${X.diff}. Holdout only-free: ${h(X.Hoff)} | only-on: ${h(X.Hon)}.`);
+  out.push(`  best free: ${txtRules(FIND.sport, X.bestOff.rules)} | ${s(X.bestOff.st)}`);
+  out.push(`  best on:   ${txtRules(FIND.sport, X.bestOn.rules)} | ${s(X.bestOn.st)}`);
+  X.pairs.slice(0, topN).forEach((p,i)=>out.push(`  ${i+1}. ${noSc(FIND.sport, p.off.rules)} || FREE ${s(p.off.st)} || MAX ${p.on.rules.seCap}/CPT ${p.same ? 'same lineups' : s(p.on.st)}`));
 }
 function minSalTable(V){
   if(!V.msal || !V.msal.length) return '';
@@ -818,7 +843,7 @@ function exportText(meth){
   const F = FIND, g = F.grid || {}, out = [], V = viewOf(F, 'all', meth), ver = verdictOf(V);
   out.push(`BACKTEST ${F.sport} ${F.fmt==='classic' ? 'CLASSIC' : 'SHOWDOWN'} | site: ${siteName(V.site)} | lineups: ${F.mode==='max'?'contest max entries':'your entries'} | page ranking: ${methName(meth)} | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${F.results.length.toLocaleString()} settings searched (${V.cands.length.toLocaleString()} distinct results). ROI = est. payout / fees - 1 (13% rake model). "w/o best" = ROI with that setting's single most profitable contest removed.`);
-  out.push('Values: '+['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','ownSum','ownProd','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
+  out.push('Values: '+['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','ownSum','ownProd','seCap','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
   out.push(`Defaults: ${txtRules(F.sport, V.def)}`);
   out.push('', `== ALL CONTESTS == call: ${callOf(ver)}${ver.kind==='switch' ? txtRules(F.sport, ver.top.rules) : ''}`);
   viewLines(V, 10, out); if(F.fmt!=='classic') cfLines(V, 10, out);
@@ -832,7 +857,7 @@ function exportText(meth){
   for(const [sg] of BC.SIZES){ const W = viewOf(F, sg, meth); if(!W.defRows.length) continue; const v2 = verdictOf(W);
     if(W.defRows.length===V.defRows.length){ out.push('', `== ${sizeLabel(sg).toUpperCase()} == every contest is in this group, so it matches ALL CONTESTS.`); continue; }
     out.push('', `== ${sizeLabel(sg).toUpperCase()} == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`);
-    viewLines(W, 5, out); if(F.fmt!=='classic') cfLines(W, 5, out); }
+    viewLines(W, 5, out); if(F.fmt!=='classic'){ cfLines(W, 5, out); if(sg==='single') scLines(W, 10, out); } }
   if(F.fmt==='classic') for(const [gb] of BC.GAMES){ const W = viewOf(F, 'all', meth, gb); if(!W.defRows.length) continue; const v2 = verdictOf(W);
     if(W.defRows.length===V.defRows.length){ out.push('', `== ${gamesLabel(gb).toUpperCase()} == every slate has this many games, so it matches ALL CONTESTS.`); continue; }
     out.push('', `== ${gamesLabel(gb).toUpperCase()} (all contest sizes) == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`);
@@ -893,6 +918,9 @@ function fullJSON(meth){
     settings: V.cands.map(c=>({rules: c.rules, sameLineupSettings: c.same, totals: totals(c.st), perSlate: perSlate(c.agg), results: detail.has(c) ? perContest(c.rows) : undefined,
       rank: Object.fromEntries(BC.METHODS.map(([m])=>[m, T.by[m].list.indexOf(c)+1])), inAllThreeTop10: T.all3.includes(c) || undefined})),
     holdouts,
+    seMaxPerCaptain: (()=>{ const W = viewOf(F, 'single', meth); const X = W.defRows.length && F.fmt!=='classic' ? cfCompare(W, 'seCap') : null;
+      return X ? {pairsChanged: X.diff, pairs: X.pairs.length, onRankedHigher: X.onBetter, holdoutFree: {roi: X.Hoff.roi, defaultsRoi: X.Hoff.def.roi, slatesBeat: X.Hoff.beat, slates: X.Hoff.of}, holdoutOn: {roi: X.Hon.roi, defaultsRoi: X.Hon.def.roi, slatesBeat: X.Hon.beat, slates: X.Hon.of},
+        top: X.pairs.slice(0, 25).map(p=>({rules: {...p.off.rules, seCap: undefined}, seCap: p.on.rules.seCap, sameLineups: p.same, free: totals(p.off.st), on: totals(p.on.st)}))} : null; })(),
     captainFieldFloor: Object.fromEntries(['all', ...BC.SIZES.map(x=>x[0])].map(g=>{ const W = g==='all' ? V : viewOf(F, g, meth); const X = W.defRows.length ? cfCompare(W) : null;
       return [g, X ? {pairsChanged: X.diff, pairs: X.pairs.length, onRankedHigher: X.onBetter, holdoutOff: {roi: X.Hoff.roi, defaultsRoi: X.Hoff.def.roi, slatesBeat: X.Hoff.beat, slates: X.Hoff.of}, holdoutOn: {roi: X.Hon.roi, defaultsRoi: X.Hon.def.roi, slatesBeat: X.Hon.beat, slates: X.Hon.of},
         bestOff: {rules: X.bestOff.rules, totals: totals(X.bestOff.st)}, bestOn: {rules: X.bestOn.rules, totals: totals(X.bestOn.st)},

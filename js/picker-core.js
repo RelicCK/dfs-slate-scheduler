@@ -142,7 +142,8 @@ function pick(pool, ent, opt){
   let mm = memo.get(ent||null); if(!mm){ mm = {idf: identity(pool, ent), ps: new Map(), pid: new Map()}; memo.set(ent||null, mm); }
   const idf = mm.idf, key = idf.key, size = pool.slots.length;
   const N = Math.max(1, Math.floor(o.n));
-  const CC = Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
+  // capN: max lineups per captain as a count (single-entry captain rule); overrides capPct when set
+  const CC = Number(o.capN)>0 ? Math.floor(Number(o.capN)) : Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
   const maxShared = size - Math.max(0, Math.floor(o.uniques)); let curShared = maxShared;
   // per-player limits: your own max % (CPT and total), and optionally "field ownership + N points".
   // Limits round down, so a player never goes over the % you set.
