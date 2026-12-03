@@ -140,7 +140,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row" style="margin-top:10px"><button class="primary" id="run">Run backtest</button><button class="sm" id="reset">Picker defaults</button><button class="sm" id="clearRuns" hidden>Clear runs</button></div>
     <div class="prog" id="prog" hidden><i></i></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Each run adds a column, so you can change a rule and run again to compare. Your lineups are your real entries in the standings. Picker lineups are scored from the standings' player points and each one takes the place of one of your entries. Payouts are estimates (the Dupe Checker model: 13% rake, 20% paid), the same for both. The field rule needs the projections file; slates without one run with it off. Only DraftKings contests have standings in the ledger.</div>
+    <div class="note">Each run adds a column, so you can change a rule and run again to compare. Your lineups are your real entries in the standings. Picker lineups are scored from the standings' player points and each one takes the place of one of your entries. Payouts are estimates (the Dupe Checker model: 13% rake, 20% paid), the same for both. The field rule needs the projections file; slates without one run with it off.</div>
   </section>
 
   <section class="card">
@@ -168,10 +168,10 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
-<script src="js/dupe-core.js?v=23"></script>
+<script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=34"></script>
-<script src="js/ledger.js?v=14"></script>
-<script src="js/backtest-core.js?v=14"></script>
+<script src="js/ledger.js?v=15"></script>
+<script src="js/backtest-core.js?v=15"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -213,7 +213,7 @@ function eligible(){
   let withRes = 0, pending = 0;
   for(const [key, r] of Object.entries(L.slates)){
     const cs = Object.values(r.contests||{}), res = cs.filter(c=>c.result);
-    withRes += res.length; pending += cs.filter(c=>!c.result && !c.skip && r.site==='DK').length;
+    withRes += res.length; pending += cs.filter(c=>!c.result && !c.skip && (r.site==='DK' || r.site==='FD')).length;
     if(res.length && r.files && r.files.pool) slates.push({key, r, res});
   }
   slates.sort((a,b)=>a.r.date<b.r.date?-1:a.r.date>b.r.date?1:0);
