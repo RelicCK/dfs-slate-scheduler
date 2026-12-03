@@ -133,7 +133,8 @@ function ownStats(pool, key, own){
 function pctCut(vals, pct){ const v = [...vals].filter(x=>!isNaN(x)).sort((a,b)=>a-b); if(!v.length) return null; return v[Math.max(0, Math.min(v.length-1, Math.ceil(v.length*pct/100)-1))]; }
 const pctOn = v => v!=null && v!=='' && !isNaN(v) && Number(v)>0 && Number(v)<100;
 
-// Quality floor default: % of the best Top 1% a pick must reach (see pick)
+// Quality floor default: % of the 10th-best Top 1% a pick must reach (see pick)
+const QUALITY_RANK = 10; // quality floor reference: the 10th-best Top 1% in the pool (one or two outliers at the top don't count)
 const QUALITY = 60; // 25 in PR 62; 60 after MIN@LAC DK (50 lineups reached rank 2,123 at 38% of the best)
 function pick(pool, ent, opt){
   const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, sortBy:'top1', limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, cptField:null, own:null}, opt||{});
@@ -181,11 +182,16 @@ function pick(pool, ent, opt){
   }
   const ownOut = r => (sumCut!=null && OS.sum[r.i] > sumCut + 1e-9) || (prodCut!=null && OS.prod[r.i] > prodCut + 1e-9);
   const order = o.uFloor>0 || ms>0 || sumCut!=null || prodCut!=null ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms) && !ownOut(r)) : sorted;
-  // Quality floor: a lineup must have at least quality% of the best Top 1% left after the filters above. When the caps
+  // Quality floor: a lineup must have at least quality% of the 10th-best Top 1% left after the filters above. When the caps
   // and uniques run out of such lineups, the rule caps are loosened one lineup at a time before anything weaker is
   // taken (DEN-PHI FD: pick 15 was pool rank 4,779 at 0.06% vs 2.63% because Jokic, Maxey and Edgecombe hit 80%).
   const qPct = o.quality==null || o.quality==='' || isNaN(o.quality) ? QUALITY : Math.max(0, Number(o.quality));
-  let bestTop = -Infinity; for(const r of order) if(r.top1 > bestTop) bestTop = r.top1;
+  // The reference is the 10th-best Top 1% (QUALITY_RANK), not the single best, so one or two outlier lineups at the
+  // top of the pool don't push the floor up (a pool with fewer lineups uses its last one).
+  const qRank = Number(o.qualityRank)>0 ? Math.floor(Number(o.qualityRank)) : QUALITY_RANK, topK = [];
+  for(const r of order){ const v = r.top1; if(!(v > -Infinity) || (topK.length===qRank && v <= topK[qRank-1])) continue;
+    let j = topK.length < qRank ? topK.length : qRank-1; while(j>0 && topK[j-1] < v){ topK[j] = topK[j-1]; j--; } topK[j] = v; }
+  const bestTop = topK.length ? topK[topK.length-1] : -Infinity;
   const qMin = qPct>0 && bestTop>0 ? bestTop*qPct/100 : -Infinity;
   const good = qMin===-Infinity ? order : order.filter(r=>!(r.top1 < qMin)); // a lineup without a Top 1% is kept
   const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1), taken=new Set();
@@ -233,7 +239,7 @@ function pick(pool, ent, opt){
   if(picks.length<N && good.length<order.length) scan(order, 0, 'weak');
   return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, avoided, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf,
     ownSum: sumCut!=null ? Number(o.ownSum) : null, ownProd: prodCut!=null ? Number(o.ownProd) : null, ownSumCut: sumCut, ownProdCut: prodCut, ownProdOff: pctOn(o.ownProd) && prodCut==null,
-    quality:qPct, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak, twins};
+    quality:qPct, qualityRef: bestTop>0 ? bestTop : null, qualityRank:qRank, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak, twins};
 }
 
 function summarize(pool, ent, res){
@@ -370,6 +376,6 @@ function detectSport(poolName, pool, ent){
   return '';
 }
 
-const api = {QUALITY, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
+const api = {QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
