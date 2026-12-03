@@ -155,7 +155,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <div class="opts" id="gOpts"></div>
       <div class="row" style="margin-top:8px"><span class="small muted">Sort by</span><span id="gSort" class="row"></span></div>
       <div class="row" style="margin-top:8px"><button class="sm" id="gReset">Reset values</button></div>
-      <div class="note">Separate values with commas. "off" turns the field rule off. Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
+      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the best lineup's Top 1% every pick must stay (Picker default 60; 0 = off, the old behaviour). Your values are saved on this device only; Reset values goes back to the standard list. Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
     </details>
     <div class="small" id="gCount" style="margin-top:8px"></div>
     <div class="prog" id="fprog" hidden><i></i></div>
@@ -169,11 +169,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=23"></script>
 <script src="js/picker-core.js?v=33"></script>
 <script src="js/ledger.js?v=13"></script>
-<script src="js/backtest-core.js?v=11"></script>
+<script src="js/backtest-core.js?v=12"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['minSal','Min salary $'],['sort','Sort by']];
+const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['minSal','Min salary $'],['sort','Sort by']];
 const SORTS = [['top1','Top 1%'],['top01','Top 0.1%'],['roi','ROI']];
 const cfTxt = m => Number(m)===1 ? 'field own' : m+'x field own'; // captain cap floor
 const RUNS = []; // {label, rules, mode, rows, notes}
@@ -200,7 +200,7 @@ function saveRules(){ try{ localStorage.setItem('backtestRules', JSON.stringify(
 $('rules').addEventListener('input', saveRules); $('mode').onchange = saveRules;
 $('reset').onclick = ()=>{ try{ localStorage.removeItem('backtestRules'); }catch(e){} $('mode').value = 'entries'; renderRules(); };
 const ruleText = (sp, r) => { const d = Object.assign({}, BC.defaults(sp), r||{});
-  return `${sp}: captain ${d.cap}%${d.cptField ? ' (at least '+cfTxt(d.cptField)+')' : ''}, player ${d.player}%, ${d.uniques} uniques, floor ${d.floor||0}`+(d.fieldMult!=null||d.fieldPlus!=null ? ', field '+[d.fieldMult!=null?d.fieldMult+'x':'', d.fieldPlus!=null?'+'+d.fieldPlus+' pts':''].filter(Boolean).join(' / ')+' (floor '+d.fieldFloor+'%)' : ', no field rule')+(d.minSal ? ', min $'+Number(d.minSal).toLocaleString() : '')+(d.sort && d.sort!=='top1' ? ', sorted by '+((SORTS.find(x=>x[0]===d.sort)||[])[1]||d.sort) : ''); };
+  return `${sp}: captain ${d.cap}%${d.cptField ? ' (at least '+cfTxt(d.cptField)+')' : ''}, player ${d.player}%, ${d.uniques} uniques, floor ${d.floor||0}`+(d.fieldMult!=null||d.fieldPlus!=null ? ', field '+[d.fieldMult!=null?d.fieldMult+'x':'', d.fieldPlus!=null?'+'+d.fieldPlus+' pts':''].filter(Boolean).join(' / ')+' (floor '+d.fieldFloor+'%)' : ', no field rule')+(d.minSal ? ', min $'+Number(d.minSal).toLocaleString() : '')+(d.quality!=null ? ', quality floor '+d.quality+'%' : '')+(d.sort && d.sort!=='top1' ? ', sorted by '+((SORTS.find(x=>x[0]===d.sort)||[])[1]||d.sort) : ''); };
 
 // ---------- data ----------
 function eligible(){
@@ -353,9 +353,9 @@ function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML
 const kSal = v => '$'+(v/1000).toFixed(1).replace(/[.]0$/,'')+'K';
 const sortName = k => (SORTS.find(x=>x[0]===(k||'top1'))||[])[1] || k;
 const isClassic = () => !!(FIND && FIND.fmt==='classic');
-const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${isClassic() ? '' : r.cap+'%'+(r.cptField ? ' (≥ '+cfTxt(r.cptField)+')' : '')+' / '}${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`+(r.fieldFloor!=null && r.fieldFloor!==5 && r.fieldMult!=null ? ' ('+r.fieldFloor+'%)' : '')+(r.sort && r.sort!=='top1' ? ' / '+sortName(r.sort) : '')+(r.minSal ? ' / min '+kSal(r.minSal) : '');
-const DKEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','minSal','sort'];
-const norm = (k, v) => k==='floor' ? String(v||0) : k==='minSal' || k==='cptField' ? String(v||'') : k==='sort' ? (v||'top1') : String(v==null?'':v);
+const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${isClassic() ? '' : r.cap+'%'+(r.cptField ? ' (≥ '+cfTxt(r.cptField)+')' : '')+' / '}${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`+(r.fieldFloor!=null && r.fieldFloor!==5 && r.fieldMult!=null ? ' ('+r.fieldFloor+'%)' : '')+(r.sort && r.sort!=='top1' ? ' / '+sortName(r.sort) : '')+(r.minSal ? ' / min '+kSal(r.minSal) : '')+(r.quality!=null && r.quality!==window.PickerCore.QUALITY ? ' / quality '+r.quality+'%' : '');
+const DKEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','minSal','sort'];
+const norm = (k, v) => k==='quality' ? String(v==null ? window.PickerCore.QUALITY : v) : k==='floor' ? String(v||0) : k==='minSal' || k==='cptField' ? String(v||'') : k==='sort' ? (v||'top1') : String(v==null?'':v);
 // how many rules differ from the sport's defaults (ties go to the setting closest to the defaults)
 const dist = (sp, r) => { const d = BC.defaults(sp); return DKEYS.filter(k=>!(k==='fieldFloor' && r.fieldMult==null) && norm(k,d[k])!==norm(k,r[k])).length; };
 // readable settings, with what differs from the defaults in bold
@@ -370,7 +370,7 @@ function label(sp, r){
 }
 
 /* --- values to try (editable, saved on this device) --- */
-const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['minSal','Min salary $']];
+const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['minSal','Min salary $']];
 const MAX_SETTINGS = 20000;
 function gridSaved(){ try{ return JSON.parse(localStorage.getItem('findGrid')||'{}'); }catch(e){ return {}; } }
 function renderGrid(){
@@ -744,7 +744,7 @@ function exportText(meth){
   const F = FIND, g = F.grid || {}, out = [], V = viewOf(F, 'all', meth), ver = verdictOf(V);
   out.push(`BACKTEST ${F.sport} ${F.fmt==='classic' ? 'CLASSIC' : 'SHOWDOWN'} | lineups: ${F.mode==='max'?'contest max entries':'your entries'} | page ranking: ${methName(meth)} | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${F.results.length.toLocaleString()} settings searched (${V.cands.length.toLocaleString()} distinct results). ROI = est. payout / fees - 1 (13% rake model). "w/o best" = ROI with that setting's single most profitable contest removed.`);
-  out.push('Values: '+['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
+  out.push('Values: '+['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
   out.push(`Defaults: ${txtRules(F.sport, V.def)}`);
   out.push('', `== ALL CONTESTS == call: ${callOf(ver)}${ver.kind==='switch' ? txtRules(F.sport, ver.top.rules) : ''}`);
   viewLines(V, 10, out); if(F.fmt!=='classic') cfLines(V, 10, out);
@@ -839,8 +839,8 @@ $('fout').addEventListener('click', async ev=>{
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
   const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
   try{
-    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:7, oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), src:'backtest', at:Date.now()}));
-    const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null, sort:r.sort||null, cptField:r.cptField||null};
+    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:8, oQ:v(r.quality==null ? window.PickerCore.QUALITY : r.quality), oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), src:'backtest', at:Date.now()}));
+    const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null, sort:r.sort||null, cptField:r.cptField||null, quality:r.quality==null ? null : r.quality};
     localStorage.setItem('backtestRules', JSON.stringify(saved)); renderRules();
     $('useMsg').innerHTML = `<span class="good">Saved as your ${esc(sp)} Picker settings on this device (${esc(short(r))}). The Picker uses them for ${esc(sp)} slates; Reset rules there goes back to the built-in defaults. Do this on each device you pick on.</span>`;
     $('useMsg').scrollIntoView({block:'nearest'});

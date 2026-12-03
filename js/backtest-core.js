@@ -25,7 +25,7 @@ const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
-const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null};
+const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY};
 const SPORT = {NBA:{cap:25, player:80, floor:40, fieldMult:4}, NFL:{fieldMult:2}}; // same as picker.html SPORT_DEF
 const defaults = sp => Object.assign({}, BASE, SPORT[sp]||{});
 const RAKE = 13;
@@ -176,8 +176,8 @@ function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.
    Grid of Picker rules for one sport. Captain cap only matters on showdown slates and the field rule only
    with a projections file; identical Picker runs are reused, so those cost nothing extra.
    cptField: captain cap never below that multiple of the captain's projected ownership (null = off). */
-const GRID = {cptField:[null,1], cap:[25,35,50,75,100], player:[70,90,100], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4], fieldFloor:[5], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
-const GRID_KEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','sort'];
+const GRID = {cptField:[null,1], cap:[25,35,50,75,100], player:[70,90,100], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[PC.QUALITY], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
+const GRID_KEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','sort'];
 // every mix of the value lists in g (missing lists use GRID); minSal is tried separately on the best settings
 function grid(sport, g){
   const G = Object.assign({}, GRID, g||{}), out = [];
@@ -188,7 +188,7 @@ function grid(sport, g){
   return out;
 }
 const gridSize = g => GRID_KEYS.reduce((n,k)=>n*((g&&g[k]&&g[k].length) || GRID[k].length), 1);
-const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField].join('/');
+const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField, 'q'+(r.quality==null ? PC.QUALITY : r.quality)].join('/');
 // min salary floors tried on top of the best rule settings (DraftKings $50K cap)
 const MIN_SALS = GRID.minSal;
 // metric used to rank settings: 'roi' (fee-weighted) or 'median' (middle contest)
