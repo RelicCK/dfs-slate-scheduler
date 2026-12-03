@@ -67,13 +67,16 @@ function lineupPoints(row, slate, C){
 }
 function slotsPoints(slots, C){
   let pts = 0, missing = 0;
+  // FanDuel calls the 1.5x slot MVP
+  const cap = /MVP/.test((C.std && C.std.signature)||'') ? 'MVP' : 'CPT';
+  if(cap!=='CPT') slots = slots.map(s=>s.role==='CPT' ? {...s, role: cap} : s);
   // exact: the same lineup in the field
   const g = C.A.groups.get(DC.lineupKey(slots, s=>DC.normName(s.name)));
   if(g && g.points!==null) return {points: g.points, missing: 0};
   for(const s of slots){
     const n = DC.normName(s.name), hit = C.A.results.get(n+'|'+s.role);
     if(hit && hit.fpts!==null){ pts += hit.fpts; continue; }
-    if(s.role==='CPT'){ const fx = C.A.results.get(n+'|FLEX'); if(fx && fx.fpts!==null){ pts += Math.round(fx.fpts*1.5*100)/100; continue; } }
+    if(s.role===cap){ const fx = C.A.results.get(n+'|FLEX'); if(fx && fx.fpts!==null){ pts += Math.round(fx.fpts*1.5*100)/100; continue; } }
     missing++;
   }
   return {points: Math.round(pts*100)/100, missing};
@@ -92,7 +95,7 @@ function scoreSet(set, C, slate){
     if(String(e.contestId).trim()!==String(C.id)) continue;
     const ids = set.slots.map((_, j)=>String(e.cells[s0+j]==null?'':e.cells[s0+j]).trim());
     if(ids.some(x=>!x)) continue; // an entry Sim Savant left empty
-    const p = slotsPoints(set.slots.map((sl, j)=>({role: CAPS.includes(String(sl).toUpperCase()) ? 'CPT' : 'FLEX', name: names(ids[j])})), C);
+    const p = slotsPoints(set.slots.map((sl, j)=>({role: /^(CPT|MVP|CAPTAIN)\b/i.test(String(sl).trim()) ? 'CPT' : 'FLEX', name: names(ids[j])})), C);
     missing += p.missing; list.push(p);
   }
   if(!list.length) return null;
