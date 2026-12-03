@@ -154,11 +154,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="small">Rank by <select id="fRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating the defaults</option><option value="roi">Plain ROI</option></select></label>
       <button class="primary" id="find">Search</button>
     </div>
-    <details class="gbox" id="gBox"><summary>Values to try <span class="muted tiny" id="gSum"></span></summary>
+    <details class="gbox" id="gBox"><summary>Values to try for <span id="gFmtL">Showdown</span> <span class="muted tiny" id="gSum"></span></summary>
       <div class="opts" id="gOpts"></div>
       <div class="row" style="margin-top:8px"><span class="small muted">Sort by</span><span id="gSort" class="row"></span></div>
       <div class="row" style="margin-top:8px"><button class="sm" id="gReset">Reset values</button><button class="sm" id="gUndo" hidden>Undo reset</button><span class="muted tiny" id="gSync"></span></div>
-      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the 10th-best lineup's Top 1% every pick must stay (the 10th best, so one or two outliers at the top don't raise the bar) (Picker default 60; 0 = off, the old behaviour). Max sum own / product own = keep only the least-owned X% of the pool by summed or multiplied player ownership (50 = the less-owned half; "off" = no cap); a percentile of each slate's pool, so the same value works on a 2-game and a 10-game slate. Product own needs the slate's projections file. They're searched on classic slates only; a showdown search leaves them off. Your values are saved on this device, and on all your devices when Dupe Checker History sync is set up (the newest change wins); Reset values goes back to the standard list (it asks first, and Undo reset brings your values back). Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values; classic results are also split by number of games) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
+      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the 10th-best lineup's Top 1% every pick must stay (the 10th best, so one or two outliers at the top don't raise the bar) (Picker default 60; 0 = off, the old behaviour). Max sum own / product own = keep only the least-owned X% of the pool by summed or multiplied player ownership (50 = the less-owned half; "off" = no cap); a percentile of each slate's pool, so the same value works on a 2-game and a 10-game slate. Product own needs the slate's projections file. They're searched on classic slates only. Showdown and classic keep their own lists: the Slate type menu above picks which one you're editing (classic has no captain values, showdown no ownership caps). Your values are saved on this device, and on all your devices when Dupe Checker History sync is set up (the newest change wins); Reset values goes back to the standard list (it asks first, and Undo reset brings your values back). Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values; classic results are also split by number of games) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
     </details>
     <div class="small" id="gCount" style="margin-top:8px"></div>
     <div class="prog" id="fprog" hidden><i></i></div>
@@ -382,10 +382,20 @@ function label(sp, r){
   return parts.join(' · ');
 }
 
-/* --- values to try (editable, saved on this device) --- */
-const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own, pool % (classic)'],['ownProd','Max product own, pool % (classic)'],['minSal','Min salary $'],['seCap','SE max per captain (off, 1, 2; showdown)']];
+/* --- values to try (editable, saved on this device): showdown and classic each keep their own lists --- */
+const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own, pool %'],['ownProd','Max product own, pool %'],['minSal','Min salary $'],['seCap','SE max per captain (off, 1, 2)']];
+// knobs a format doesn't search are hidden: classic has no captain, showdown leaves the ownership caps off
+const GSKIP = {showdown: ['ownSum','ownProd'], classic: ['cap','cptField','seCap']};
+const knobsOf = fmt => GKNOBS.filter(([k])=>!GSKIP[fmt].includes(k));
 const MAX_SETTINGS = 20000;
-function gridSaved(){ try{ return JSON.parse(localStorage.getItem('findGrid')||'{}'); }catch(e){ return {}; } }
+const gFmt = () => $('fFmt').value;
+const gKey = (fmt, what) => 'findGrid'+(what||'')+':'+fmt;   // findGrid:showdown, findGridAt:classic, findGridPrev:showdown
+const lsGet = k => { try{ return localStorage.getItem(k); }catch(e){ return null; } };
+const lsSet = (k, v) => { try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k, v); }catch(e){} };
+// Once: the old single list (used for both types) becomes each type's own list
+for(const fmt of ['showdown','classic']) if(lsGet(gKey(fmt))==null && lsGet(gKey(fmt,'At'))==null && lsGet('findGrid')!=null){
+  lsSet(gKey(fmt), lsGet('findGrid')); lsSet(gKey(fmt,'At'), lsGet('findGridAt') || String(Date.now())); }
+function gridSaved(fmt){ try{ return JSON.parse(lsGet(gKey(fmt||gFmt()))||'{}'); }catch(e){ return {}; } }
 /* Once: a saved custom player cap list gets 20, 30 and 40 added (Dec 3, 2026), unless that would take the showdown
    search over the limit. pv marks a list that has been through this. */
 const PV = 2;
@@ -396,15 +406,17 @@ function migrateGrid(g){
   return out;
 }
 function renderGrid(){
-  const sv = gridSaved(), mg = migrateGrid(sv); if(mg) storeGrid(mg);
+  const fmt = gFmt(), sv = gridSaved(fmt), mg = migrateGrid(sv); if(mg) storeGrid(mg, fmt);
   const g = Object.assign({}, BC.GRID, mg || sv);
-  $('gOpts').innerHTML = GKNOBS.map(([k,l])=>`<label class="f">${l}<input type="text" data-g="${k}" value="${esc(g[k].map(v=>v==null?'off':v).join(', '))}" inputmode="text" autocomplete="off"></label>`).join('');
+  $('gFmtL').textContent = fmt==='classic' ? 'Classic' : 'Showdown';
+  $('gOpts').innerHTML = knobsOf(fmt).map(([k,l])=>`<label class="f">${l}<input type="text" data-g="${k}" value="${esc(g[k].map(v=>v==null?'off':v).join(', '))}" inputmode="text" autocomplete="off"></label>`).join('');
   $('gSort').innerHTML = SORTS.map(([k,t])=>`<label class="small"><input type="checkbox" data-gs="${k}"${g.sort.includes(k)?' checked':''}> ${t}</label>`).join('');
-  gridCount();
+  gUndoShow(); gridCount();
 }
-// read the value lists; bad entries are dropped and listed
+// read the value lists; bad entries are dropped and listed. Hidden knobs keep their saved lists.
 function readGrid(){
-  const g = {}, bad = [];
+  const g = {}, bad = [], sv = gridSaved();
+  for(const k of GSKIP[gFmt()]) if(sv[k]) g[k] = sv[k];
   $('gOpts').querySelectorAll('input[data-g]').forEach(i=>{ const k = i.dataset.g, out = [];
     for(const t of i.value.split(/[,\s]+/).filter(Boolean)){
       if(/^off$/i.test(t) && (k==='fieldMult' || k==='cptField' || k==='ownSum' || k==='ownProd' || k==='seCap')){ if(!out.includes(null)) out.push(null); continue; }
@@ -419,55 +431,57 @@ function readGrid(){
   g.pv = PV;
   return {g, bad};
 }
+// standard = the shown lists match the standard ones
+const isStandard = (g, fmt) => [...knobsOf(fmt).map(([k])=>k), 'sort'].every(k=>JSON.stringify(g[k]||BC.GRID[k])===JSON.stringify(BC.GRID[k]));
 // showdown or classic: saved on the slate (else told by its number of games); checked again on the pool when loaded
 const fmtOfRec = r => window.Ledger && Ledger.formatOf ? Ledger.formatOf(r) : 'showdown';
 function slatesFor(sp, fmt){ return eligible().slates.filter(x=>x.r.sport===sp && fmtOfRec(x.r)===fmt).length; }
 // classic slates have no captain (one captain value, the default); showdown leaves the ownership caps off
 const gridFor = (g, sport, fmt) => BC.gridFor(g, sport, fmt);
 function gridCount(){
-  const fmt = $('fFmt').value, {g: g0, bad} = readGrid(), g = gridFor(g0, $('fSport').value, fmt), n = BC.gridSize(g), ms = g.minSal.length*11, sl = slatesFor($('fSport').value, fmt);
+  const fmt = gFmt(), {g: g0, bad} = readGrid(), g = gridFor(g0, $('fSport').value, fmt), n = BC.gridSize(g), ms = g.minSal.length*11, sl = slatesFor($('fSport').value, fmt);
   let per = 6; try{ per = Number(localStorage.getItem('findMsPer')) || 6; }catch(e){}
   const sec = Math.round((n+ms+1)*Math.max(1,sl)*per/1000);
   const time = sec < 60 ? 'under a minute' : sec < 3600 ? 'about '+Math.round(sec/60)+' min' : 'about '+(sec/3600).toFixed(1)+' hours';
-  const same = JSON.stringify(Object.assign({}, BC.GRID, g0, {pv: undefined}))===JSON.stringify(BC.GRID);
-  $('gSum').textContent = '· '+n.toLocaleString()+' settings'+(same?' (standard)':' (custom)');
+  $('gSum').textContent = '· '+(fmt==='classic'?'classic':'showdown')+': '+n.toLocaleString()+' settings'+(isStandard(g0, fmt)?' (standard)':' (custom)');
   $('gCount').innerHTML = n > MAX_SETTINGS ? `<span class="warn">${n.toLocaleString()} settings is too many (limit ${MAX_SETTINGS.toLocaleString()}). Take some values out under "Values to try".</span>`
     : `${n.toLocaleString()} settings${ms?' + '+ms+' min salary runs':''} on ${sl||'no'} ${esc($('fSport').value)} ${fmt} slate${sl===1?'':'s'}: at most ${time}.`+(bad.length?` <span class="warn">Skipped: ${esc(bad.join(', '))}</span>`:'');
   $('find').disabled = busy || n > MAX_SETTINGS;
   return {g, n};
 }
-// Values to try sync across devices through the History sync repo (settings/find-grid.json); the newest change wins
-const GSYNC = 'find-grid', SS = window.SettingsSync;
-const gridAt = () => { try{ return Number(localStorage.getItem('findGridAt'))||0; }catch(e){ return 0; } };
-let gPushT = null;
-function storeGrid(g){ const at = Date.now(); try{ if(g) localStorage.setItem('findGrid', JSON.stringify(g)); else localStorage.removeItem('findGrid'); localStorage.setItem('findGridAt', String(at)); }catch(e){}
-  if(SS && SS.configured()){ clearTimeout(gPushT); gPushT = setTimeout(()=>{ $('gSync').textContent = ' Syncing…'; SS.push(GSYNC, g||null, at).then(ok=>{ $('gSync').textContent = ok ? ' Synced to your other devices.' : ' Not synced (check History sync).'; }); }, 1500); } }
-async function syncGrid(){
+// Values to try sync across devices through the History sync repo (settings/find-grid-showdown.json and
+// find-grid-classic.json; the old shared find-grid.json seeds both once); the newest change wins
+const GSYNC = fmt => 'find-grid-'+fmt, SS = window.SettingsSync;
+const gridAt = fmt => Number(lsGet(gKey(fmt,'At')))||0;
+const gPushT = {};
+function storeGrid(g, fmt){ const at = Date.now(); lsSet(gKey(fmt), g ? JSON.stringify(g) : null); lsSet(gKey(fmt,'At'), String(at));
+  if(SS && SS.configured()){ clearTimeout(gPushT[fmt]); gPushT[fmt] = setTimeout(()=>{ $('gSync').textContent = ' Syncing…'; SS.push(GSYNC(fmt), g||null, at).then(ok=>{ $('gSync').textContent = ok ? ' Synced to your other devices.' : ' Not synced (check History sync).'; }); }, 1500); } }
+async function syncGrid(fmt){
   if(!SS || !SS.configured()) return;
-  let remote = null; try{ remote = await SS.pull(GSYNC); }catch(e){ $('gSync').textContent = ' Could not reach the sync repo.'; return; }
-  const localRaw = (()=>{ try{ return localStorage.getItem('findGrid'); }catch(e){ return null; } })(), local = localRaw ? JSON.parse(localRaw) : null, at = gridAt();
-  if(!remote){ if(local){ const a = at || Date.now(); try{ localStorage.setItem('findGridAt', String(a)); }catch(e){} SS.push(GSYNC, local, a).then(ok=>{ if(ok) $('gSync').textContent = ' Synced to your other devices.'; }); } return; }
+  let remote = null; try{ remote = await SS.pull(GSYNC(fmt)); if(!remote) remote = await SS.pull('find-grid'); }catch(e){ $('gSync').textContent = ' Could not reach the sync repo.'; return; }
+  const localRaw = lsGet(gKey(fmt)), local = localRaw ? JSON.parse(localRaw) : null, at = gridAt(fmt);
+  if(!remote){ if(local){ const a = at || Date.now(); lsSet(gKey(fmt,'At'), String(a)); SS.push(GSYNC(fmt), local, a).then(ok=>{ if(ok) $('gSync').textContent = ' Synced to your other devices.'; }); } return; }
   // values typed before sync existed have no time: keep the bigger list of the two
   const newer = at ? remote.at > at : !local || BC.gridSize(remote.value||BC.GRID) >= BC.gridSize(local);
-  if(newer){ try{ if(remote.value) localStorage.setItem('findGrid', JSON.stringify(remote.value)); else localStorage.removeItem('findGrid'); localStorage.setItem('findGridAt', String(remote.at)); }catch(e){}
-    if(JSON.stringify(remote.value||null)!==JSON.stringify(local)){ renderGrid(); $('gUndo').hidden = true; $('gSync').textContent = ' Values from your other device.'; } }
-  else if(at > remote.at || !at){ const a = at || Date.now(); try{ localStorage.setItem('findGridAt', String(a)); }catch(e){} SS.push(GSYNC, local, a); }
+  if(newer){ lsSet(gKey(fmt), remote.value ? JSON.stringify(remote.value) : null); lsSet(gKey(fmt,'At'), String(remote.at));
+    if(JSON.stringify(remote.value||null)!==JSON.stringify(local) && fmt===gFmt()){ renderGrid(); $('gUndo').hidden = true; $('gSync').textContent = ' Values from your other device.'; } }
+  else if(at > remote.at || !at){ const a = at || Date.now(); lsSet(gKey(fmt,'At'), String(a)); SS.push(GSYNC(fmt), local, a); }
 }
+const syncGrids = () => Promise.all(['showdown','classic'].map(syncGrid));
 // Reset asks first and keeps the replaced values (on this device) so Undo reset can put them back
-const gPrev = () => { try{ return JSON.parse(localStorage.getItem('findGridPrev')||'null'); }catch(e){ return null; } };
-const gHas = () => { try{ return !!localStorage.getItem('findGrid'); }catch(e){ return false; } };
-const gUndoShow = () => { $('gUndo').hidden = !gPrev() || gHas(); };
-$('gBox').addEventListener('input', ()=>{ const {g} = readGrid(); storeGrid(g); gridCount(); $('gUndo').hidden = true; });
+const gPrev = fmt => { try{ return JSON.parse(lsGet(gKey(fmt,'Prev'))||'null'); }catch(e){ return null; } };
+const gHas = fmt => lsGet(gKey(fmt))!=null;
+function gUndoShow(){ const fmt = gFmt(); $('gUndo').hidden = !gPrev(fmt) || gHas(fmt); }
+$('gBox').addEventListener('input', ()=>{ const {g} = readGrid(); storeGrid(g, gFmt()); gridCount(); $('gUndo').hidden = true; });
 $('gReset').onclick = ()=>{
-  const cur = gHas() ? gridSaved() : null;
+  const fmt = gFmt(), cur = gHas(fmt) ? gridSaved(fmt) : null;
   if(cur){
-    if(!confirm('Replace your custom "Values to try" with the standard list?\n\nThis also changes them on your other devices. You can press "Undo reset" to get them back.')) return;
-    try{ localStorage.setItem('findGridPrev', JSON.stringify(cur)); }catch(e){}
+    if(!confirm('Replace your custom '+fmt+' "Values to try" with the standard list?\n\nThis also changes them on your other devices. You can press "Undo reset" to get them back.')) return;
+    lsSet(gKey(fmt,'Prev'), JSON.stringify(cur));
   }
-  storeGrid(null); renderGrid(); gUndoShow();
+  storeGrid(null, fmt); renderGrid();
 };
-$('gUndo').onclick = ()=>{ const p = gPrev(); if(!p) return; storeGrid(p); renderGrid(); $('gUndo').hidden = true; $('gSync').textContent = ' Your values are back.'; };
-gUndoShow();
+$('gUndo').onclick = ()=>{ const fmt = gFmt(), p = gPrev(fmt); if(!p) return; storeGrid(p, fmt); renderGrid(); $('gUndo').hidden = true; $('gSync').textContent = ' Your values are back.'; };
 
 let FIND = null;
 // number of games on a slate: saved with the entries file's Game Info, else read from a label like "5 games from 7:00 PM"
@@ -969,8 +983,8 @@ $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use
     $('useMsg').scrollIntoView({block:'nearest'});
   }catch(e){ $('useMsg').innerHTML = '<span class="warn">Could not save: '+esc(e.message)+'</span>'; }
 });
-renderSportPick(); renderGrid(); syncGrid();
-$('fSite').onchange = renderFind; $('fSize').onchange = renderFind; $('fGames').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = gridCount;
+renderSportPick(); renderGrid(); syncGrids();
+$('fSite').onchange = renderFind; $('fSize').onchange = renderFind; $('fGames').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = renderGrid;
 
 renderRules(); renderData();
 let shownSports = sportsInLedger().join();
