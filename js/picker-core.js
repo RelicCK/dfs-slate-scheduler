@@ -112,7 +112,7 @@ const SORTS = {
   roi: (a,b)=>dsc('roi')(a,b) || dsc('top1')(a,b) || a.i-b.i,
 };
 // Quality floor default: % of the best Top 1% a pick must reach (see pick)
-const QUALITY = 25;
+const QUALITY = 60; // 25 in PR 62; 60 after MIN@LAC DK (50 lineups reached rank 2,123 at 38% of the best)
 function pick(pool, ent, opt){
   const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, sortBy:'top1', limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, cptField:null, own:null}, opt||{});
   // identity, sort order and per-row player keys don't depend on the options: kept on the pool for repeat runs (Backtest search)
@@ -121,7 +121,7 @@ function pick(pool, ent, opt){
   const idf = mm.idf, key = idf.key, size = pool.slots.length;
   const N = Math.max(1, Math.floor(o.n));
   const CC = Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
-  const maxShared = size - Math.max(0, Math.floor(o.uniques));
+  const maxShared = size - Math.max(0, Math.floor(o.uniques)); let curShared = maxShared;
   // per-player limits: your own max % (CPT and total), and optionally "field ownership + N points".
   // Limits round down, so a player never goes over the % you set.
   const lim = pct => Math.max(0, Math.floor(N*pct/100 + 1e-9));
@@ -162,7 +162,7 @@ function pick(pool, ent, opt){
   // from each by the uniques rule (at least 1 player, a captain swap counts as 0); they don't count toward any cap.
   const avoidMax = o.avoidUniques!=null ? size - Math.max(1, Math.floor(o.avoidUniques)) : Math.min(maxShared, size-1);
   const avoid = (o.avoid||[]).filter(a=>a && a.length===size).map(a=>new Set(a.map(id=>key(String(id).trim()))));
-  let avoided = 0, relaxed = 0, overCap = 0, weak = 0;
+  let avoided = 0, relaxed = 0, overCap = 0, weak = 0, twins = 0;
   const scan = (rows, slack, tag) => {
     const capOk = k => { const [c,u] = capParts(k); return (cc.get(k)||0) < Math.min(u, slack>=N ? Infinity : c+slack); };
     const totOk = k => { const [c,u] = totParts(k); return (pc.get(k)||0) < Math.min(u, slack>=N ? Infinity : c+slack); };
@@ -177,12 +177,13 @@ function pick(pool, ent, opt){
       if(ps.some(p=>!totOk(p))) continue;
       // shared players with each earlier pick: count through each player's list of picks holding him
       let bad=false;
-      if(maxShared < ps.length){ const touched=[];
-        for(let q=0;q<ix.length;q++){ const L = withP[ix[q]]; if(!L) continue; for(let z=0;z<L.length;z++){ const j = L[z]; if(shared[j]===0) touched.push(j); if(++shared[j] > maxShared){ bad=true; break; } } if(bad) break; }
+      if(curShared < ps.length){ const touched=[];
+        for(let q=0;q<ix.length;q++){ const L = withP[ix[q]]; if(!L) continue; for(let z=0;z<L.length;z++){ const j = L[z]; if(shared[j]===0) touched.push(j); if(++shared[j] > curShared){ bad=true; break; } } if(bad) break; }
         for(const j of touched) shared[j]=0; }
       if(bad) continue;
       if(avoid.length && avoid.some(A=>{ let k=0; for(const p of s) if(A.has(p) && ++k > avoidMax) return true; return false; })){ if(!tag) avoided++; continue; }
-      if(tag==='over' && ((cap && (cc.get(cap)||0) >= capFor(cap)) || ps.some(p=>(pc.get(p)||0) >= totFor(p)))) overCap++;
+      if(tag==='twin') twins++;
+      else if(tag==='over' && ((cap && (cc.get(cap)||0) >= capFor(cap)) || ps.some(p=>(pc.get(p)||0) >= totFor(p)))) overCap++;
       if(tag==='weak') weak++;
       for(const q of ix){ (withP[q] || (withP[q]=[])).push(picks.length); }
       picks.push(r); pset.push(s); taken.add(r.i); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
@@ -191,11 +192,16 @@ function pick(pool, ent, opt){
   scan(good, 0, null);
   // short of lineups: loosen (quality 0 = off: the old behaviour, caps hold and you get fewer lineups)
   // short of lineups: loosen the rule caps (+1, +2, +4 ... lineups, then none) on the good lineups only
-  for(let sl=1; qPct>0 && picks.length<N && good.length>picks.length; sl = sl>=N ? Infinity : Math.min(N, sl*2)){ relaxed = sl; scan(good, sl, 'over'); if(sl===Infinity) break; }
+  const loosen = tag => { for(let sl=1; qPct>0 && picks.length<N && good.length>picks.length; sl = sl>=N ? Infinity : Math.min(N, sl*2)){ relaxed = Math.max(relaxed, sl); scan(good, sl, tag); if(sl===Infinity) break; } };
+  loosen('over');
+  // still short: with a small player pool the uniques rule is what runs out first (MIN@LAC DK, 50 lineups from ~12
+  // real players went down to rank 2,123). Good lineups 1 player apart beat weak ones; a captain swap of the same
+  // players still counts as 0, so never an exact copy.
+  if(qPct>0 && picks.length<N && curShared < size-1){ curShared = size-1; scan(good, 0, 'twin'); loosen('twin'); }
   // last resort, only when even uncapped good lineups can't be told apart by the uniques: the weaker ones, normal caps
   if(picks.length<N && good.length<order.length) scan(order, 0, 'weak');
   return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, avoided, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf,
-    quality:qPct, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak};
+    quality:qPct, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak, twins};
 }
 
 function summarize(pool, ent, res){
