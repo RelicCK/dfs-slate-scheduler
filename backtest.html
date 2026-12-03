@@ -148,6 +148,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="small">Sport <select id="fSport"></select></label>
       <label class="small">Slate type <select id="fFmt"><option value="showdown">Showdown</option><option value="classic">Classic</option></select></label>
       <label class="small">Contest size <select id="fSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
+      <label class="small" id="fGamesL" hidden>Games <select id="fGames"><option value="all">All classic slates</option><option value="2">2 games</option><option value="3-4">3-4 games</option><option value="5-7">5-7 games</option><option value="8+">8+ games</option></select></label>
       <label class="small">Rank by <select id="fRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating the defaults</option><option value="roi">Plain ROI</option></select></label>
       <button class="primary" id="find">Search</button>
     </div>
@@ -155,7 +156,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <div class="opts" id="gOpts"></div>
       <div class="row" style="margin-top:8px"><span class="small muted">Sort by</span><span id="gSort" class="row"></span></div>
       <div class="row" style="margin-top:8px"><button class="sm" id="gReset">Reset values</button><span class="muted tiny" id="gSync"></span></div>
-      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the best lineup's Top 1% every pick must stay (Picker default 60; 0 = off, the old behaviour). Your values are saved on this device, and on all your devices when Dupe Checker History sync is set up (the newest change wins); Reset values goes back to the standard list. Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
+      <div class="note">Separate values with commas. "off" turns the field rule off. Quality floor % = how close to the best lineup's Top 1% every pick must stay (Picker default 60; 0 = off, the old behaviour). Max sum own / product own = keep only the least-owned X% of the pool by summed or multiplied player ownership (50 = the less-owned half; "off" = no cap); a percentile of each slate's pool, so the same value works on a 2-game and a 10-game slate. Product own needs the slate's projections file. They're searched on classic slates only; a showdown search leaves them off. Your values are saved on this device, and on all your devices when Dupe Checker History sync is set up (the newest change wins); Reset values goes back to the standard list. Min salary floors are tried on top of the defaults and the 10 best settings. Captain cap only matters on showdown (a classic search skips the captain values; classic results are also split by number of games) and the field rule needs a projections file, so repeats of the same lineups are reused and run faster than the estimate. More values give luck more chances to look like skill, so go by the holdout check, not the top ROI.</div>
     </details>
     <div class="small" id="gCount" style="margin-top:8px"></div>
     <div class="prog" id="fprog" hidden><i></i></div>
@@ -167,15 +168,17 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=23"></script>
-<script src="js/picker-core.js?v=33"></script>
+<script src="js/picker-core.js?v=34"></script>
 <script src="js/ledger.js?v=13"></script>
-<script src="js/backtest-core.js?v=13"></script>
+<script src="js/backtest-core.js?v=14"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['minSal','Min salary $'],['sort','Sort by']];
+const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own (pool %)'],['ownProd','Max product own (pool %)'],['minSal','Min salary $'],['sort','Sort by']];
 const SORTS = [['top1','Top 1%'],['top01','Top 0.1%'],['roi','ROI']];
+// ownership caps: keep only the least-owned X% of the pool by summed / multiplied ownership
+const ownTxt = r => [r.ownSum ? 'sum own ≤ '+r.ownSum+'th pct' : '', r.ownProd ? 'product own ≤ '+r.ownProd+'th pct' : ''].filter(Boolean).join(', ');
 const cfTxt = m => Number(m)===1 ? 'field own' : m+'x field own'; // captain cap floor
 const RUNS = []; // {label, rules, mode, rows, notes}
 const textCache = new Map(); // file hash -> text
@@ -201,7 +204,7 @@ function saveRules(){ try{ localStorage.setItem('backtestRules', JSON.stringify(
 $('rules').addEventListener('input', saveRules); $('mode').onchange = saveRules;
 $('reset').onclick = ()=>{ try{ localStorage.removeItem('backtestRules'); }catch(e){} $('mode').value = 'entries'; renderRules(); };
 const ruleText = (sp, r) => { const d = Object.assign({}, BC.defaults(sp), r||{});
-  return `${sp}: captain ${d.cap}%${d.cptField ? ' (at least '+cfTxt(d.cptField)+')' : ''}, player ${d.player}%, ${d.uniques} uniques, floor ${d.floor||0}`+(d.fieldMult!=null||d.fieldPlus!=null ? ', field '+[d.fieldMult!=null?d.fieldMult+'x':'', d.fieldPlus!=null?'+'+d.fieldPlus+' pts':''].filter(Boolean).join(' / ')+' (floor '+d.fieldFloor+'%)' : ', no field rule')+(d.minSal ? ', min $'+Number(d.minSal).toLocaleString() : '')+(d.quality!=null ? ', quality floor '+d.quality+'%' : '')+(d.sort && d.sort!=='top1' ? ', sorted by '+((SORTS.find(x=>x[0]===d.sort)||[])[1]||d.sort) : ''); };
+  return `${sp}: captain ${d.cap}%${d.cptField ? ' (at least '+cfTxt(d.cptField)+')' : ''}, player ${d.player}%, ${d.uniques} uniques, floor ${d.floor||0}`+(d.fieldMult!=null||d.fieldPlus!=null ? ', field '+[d.fieldMult!=null?d.fieldMult+'x':'', d.fieldPlus!=null?'+'+d.fieldPlus+' pts':''].filter(Boolean).join(' / ')+' (floor '+d.fieldFloor+'%)' : ', no field rule')+(d.minSal ? ', min $'+Number(d.minSal).toLocaleString() : '')+(d.quality!=null ? ', quality floor '+d.quality+'%' : '')+(ownTxt(d) ? ', '+ownTxt(d) : '')+(d.sort && d.sort!=='top1' ? ', sorted by '+((SORTS.find(x=>x[0]===d.sort)||[])[1]||d.sort) : ''); };
 
 // ---------- data ----------
 function eligible(){
@@ -354,9 +357,9 @@ function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML
 const kSal = v => '$'+(v/1000).toFixed(1).replace(/[.]0$/,'')+'K';
 const sortName = k => (SORTS.find(x=>x[0]===(k||'top1'))||[])[1] || k;
 const isClassic = () => !!(FIND && FIND.fmt==='classic');
-const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${isClassic() ? '' : r.cap+'%'+(r.cptField ? ' (≥ '+cfTxt(r.cptField)+')' : '')+' / '}${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`+(r.fieldFloor!=null && r.fieldFloor!==5 && r.fieldMult!=null ? ' ('+r.fieldFloor+'%)' : '')+(r.sort && r.sort!=='top1' ? ' / '+sortName(r.sort) : '')+(r.minSal ? ' / min '+kSal(r.minSal) : '')+(r.quality!=null && r.quality!==window.PickerCore.QUALITY ? ' / quality '+r.quality+'%' : '');
-const DKEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','minSal','sort'];
-const norm = (k, v) => k==='quality' ? String(v==null ? window.PickerCore.QUALITY : v) : k==='floor' ? String(v||0) : k==='minSal' || k==='cptField' ? String(v||'') : k==='sort' ? (v||'top1') : String(v==null?'':v);
+const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${isClassic() ? '' : r.cap+'%'+(r.cptField ? ' (≥ '+cfTxt(r.cptField)+')' : '')+' / '}${r.player}% / ${r.uniques} / ${r.floor||0} / ${r.fieldMult==null?'off':r.fieldMult+'x'}`+(r.fieldFloor!=null && r.fieldFloor!==5 && r.fieldMult!=null ? ' ('+r.fieldFloor+'%)' : '')+(r.sort && r.sort!=='top1' ? ' / '+sortName(r.sort) : '')+(r.minSal ? ' / min '+kSal(r.minSal) : '')+(r.quality!=null && r.quality!==window.PickerCore.QUALITY ? ' / quality '+r.quality+'%' : '')+(r.ownSum ? ' / sum own '+r.ownSum+'%' : '')+(r.ownProd ? ' / prod own '+r.ownProd+'%' : '');
+const DKEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','minSal','sort','ownSum','ownProd'];
+const norm = (k, v) => k==='quality' ? String(v==null ? window.PickerCore.QUALITY : v) : k==='floor' ? String(v||0) : k==='minSal' || k==='cptField' || k==='ownSum' || k==='ownProd' ? String(v||'') : k==='sort' ? (v||'top1') : String(v==null?'':v);
 // how many rules differ from the sport's defaults (ties go to the setting closest to the defaults)
 const dist = (sp, r) => { const d = BC.defaults(sp); return DKEYS.filter(k=>!(k==='fieldFloor' && r.fieldMult==null) && norm(k,d[k])!==norm(k,r[k])).length; };
 // readable settings, with what differs from the defaults in bold
@@ -365,17 +368,29 @@ function label(sp, r){
   const d = BC.defaults(sp), b = (k, t) => norm(k,d[k])!==norm(k,r[k]) ? '<b>'+t+'</b>' : t;
   const parts = [...(isClassic() ? [] : [b('cap','Captain '+r.cap+'%')]), ...(!isClassic() && (r.cptField || d.cptField) ? [b('cptField', r.cptField ? 'Captain at least '+cfTxt(r.cptField) : 'No captain field floor')] : []), b('player','Player '+r.player+'%'), b('uniques',r.uniques+' uniques'), b('floor','Floor '+(r.floor||0)),
     b('fieldMult', r.fieldMult==null ? 'No field rule' : 'Field '+r.fieldMult+'x'+(r.fieldFloor!==d.fieldFloor ? ' (floor '+r.fieldFloor+'%)' : ''))];
+  if(r.ownSum || d.ownSum) parts.push(b('ownSum', r.ownSum ? 'Sum own ≤ '+r.ownSum+'th pct' : 'No sum own cap'));
+  if(r.ownProd || d.ownProd) parts.push(b('ownProd', r.ownProd ? 'Product own ≤ '+r.ownProd+'th pct' : 'No product own cap'));
   if(norm('sort',r.sort)!=='top1' || norm('sort',d.sort)!=='top1') parts.push(b('sort','Sort '+sortName(r.sort)));
   if(r.minSal || d.minSal) parts.push(b('minSal', r.minSal ? 'Min '+kSal(r.minSal) : 'No min salary'));
   return parts.join(' · ');
 }
 
 /* --- values to try (editable, saved on this device) --- */
-const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['minSal','Min salary $']];
+const GKNOBS = [['cap','Captain cap %'],['cptField','Captain at least x field (off, 1)'],['player','Player cap %'],['uniques','Uniques'],['floor','Uniqueness floor'],['fieldMult','Field multiple'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own, pool % (classic)'],['ownProd','Max product own, pool % (classic)'],['minSal','Min salary $']];
 const MAX_SETTINGS = 20000;
 function gridSaved(){ try{ return JSON.parse(localStorage.getItem('findGrid')||'{}'); }catch(e){ return {}; } }
+/* Once: a saved custom player cap list gets 20, 30 and 40 added (Dec 3, 2026), unless that would take the showdown
+   search over the limit. pv marks a list that has been through this. */
+const PV = 2;
+function migrateGrid(g){
+  if(!g || !g.player || g.pv>=PV) return null;
+  const add = [...new Set([20,30,40, ...g.player])].sort((a,b)=>a-b), out = {...g, player: add, pv: PV};
+  if(BC.gridSize(BC.gridFor(out, 'NFL', 'showdown')) > MAX_SETTINGS) out.player = g.player;
+  return out;
+}
 function renderGrid(){
-  const g = Object.assign({}, BC.GRID, gridSaved());
+  const sv = gridSaved(), mg = migrateGrid(sv); if(mg) storeGrid(mg);
+  const g = Object.assign({}, BC.GRID, mg || sv);
   $('gOpts').innerHTML = GKNOBS.map(([k,l])=>`<label class="f">${l}<input type="text" data-g="${k}" value="${esc(g[k].map(v=>v==null?'off':v).join(', '))}" inputmode="text" autocomplete="off"></label>`).join('');
   $('gSort').innerHTML = SORTS.map(([k,t])=>`<label class="small"><input type="checkbox" data-gs="${k}"${g.sort.includes(k)?' checked':''}> ${t}</label>`).join('');
   gridCount();
@@ -385,27 +400,28 @@ function readGrid(){
   const g = {}, bad = [];
   $('gOpts').querySelectorAll('input[data-g]').forEach(i=>{ const k = i.dataset.g, out = [];
     for(const t of i.value.split(/[,\s]+/).filter(Boolean)){
-      if(/^off$/i.test(t) && (k==='fieldMult' || k==='cptField')){ if(!out.includes(null)) out.push(null); continue; }
+      if(/^off$/i.test(t) && (k==='fieldMult' || k==='cptField' || k==='ownSum' || k==='ownProd')){ if(!out.includes(null)) out.push(null); continue; }
       let v = Number(t.replace(/[$%,]/g,'')); if(k==='minSal' && /k$/i.test(t)) v = Number(t.replace(/[$k]/gi,''))*1000;
       if(!isFinite(v) || v<0 || (k==='uniques' && v!==Math.floor(v))){ bad.push(t); continue; }
-      if(k==='minSal' && v===0) continue; if(k==='cptField' && v===0){ if(!out.includes(null)) out.push(null); continue; }
+      if(k==='minSal' && v===0) continue; if((k==='cptField' && v===0) || ((k==='ownSum' || k==='ownProd') && (v===0 || v>=100))){ if(!out.includes(null)) out.push(null); continue; }
       if(!out.includes(v)) out.push(v); }
     i.classList.toggle('bad', !out.length && k!=='minSal');
     g[k] = out.length || k==='minSal' ? out : BC.GRID[k]; });
   g.sort = [...$('gSort').querySelectorAll('input:checked')].map(i=>i.dataset.gs); if(!g.sort.length) g.sort = ['top1'];
+  g.pv = PV;
   return {g, bad};
 }
 // showdown or classic: saved on the slate (else told by its number of games); checked again on the pool when loaded
 const fmtOfRec = r => window.Ledger && Ledger.formatOf ? Ledger.formatOf(r) : 'showdown';
 function slatesFor(sp, fmt){ return eligible().slates.filter(x=>x.r.sport===sp && fmtOfRec(x.r)===fmt).length; }
-// classic slates have no captain: the search tries one captain value (the default), so it runs only the rest
-function gridFor(g, sport, fmt){ if(fmt!=='classic') return g; const d = BC.defaults(sport); return {...g, cap:[d.cap], cptField:[d.cptField==null ? null : d.cptField]}; }
+// classic slates have no captain (one captain value, the default); showdown leaves the ownership caps off
+const gridFor = (g, sport, fmt) => BC.gridFor(g, sport, fmt);
 function gridCount(){
   const fmt = $('fFmt').value, {g: g0, bad} = readGrid(), g = gridFor(g0, $('fSport').value, fmt), n = BC.gridSize(g), ms = g.minSal.length*11, sl = slatesFor($('fSport').value, fmt);
   let per = 6; try{ per = Number(localStorage.getItem('findMsPer')) || 6; }catch(e){}
   const sec = Math.round((n+ms+1)*Math.max(1,sl)*per/1000);
   const time = sec < 60 ? 'under a minute' : sec < 3600 ? 'about '+Math.round(sec/60)+' min' : 'about '+(sec/3600).toFixed(1)+' hours';
-  const same = JSON.stringify(Object.assign({}, BC.GRID, g0))===JSON.stringify(BC.GRID);
+  const same = JSON.stringify(Object.assign({}, BC.GRID, g0, {pv: undefined}))===JSON.stringify(BC.GRID);
   $('gSum').textContent = '· '+n.toLocaleString()+' settings'+(same?' (standard)':' (custom)');
   $('gCount').innerHTML = n > MAX_SETTINGS ? `<span class="warn">${n.toLocaleString()} settings is too many (limit ${MAX_SETTINGS.toLocaleString()}). Take some values out under "Values to try".</span>`
     : `${n.toLocaleString()} settings${ms?' + '+ms+' min salary runs':''} on ${sl||'no'} ${esc($('fSport').value)} ${fmt} slate${sl===1?'':'s'}: at most ${time}.`+(bad.length?` <span class="warn">Skipped: ${esc(bad.join(', '))}</span>`:'');
@@ -433,6 +449,9 @@ $('gBox').addEventListener('input', ()=>{ const {g} = readGrid(); storeGrid(g); 
 $('gReset').onclick = ()=>{ storeGrid(null); renderGrid(); };
 
 let FIND = null;
+// number of games on a slate: saved with the entries file's Game Info, else read from a label like "5 games from 7:00 PM"
+const gamesN = r => (r.games||[]).length || Number((/(\d+)\s+games/i.exec(r.label||'')||[])[1]) || 0;
+const gamesLabel = gb => gb==='all' ? 'All classic slates' : ((BC.GAMES.find(x=>x[0]===gb)||[])[1]||gb||'unknown games');
 async function loadItems(sport, fmt, say){
   // only this sport's slates of this type (a slate saved without a sport is read once to find out)
   const e = eligible(), items = [], notes = [], list = e.slates.filter(x=>(!x.r.sport || x.r.sport===sport) && (!x.r.format || x.r.format===fmt));
@@ -443,7 +462,7 @@ async function loadItems(sport, fmt, say){
       const s = await slateOf(r); if(s.skip){ continue; }
       if((s.sport||r.sport)!==sport || (s.pool.capIdx===0 ? 'showdown' : 'classic')!==fmt) continue;
       const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){} }
-      if(cs.length) items.push({key, r, s, cs, recs: Object.values(r.contests||{}), cache: new Map(), sets: await setsOf(r)});
+      if(cs.length) items.push({key, r, s, cs, recs: Object.values(r.contests||{}), cache: new Map(), sets: await setsOf(r), gb: fmt==='classic' ? BC.gamesGroup(gamesN(r)) : ''});
     }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
   }
   return {items, notes};
@@ -451,7 +470,7 @@ async function loadItems(sport, fmt, say){
 function scoreRows(items, rules, mode){
   const rows = [];
   for(const it of items){ if(it.cache.size > 4000) it.cache.clear(); // bound memory on big searches
-    for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.key, key: it.key+'|'+x.C.id, size: BC.sizeOf(x.C), played: x.played, picker: x.picker}); }
+    for(const x of BC.runSlate(it.s, it.cs, it.recs, rules, mode, it.cache)) rows.push({slate: it.key, key: it.key+'|'+x.C.id, size: BC.sizeOf(x.C), gb: it.gb, played: x.played, picker: x.picker}); }
   return rows;
 }
 // each saved Sim Savant set as a candidate: its lineups in the contests it has entries for (always "as played", so the lineup count is the set's)
@@ -460,7 +479,7 @@ function setCandidates(items){
   for(const [k] of (window.Ledger ? Ledger.SETS : [])){
     const rows = [];
     for(const it of items){ const st = it.sets.find(x=>x[0]===k); if(!st) continue;
-      for(const C of it.cs){ const sc = BC.scoreSet(st[1], C, it.s); if(sc && sc.n) rows.push({slate: it.key, key: it.key+'|'+C.id, size: BC.sizeOf(C), played: BC.playedOf(C), picker: sc}); } }
+      for(const C of it.cs){ const sc = BC.scoreSet(st[1], C, it.s); if(sc && sc.n) rows.push({slate: it.key, key: it.key+'|'+C.id, size: BC.sizeOf(C), gb: it.gb, played: BC.playedOf(C), picker: sc}); } }
     if(rows.length) out.push({rules: {set: k}, rows});
   }
   return out;
@@ -492,8 +511,8 @@ $('find').onclick = async ()=>{
       results.push({rules, rows}); if(i===0) msal.push({ms, rows});
       if(Date.now()-t0 > 120){ say(`Testing min salary on the top settings (${i+1} of ${base.length})…`, 0.97); await tick(); t0 = Date.now(); }
     }
-    FIND = {sport, fmt, mode, items: items.length, results, def, defRows, sets, msal, grid: g, slateInfo: items.map(it=>({key: it.key, date: it.r.date, label: it.r.label})),
-      contests: items.flatMap(it=>it.cs.map(C=>({key: it.key+'|'+C.id, slate: it.key, date: it.r.date, label: it.r.label, name: C.name||'Contest '+C.id, cid: C.id, size: BC.sizeOf(C), maxN: C.maxN, fee: C.free ? 0 : C.fee, field: C.std.entries.length, yours: C.entries})))};
+    FIND = {sport, fmt, mode, items: items.length, results, def, defRows, sets, msal, grid: g, slateInfo: items.map(it=>({key: it.key, date: it.r.date, label: it.r.label, games: gamesN(it.r)||null, gb: it.gb||null})),
+      contests: items.flatMap(it=>it.cs.map(C=>({key: it.key+'|'+C.id, slate: it.key, date: it.r.date, label: it.r.label, name: C.name||'Contest '+C.id, cid: C.id, size: BC.sizeOf(C), gb: it.gb||null, maxN: C.maxN, fee: C.free ? 0 : C.fee, field: C.std.entries.length, yours: C.entries})))};
     say('', 1); renderFind();
   }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('run').disabled = false; gridCount(); setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
@@ -501,8 +520,9 @@ $('find').onclick = async ()=>{
 
 /* --- results --- */
 // the search limited to one contest-size group, with per-slate totals, grouped by identical results
-function viewOf(F0, g, meth){
-  const keep = rows => g==='all' ? rows : rows.filter(x=>x.size===g);
+// gb: classic slates with that many games only ('all' = every slate)
+function viewOf(F0, g, meth, gb='all'){
+  const keep = rows => g==='all' && gb==='all' ? rows : rows.filter(x=>(g==='all' || x.size===g) && (gb==='all' || x.gb===gb));
   const defRows = keep(F0.defRows), defAgg = BC.slateAgg(defRows), groups = new Map();
   for(const R of F0.results){ const rows = keep(R.rows), agg = BC.slateAgg(rows), st = BC.aggStats(agg, defAgg);
     const k = st.pay.toFixed(6)+'|'+st.cost.toFixed(6)+'|'+st.slatesBeat, d = dist(F0.sport, R.rules), G = groups.get(k);
@@ -512,7 +532,7 @@ function viewOf(F0, g, meth){
   cands.sort((a,b)=>score(b)-score(a) || a.d-b.d);
   const H = BC.holdout(cands, defAgg, meth, tie);
   const picks = new Map(); for(const p of H.picks) picks.set(p.c, (picks.get(p.c)||0)+1);
-  return {...F0, meth, size: g, defRows, defAgg, dst: BC.aggStats(defAgg, defAgg), cands, H, picks, tie,
+  return {...F0, meth, size: g, gb, defRows, defAgg, dst: BC.aggStats(defAgg, defAgg), cands, H, picks, tie,
     msal: (F0.msal||[]).map(m=>({ms:m.ms, rows:keep(m.rows)})), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length)};
 }
 // the call: switch or keep, and how sure
@@ -533,8 +553,8 @@ const jackTag = st => st.jackpot >= 0.5 && st.pay > st.cost ? ` <span class="tag
 const useBtn = (rules, primary) => isClassic() ? '' : `<button class="sm${primary?' primary':''}" data-use="${esc(JSON.stringify(rules))}">Use</button>`;
 function renderFind(){
   if(!FIND) return; sizeOptions();
-  const V = viewOf(FIND, $('fSize').value || 'all', $('fRank').value || 'robust');
-  const sizeLbl = (V.fmt==='classic' ? ' classic' : ' showdown')+(V.size==='all' ? '' : ' '+((BC.SIZES.find(x=>x[0]===V.size)||[])[1]||'').toLowerCase());
+  const V = viewOf(FIND, $('fSize').value || 'all', $('fRank').value || 'robust', FIND.fmt==='classic' ? $('fGames').value || 'all' : 'all');
+  const sizeLbl = (V.fmt==='classic' ? ' classic'+(V.gb!=='all' ? ' '+gamesLabel(V.gb) : '') : ' showdown')+(V.size==='all' ? '' : ' '+((BC.SIZES.find(x=>x[0]===V.size)||[])[1]||'').toLowerCase());
   if(!V.defRows.length){ $('fout').innerHTML = `<div class="small" style="margin-top:8px">No ${esc(V.sport)}${esc(sizeLbl)} contests in this search.</div>`; return; }
   const you = BC.summarize(V.defRows, 'played'), H = V.H, ver = verdictOf(V), top = ver.top;
   const vsDef = (a, b) => a==null || b==null ? '' : ` (${a>=b?'+':''}${Math.round((a-b)*100)} pts vs defaults)`;
@@ -577,7 +597,8 @@ function renderFind(){
   const fold = (title, html) => html ? `<details class="more"><summary>${title}</summary>${html}</details>` : '';
   const exp = `<div class="row" style="margin-top:12px"><button class="sm primary" data-exp="copy">Copy results</button><button class="sm" data-exp="csv">Per-contest CSV</button><button class="sm" data-exp="json">Full data (JSON)</button><span class="tiny muted">Each covers every contest size and all three rankings, whatever is selected above. Copy is a summary to paste into the chat; the files carry every contest and setting.</span></div><div class="msg" id="expMsg"></div>`;
   $('fout').innerHTML = exp + verdict + small + methods + table +
-    (V.size==='all' ? fold('By contest size', sizeOverview(FIND, V.meth)) : '') +
+    (V.size==='all' && V.gb==='all' ? fold('By contest size', sizeOverview(FIND, V.meth)) : '') +
+    (V.fmt==='classic' && V.gb==='all' ? fold('By number of games', gamesOverview(FIND, V.meth, V.size)) : '') +
     (V.fmt==='classic' ? `<div class="note">Classic slates have no captain, so the captain values aren't searched. The Picker keeps one setting per sport, used for showdown and classic alike, so there's no Use button here: a classic result would change your showdown rules too.</div>` : fold('Captain cap at least field ownership: on vs off', cfTable(V))) +
     fold('Min salary', minSalTable(V)) +
     fold('Sim Savant sets vs the rules', setsVsRules(V));
@@ -586,8 +607,21 @@ function renderFind(){
 function sizeOptions(){
   const F0 = FIND, cur = $('fSize').value || 'all';
   if(!F0 || !BC.SIZES) return;
+  $('fGamesL').hidden = F0.fmt!=='classic';
+  if(F0.fmt==='classic'){ const gc = $('fGames').value || 'all', sl = gb => new Set(F0.defRows.filter(x=>gb==='all' || x.gb===gb).map(x=>x.slate)).size;
+    $('fGames').innerHTML = [['all','All classic slates']].concat(BC.GAMES).map(([gb, l])=>`<option value="${gb}"${gb===gc?' selected':''}${gb!=='all' && !sl(gb)?' disabled':''}>${esc(l)} (${sl(gb)} slate${sl(gb)===1?'':'s'})</option>`).join(''); }
   const n = g => new Set(F0.defRows.filter(x=>g==='all' || x.size===g).map(x=>x.key)).size;
   $('fSize').innerHTML = [['all','All contests']].concat(BC.SIZES).map(([g, l])=>`<option value="${g}"${g===cur?' selected':''}${g!=='all' && !n(g)?' disabled':''}>${esc(l)} (${n(g)})</option>`).join('');
+}
+// classic: one line per number-of-games group (within the chosen contest size)
+function gamesOverview(F0, meth, size){
+  const rowsH = BC.GAMES.map(([gb, l])=>{ const V = viewOf(F0, size||'all', meth, gb); if(!V.defRows.length) return '';
+    const ver = verdictOf(V), y = BC.summarize(V.defRows,'played');
+    const call = ver.kind==='switch' ? '<b>Switch</b> ('+ver.conf.toLowerCase()+'): '+label(F0.sport, ver.top.rules) : ver.kind==='few' ? 'Not enough slates' : 'Keep defaults';
+    return `<tr><td>${esc(l)}<span class="tiny">${y.contests} contest${y.contests===1?'':'s'}, ${V.H.slates} slate${V.H.slates===1?'':'s'}</span></td><td>${call}</td><td class="n"><b class="${cls(V.H.roi)}">${pct(V.H.roi)}</b></td><td class="n">${pct(V.H.def.roi)}</td><td class="n">${pct(y.roi)}</td></tr>`; }).join('');
+  const unk = F0.defRows.filter(x=>!x.gb).length;
+  return rowsH ? `<div class="tw"><table><thead><tr><th>Slate</th><th>Call</th><th class="n">Holdout ROI</th><th class="n">Defaults</th><th class="n">You</th></tr></thead><tbody>${rowsH}</tbody></table></div>
+    <div class="note">The same check run on each slate length alone. Short slates are chalkier and reward different rules from a main slate, so a setting can win on one and lose on the other. Choose one in "Games" for its full ranking.${unk ? ' '+unk+' contest'+(unk===1?' is':'s are')+' on slates whose number of games isn\'t known (saved without an entries file).' : ''}</div>` : '';
 }
 // one line per contest size: the call there
 function sizeOverview(F0, meth){
@@ -762,7 +796,7 @@ function exportText(meth){
   const F = FIND, g = F.grid || {}, out = [], V = viewOf(F, 'all', meth), ver = verdictOf(V);
   out.push(`BACKTEST ${F.sport} ${F.fmt==='classic' ? 'CLASSIC' : 'SHOWDOWN'} | lineups: ${F.mode==='max'?'contest max entries':'your entries'} | page ranking: ${methName(meth)} | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${F.results.length.toLocaleString()} settings searched (${V.cands.length.toLocaleString()} distinct results). ROI = est. payout / fees - 1 (13% rake model). "w/o best" = ROI with that setting's single most profitable contest removed.`);
-  out.push('Values: '+['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
+  out.push('Values: '+['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','ownSum','ownProd','sort','minSal'].filter(k=>g[k]).map(k=>k+' '+g[k].map(v=>v==null?'off':v).join('/')).join('; '));
   out.push(`Defaults: ${txtRules(F.sport, V.def)}`);
   out.push('', `== ALL CONTESTS == call: ${callOf(ver)}${ver.kind==='switch' ? txtRules(F.sport, ver.top.rules) : ''}`);
   viewLines(V, 10, out); if(F.fmt!=='classic') cfLines(V, 10, out);
@@ -775,12 +809,16 @@ function exportText(meth){
     if(W.defRows.length===V.defRows.length){ out.push('', `== ${sizeLabel(sg).toUpperCase()} == every contest is in this group, so it matches ALL CONTESTS.`); continue; }
     out.push('', `== ${sizeLabel(sg).toUpperCase()} == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`);
     viewLines(W, 5, out); if(F.fmt!=='classic') cfLines(W, 5, out); }
+  if(F.fmt==='classic') for(const [gb] of BC.GAMES){ const W = viewOf(F, 'all', meth, gb); if(!W.defRows.length) continue; const v2 = verdictOf(W);
+    if(W.defRows.length===V.defRows.length){ out.push('', `== ${gamesLabel(gb).toUpperCase()} == every slate has this many games, so it matches ALL CONTESTS.`); continue; }
+    out.push('', `== ${gamesLabel(gb).toUpperCase()} (all contest sizes) == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`);
+    viewLines(W, 5, out); }
   // per slate and per contest
   const T = threeWays(V), tops = BC.METHODS.map(([m])=>T.by[m].list[0]), youAgg = BC.slateAgg(V.defRows.map(x=>({...x, picker:x.played})));
   out.push('', 'PER SLATE: defaults | you | top by '+BC.METHODS.map(([m])=>methName(m)).join(' | top by ')+' | contests');
   const r = a => a && a.cost ? p0(a.pay/a.cost-1) : '-';
   for(const s of (F.slateInfo||[])){ const d = V.defAgg.get(s.key); if(!d) continue;
-    out.push(`- ${s.date} ${s.label}: ${r(d)} | ${r(youAgg.get(s.key))} | ${tops.map(c=>r(c && c.agg.get(s.key))).join(' | ')} | ${d.contests}`); }
+    out.push(`- ${s.date} ${s.label}${s.gb ? ' ['+gamesLabel(s.gb)+']' : ''}: ${r(d)} | ${r(youAgg.get(s.key))} | ${tops.map(c=>r(c && c.agg.get(s.key))).join(' | ')} | ${d.contests}`); }
   const byKey = c => new Map((c ? c.rows : []).map(x=>[x.key, x.picker])), tm = tops.map(byKey), dm = byKey({rows:V.defRows});
   const sm = V.sets.map(S=>[S.rules.set, byKey(S)]);
   out.push('', 'PER CONTEST: date slate | contest | size | max entries | fee | your entries | field || defaults | you | top by each ranking (same order) || sets present');
@@ -814,14 +852,16 @@ function fullJSON(meth){
   const totals = st => ({roi: st.roi, roiWithoutBest: st.trim, slatesBeatDefaults: st.slatesBeat, slates: st.slatesOf, top1: st.top1, contests: st.contests, bestContestShare: st.jackpot});
   const detail = new Set([...BC.METHODS.flatMap(([m])=>T.by[m].list.slice(0,25)), ...T.all3]);
   const holdouts = {};
-  for(const g of ['all', ...BC.SIZES.map(x=>x[0])]){ const W = g==='all' ? V : viewOf(F, g, meth); if(!W.defRows.length) continue; const TW = threeWays(W);
+  const gkeys = ['all', ...BC.SIZES.map(x=>x[0]), ...(F.fmt==='classic' ? BC.GAMES.map(x=>'games:'+x[0]) : [])];
+  const viewG = g => g==='all' ? V : /^games:/.test(g) ? viewOf(F, 'all', meth, g.slice(6)) : viewOf(F, g, meth);
+  for(const g of gkeys){ const W = viewG(g); if(!W.defRows.length) continue; const TW = threeWays(W);
     holdouts[g] = Object.fromEntries(BC.METHODS.map(([m])=>{ const h = TW.by[m].H, v = TW.by[m].ver;
       return [m, {call: v.kind, confidence: v.conf||null, top: v.top ? v.top.rules : null, roi: h.roi, defaultsRoi: h.def.roi, slatesBeat: h.beat, slates: h.of, picks: h.picks.map(p=>({slate: p.slate, rules: p.c.rules}))}]; }));
     const h2 = setsH2H(W, meth); if(h2 && h2.contests) holdouts[g].rulesAndSets = {contests: h2.contests, roi: h2.H.roi, defaultsRoi: h2.H.def.roi, slatesBeat: h2.H.beat, slates: h2.H.of, setPicks: h2.setPicks, setRanks: Object.fromEntries(h2.sets.map(c=>[c.rules.set, h2.rankOf(c)])), of: h2.ranked.length}; }
   return JSON.stringify({
     format: 'dfs-backtest-search', version: 1, made: new Date().toISOString(),
     legend: {result: '[lineups, fees, est. payout, top 1% finishes, best rank]', slateResult: '[est. payout, fees, top 1% finishes, contests]', roi: 'payout / fees - 1, 13% rake model'},
-    sport: F.sport, slateType: F.fmt || 'showdown', mode: F.mode, ranking: meth, grid: F.grid, defaults: V.def, sizes: BC.SIZES,
+    sport: F.sport, slateType: F.fmt || 'showdown', mode: F.mode, ranking: meth, grid: F.grid, defaults: V.def, sizes: BC.SIZES, gameGroups: F.fmt==='classic' ? BC.GAMES : undefined,
     slates: F.slateInfo, contests: F.contests,
     defaults_results: perContest(V.defRows), you: Object.fromEntries(V.defRows.map(x=>[x.key, res(x.played)])),
     sets: V.sets.map(S=>({set: S.rules.set, name: setName(S.rules.set), results: perContest(S.rows)})),
@@ -857,15 +897,15 @@ $('fout').addEventListener('click', async ev=>{
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
   const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
   try{
-    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:9, oQ:v(r.quality==null ? window.PickerCore.QUALITY : r.quality), oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), src:'backtest', at:Date.now()}));
-    const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null, sort:r.sort||null, cptField:r.cptField||null, quality:r.quality==null ? null : r.quality};
+    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:9, oQ:v(r.quality==null ? window.PickerCore.QUALITY : r.quality), oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), oOS:v(r.ownSum), oOP:v(r.ownProd), src:'backtest', at:Date.now()}));
+    const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null, sort:r.sort||null, cptField:r.cptField||null, quality:r.quality==null ? null : r.quality, ownSum:r.ownSum||null, ownProd:r.ownProd||null};
     localStorage.setItem('backtestRules', JSON.stringify(saved)); renderRules();
     $('useMsg').innerHTML = `<span class="good">Saved as your ${esc(sp)} Picker settings on this device (${esc(short(r))}). The Picker uses them for ${esc(sp)} slates; Reset rules there goes back to the built-in defaults. Do this on each device you pick on.</span>`;
     $('useMsg').scrollIntoView({block:'nearest'});
   }catch(e){ $('useMsg').innerHTML = '<span class="warn">Could not save: '+esc(e.message)+'</span>'; }
 });
 renderSportPick(); renderGrid(); syncGrid();
-$('fSize').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = gridCount;
+$('fSize').onchange = renderFind; $('fGames').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = gridCount;
 
 renderRules(); renderData();
 let shownSports = sportsInLedger().join();

@@ -25,7 +25,7 @@ const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
-const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY};
+const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY, ownSum:null, ownProd:null};
 const SPORT = {NBA:{cap:25, player:80, floor:40, fieldMult:4}, NFL:{cap:25, uniques:1, floor:10, fieldMult:2}}; // same as picker.html SPORT_DEF
 const defaults = sp => Object.assign({}, BASE, SPORT[sp]||{});
 const RAKE = 13;
@@ -119,6 +119,7 @@ function pickOpts(slate, rules, n){
   const fieldOn = slate.own && (r.fieldMult!=null || r.fieldPlus!=null);
   return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0, sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
     cptField: slate.own && slate.pool.capIdx===0 && r.cptField!=null && r.cptField!=='' && Number(r.cptField)>0 ? Number(r.cptField) : null,
+    ownSum: r.ownSum==null || r.ownSum==='' ? null : Number(r.ownSum), ownProd: slate.own && r.ownProd!=null && r.ownProd!=='' ? Number(r.ownProd) : null,
     limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own};
 }
 
@@ -126,7 +127,7 @@ function pickOpts(slate, rules, n){
    allRecs: every contest record on the slate (for the hand-out order in "entries" mode).
    cache (optional Map): reuses Picker runs whose effective options are the same (settings search).
    Returns [{contest C, played, picker, missing, fieldRule}] */
-function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField, o.quality].join('|'); }
+function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField, o.quality, o.ownSum==null ? '-' : o.ownSum, o.ownProd==null ? '-' : o.ownProd].join('|'); }
 function pickCached(slate, o, cache){
   if(!cache) return PC.pick(slate.pool, slate.ent, o);
   const k = effKey(slate, o); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
@@ -175,9 +176,11 @@ function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.
 /* ---------- settings search ----------
    Grid of Picker rules for one sport. Captain cap only matters on showdown slates and the field rule only
    with a projections file; identical Picker runs are reused, so those cost nothing extra.
-   cptField: captain cap never below that multiple of the captain's projected ownership (null = off). */
-const GRID = {cptField:[null,1], cap:[25,35,50,75,100], player:[70,90,100], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[PC.QUALITY], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
-const GRID_KEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','sort'];
+   cptField: captain cap never below that multiple of the captain's projected ownership (null = off).
+   ownSum / ownProd: keep only the least-owned X% of the pool by summed / multiplied ownership (null = off); searched on
+   classic only (showdown searches leave them off, which keeps showdown at the old size x2 for the player values). */
+const GRID = {cptField:[null,1], cap:[25,35,50,75,100], player:[20,30,40,70,90,100], ownSum:[null,75,50], ownProd:[null,75,50], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[PC.QUALITY], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
+const GRID_KEYS = ['cap','cptField','player','ownSum','ownProd','uniques','floor','fieldMult','fieldFloor','quality','sort'];
 // every mix of the value lists in g (missing lists use GRID); minSal is tried separately on the best settings
 function grid(sport, g){
   const G = Object.assign({}, GRID, g||{}), out = [];
@@ -187,8 +190,13 @@ function grid(sport, g){
   rec(0, {});
   return out;
 }
+/* The lists a search actually runs: classic has no captain (one captain value, the default); showdown leaves the
+   ownership caps off. */
+function gridFor(g, sport, fmt){ const G = Object.assign({}, GRID, g||{});
+  if(fmt==='classic'){ const d = defaults(sport); return {...G, cap:[d.cap], cptField:[d.cptField==null ? null : d.cptField]}; }
+  return {...G, ownSum:[null], ownProd:[null]}; }
 const gridSize = g => GRID_KEYS.reduce((n,k)=>n*((g&&g[k]&&g[k].length) || GRID[k].length), 1);
-const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField, 'q'+(r.quality==null ? PC.QUALITY : r.quality)].join('/');
+const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField, 'q'+(r.quality==null ? PC.QUALITY : r.quality), r.ownSum==null?'so-off':'so'+r.ownSum, r.ownProd==null?'po-off':'po'+r.ownProd].join('/');
 // min salary floors tried on top of the best rule settings (DraftKings $50K cap)
 const MIN_SALS = GRID.minSal;
 // metric used to rank settings: 'roi' (fee-weighted) or 'median' (middle contest)
@@ -263,8 +271,11 @@ function holdout(cands, defAgg, method, tie){
 
 /* Contest size groups: single entry (max 1 entry per user), then multi-entry by field size. */
 const SIZES = [['single','Single entry'], ['small','Small multi-entry (under 5,000 entries)'], ['large','Large GPP (5,000+ entries)']];
+/* Classic slates by number of games: short slates are chalkier and play differently from a main slate. */
+const GAMES = [['2','2 games'], ['3-4','3-4 games'], ['5-7','5-7 games'], ['8+','8+ games']];
+function gamesGroup(n){ n = Number(n)||0; return n<=1 ? '' : n===2 ? '2' : n<=4 ? '3-4' : n<=7 ? '5-7' : '8+'; }
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

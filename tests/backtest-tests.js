@@ -45,7 +45,7 @@ t('leave one out: slate A judged by B (set wins B), slate B by A (rules win A)',
 const fake = (maxN, n) => ({maxN, std:{entries:{length:n}}});
 t('contest size groups', B.sizeOf(fake(1, 90000))==='single' && B.sizeOf(fake(20, 4999))==='small' && B.sizeOf(fake(150, 5000))==='large');
 // editable grid
-t('grid: default size 1080 (captain field floor off/1), custom lists multiply', B.grid('NFL').length===1080 && B.gridSize({})===1080 && B.grid('NFL').filter(r=>r.cptField===1).length===540 && B.grid('NFL',{cap:[35],player:[90],uniques:[2],floor:[0,20],fieldMult:[null],cptField:[null],sort:['top1','top01']}).length===4 && B.grid('NFL',{sort:['top01']}).every(r=>r.sort==='top01'));
+t('grid: showdown 2160 (player 20-100, ownership caps off), classic 1944 (no captain values), custom lists multiply', B.grid('NFL', B.gridFor({}, 'NFL', 'showdown')).length===2160 && B.gridSize(B.gridFor({}, 'NFL', 'showdown'))===2160 && B.gridSize(B.gridFor({}, 'NBA', 'classic'))===1944 && B.grid('NFL', B.gridFor({}, 'NFL', 'showdown')).filter(r=>r.cptField===1).length===1080 && B.grid('NFL', B.gridFor({}, 'NFL', 'classic')).every(r=>r.cap===35) && B.grid('NFL',{cap:[35],player:[90],uniques:[2],floor:[0,20],fieldMult:[null],cptField:[null],ownSum:[null],ownProd:[null],sort:['top1','top01']}).length===4 && B.grid('NFL',{sort:['top01']}).every(r=>r.sort==='top01'));
 // robust stats: one jackpot contest carries a setting
 const rowsOf = list => list.map(([slate, pay], i)=>({slate, key: slate+'|'+i, picker:{n:1, cost:1, pay, roi:pay-1, top1:0}}));
 const jack = B.slateAgg(rowsOf([['A',20],['A',0],['B',0],['C',0]])), steady = B.slateAgg(rowsOf([['A',1.2],['A',1.2],['B',1.2],['C',1.2]])), defA = B.slateAgg(rowsOf([['A',1],['A',1],['B',1],['C',1]]));
@@ -56,6 +56,9 @@ const H1 = B.holdout([{rules:'jack', agg:jack}, {rules:'steady', agg:steady}], d
 t('holdout: plain ROI picks steady when A is held out, jackpot otherwise', H1.picks.map(p=>p.slate+':'+p.c.rules).join()==='A:steady,B:jack,C:jack' && H1.of===3 && H1.beat===1, H1.picks.map(p=>p.c.rules));
 // quality floor is a searchable value; the standard grid stays 1,080 settings
 { const P = require('../js/picker-core.js');
-  t('quality floor in the search grid, standard grid still 1,080', B.gridSize(B.GRID)===1080 && B.gridSize({...B.GRID, quality:[0,P.QUALITY]})===2160 && B.grid('NBA', {quality:[0,60]}).length===2160
+  const sd = B.gridFor({}, 'NBA', 'showdown');
+  t('quality floor in the search grid', B.gridSize({...sd, quality:[0,P.QUALITY]})===4320 && B.grid('NBA', {...sd, quality:[0,60]}).length===4320
     && B.ruleId({...B.defaults('NBA'), quality:0})!==B.ruleId(B.defaults('NBA')) && B.defaults('NBA').quality===P.QUALITY); }
+t('ownership caps in ruleId and game groups', B.ruleId({...B.defaults('NBA'), ownSum:50})!==B.ruleId(B.defaults('NBA')) && B.ruleId({...B.defaults('NBA'), ownProd:50})!==B.ruleId({...B.defaults('NBA'), ownSum:50})
+  && ['1','2','3','4','5','7','8','12'].map(B.gamesGroup).join()===',2,3-4,3-4,5-7,5-7,8+,8+');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
