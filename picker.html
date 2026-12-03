@@ -179,8 +179,8 @@ function rulesFor(sp, se=S.se){
   const d = defFor(sp, se), v = Object.assign({}, d); let saved = null;
   try{ const key = rulesKey(sp, se); let raw = localStorage.getItem(key), shared = key==='pickerRules';
     if(!se){
-      // NFL used to share the plain "pickerRules" with NHL: carry your NFL settings over the first time
-      if(raw==null && sp==='NFL'){ raw = localStorage.getItem('pickerRules'); shared = true; }
+      // (NFL used to fall back to the plain "pickerRules" shared with NHL; dropped Dec 3, 2026: after the Dec 3 NFL reset
+      // that fallback could only copy NHL rules you edit into NFL)
       const o = JSON.parse(raw||'{}');
       if(sp==='NFL' && o.src!=='backtest' && !(o.rv>=6) && String(o.oFM)==='3') delete o.oFM; /* old NFL default 3x becomes 2x */
       if(shared){ if(!(o.rv>=2)) delete o.oF; /* new default floor 40 replaces an old saved 0 */ if(!(o.rv>=3) && (o.oFM==null || o.oFM==='')) delete o.oFM; /* new default 3x field rule replaces an old saved 'off' */ if(!(o.rv>=4) && String(o.oF)==='40') delete o.oF; /* old default 40 becomes the new default 20 */ }
