@@ -199,7 +199,14 @@ function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.
    cptField: captain cap never below that multiple of the captain's projected ownership (null = off).
    ownSum / ownProd: keep only the least-owned X% of the pool by summed / multiplied ownership (null = off); searched on
    classic only (showdown searches leave them off, which keeps showdown at the old size x2 for the player values). */
-const GRID = {cptField:[null,1], cap:[25,30,35,40,45,50,75,100], player:[20,30,40,50,60,70,80,90,100], ownSum:[null,75,50], ownProd:[null,75,50], uniques:[1,2,3], floor:[0,10,20,30,40,50,60], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[PC.QUALITY], seCap:[null], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
+/* Standard lists, one per slate type (Dec 3, 2026: the settings that have mattered in testing). Showdown 9,600 settings;
+   classic 3,456 (+ min salary runs). The searched-but-unused knobs of each type stay single-valued. */
+const GRIDS = {
+  showdown: {cptField:[null,1], cap:[25,35,50,75,100], player:[60,70,80,90,100], ownSum:[null], ownProd:[null], uniques:[1,2,3], floor:[0,20,40,60], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[50,PC.QUALITY], seCap:[null,1], sort:['top1'], minSal:[45000]},
+  classic: {cptField:[null], cap:[25], player:[20,30,40,50], ownSum:[null,75,50], ownProd:[null,75,50], uniques:[1,2,3], floor:[0,20,40,60], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[50,PC.QUALITY], seCap:[null], sort:['top1'], minSal:[45000,47000,49000]}};
+const gridStd = fmt => GRIDS[fmt==='classic' ? 'classic' : 'showdown'];
+// fallback lists for a grid given without a type (showdown's, with classic's ownership caps, one quality value, no SE captain cap, the full min salary set)
+const GRID = {...GRIDS.showdown, ownSum: GRIDS.classic.ownSum, ownProd: GRIDS.classic.ownProd, quality:[PC.QUALITY], seCap:[null], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
 const GRID_KEYS = ['cap','cptField','player','ownSum','ownProd','uniques','floor','fieldMult','fieldFloor','quality','seCap','sort'];
 // every mix of the value lists in g (missing lists use GRID); minSal is tried separately on the best settings
 function grid(sport, g){
@@ -212,7 +219,7 @@ function grid(sport, g){
 }
 /* The lists a search actually runs: classic has no captain (one captain value, the default); showdown leaves the
    ownership caps off. */
-function gridFor(g, sport, fmt){ const G = Object.assign({}, GRID, g||{});
+function gridFor(g, sport, fmt){ const G = Object.assign({}, gridStd(fmt), g||{});
   if(fmt==='classic'){ const d = defaults(sport); return {...G, cap:[d.cap], cptField:[d.cptField==null ? null : d.cptField], seCap:[null]}; }
   return {...G, ownSum:[null], ownProd:[null]}; }
 const gridSize = g => GRID_KEYS.reduce((n,k)=>n*((g&&g[k]&&g[k].length) || GRID[k].length), 1);
@@ -296,6 +303,6 @@ const GAMES = [['2','2 games'], ['3-4','3-4 games'], ['5-7','5-7 games'], ['8+',
 function gamesGroup(n){ n = Number(n)||0; return n<=1 ? '' : n===2 ? '2' : n<=4 ? '3-4' : n<=7 ? '5-7' : '8+'; }
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
