@@ -19,4 +19,9 @@ t('FD with no player list keeps the slate id', m.label==='FD slate 137235', m);
 t('one game is showdown even if saved as classic', L.formatOf({format:'classic', games:['DEN@PHI']})==='showdown' && L.askSets({format:'classic', games:['DEN@PHI']}).join()==='ss_cov,ss_rec');
 t('several games are classic', L.formatOf({games:['A@B','C@D']})==='classic' && L.formatOf({format:'showdown', games:['A@B','C@D']})==='classic');
 t('no games: saved format, else showdown', L.formatOf({format:'classic'})==='classic' && L.formatOf({})==='showdown');
+t('Weighted Moderate asked from Dec 4 on', L.askSets({games:['A@B'], date:'2026-12-04'}).join()==='ss_cov,ss_rec,ss_w1m' && L.askSets({games:['A@B','C@D'], date:'2026-12-05'}).includes('ss_w1m') && !L.askSets({games:['A@B'], date:'2026-12-03'}).includes('ss_w1m'));
+const wk = {'top_1_weighted_-_moderate.csv':'ss_w1m', 'Top 1% Weighted Concentrated.csv':'ss_w1c', 'top_1_weighted_spread.csv':'ss_w1s',
+  'top_0.1_weighted_-_concentrated.csv':'ss_w01c', 'Top 0.1% Weighted Moderate.csv':'ss_w01m', 'top_01_weighted_spread.csv':'ss_w01s',
+  'regular_top_1_coverage.csv':'ss_cov', 'top_1_diversified_-_low_penalty.csv':'ss_low', 'top_1_weighted.csv':null};
+t('Weighted file names', Object.entries(wk).every(([n,k])=>L.setKind(n)===k), Object.fromEntries(Object.keys(wk).map(n=>[n, L.setKind(n)])));
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

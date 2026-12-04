@@ -35,7 +35,11 @@ const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Uploa
 /* Sim Savant lineup sets (DraftKings upload files filled by Sim Savant), kept per slate for backtests. */
 const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','Coverage + rec dupes','Coverage + rec dupes'],
   ['ss_lowest','Diversified, lowest penalty','Lowest'], ['ss_low','Diversified, low penalty','Low'],
-  ['ss_medium','Diversified, medium penalty','Medium'], ['ss_high','Diversified, high penalty','High'], ['ss_highest','Diversified, highest penalty','Highest']];
+  ['ss_medium','Diversified, medium penalty','Medium'], ['ss_high','Diversified, high penalty','High'], ['ss_highest','Diversified, highest penalty','Highest'],
+  // Weighted (added by Sim Savant 2026-12-04): Top 1% / Top 0.1% set cover that re-credits shared winning iterations
+  // at 0.75 (Concentrated), 0.5 (Moderate) or 0.25 (Spread) instead of 0
+  ['ss_w1c','Weighted Top 1%, Concentrated','W 1% Conc'], ['ss_w1m','Weighted Top 1%, Moderate','W 1% Mod'], ['ss_w1s','Weighted Top 1%, Spread','W 1% Spread'],
+  ['ss_w01c','Weighted Top 0.1%, Concentrated','W 0.1% Conc'], ['ss_w01m','Weighted Top 0.1%, Moderate','W 0.1% Mod'], ['ss_w01s','Weighted Top 0.1%, Spread','W 0.1% Spread']];
 /* The sets the ledger asks for: a slate is done once these are in.
    Showdown: the two Coverage sets (the Diversified ones stay optional).
    Classic: Coverage and the five Diversified sets (no dupe mitigation on classic, so no "Coverage + rec dupes"). */
@@ -50,11 +54,16 @@ const AUTO_DROP = [Date.parse('2026-12-02T14:33:00Z'), Date.parse('2026-12-02T19
 // DraftKings or FanDuel classic slate has a single game (an FD NBA single game file was once saved as classic).
 const formatOf = r => { const n = ((r && r.games) || []).length; return n===1 ? 'showdown' : n > 1 ? 'classic' : (r && r.format) || 'showdown'; };
 // the sets the ledger asks for on this slate (older classic slates aren't asked for sets)
-const askSets = r => formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS;
+// CORE_SETS / CLASSIC_SETS stay the Coverage-style sets the Backtest compares head to head; slates from
+// WEIGHTED_FROM on are also asked for WEIGHTED_ASK (Sim Savant added Weighted that day; other Weighted sets optional).
+const WEIGHTED_ASK = ['ss_w1m'], WEIGHTED_FROM = '2026-12-04';
+const askSets = r => (formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS).concat(r && r.date >= WEIGHTED_FROM ? WEIGHTED_ASK : []);
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
   const n = String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ');
+  if(/weight/.test(n)){ const lv = /concentr/.test(n) ? 'c' : /moderat/.test(n) ? 'm' : /spread/.test(n) ? 's' : null;
+    return lv ? 'ss_w'+(/\b0 1\b|\b01\b|0 1 percent/.test(n) ? '01' : '1')+lv : null; }
   if(/diversif/.test(n)){ const m = /\b(lowest|low|medium|med|highest|high)\b/.exec(n); return m ? 'ss_'+(m[1]==='med' ? 'medium' : m[1]) : null; }
   if(/\b(no|without|none)\b.*mitigat|mitigat\w*\s+(off|none)/.test(n)) return 'ss_cov';
   if(/recommend|mitigat/.test(n)) return 'ss_rec';
@@ -693,17 +702,17 @@ function pendingRows(key){
 function setsRow(key, r, due){
   const has = k => !!(r.files||{})[k], classic = formatOf(r)==='classic';
   // classic: Coverage + the five Diversified sets; "Coverage + rec dupes" only shows if one was saved before
-  const ask = classic ? CLASSIC_SETS : CORE_SETS;
+  const ask = askSets(r);
   const core = SETS.filter(([k])=>ask.includes(k)).map(x=>classic && x[0]==='ss_cov' ? ['ss_cov','Coverage','Coverage'] : x);
-  const extra = SETS.filter(([k])=>!ask.includes(k) && (!classic || has(k)));
+  const extra = SETS.filter(([k])=>!ask.includes(k) && (!classic || k!=='ss_rec' || has(k)));
   const have = core.filter(([k])=>has(k)).length, extraHave = extra.filter(([k])=>has(k)).length, coreDone = have === core.length;
   const chip = ([k, name, short]) => has(k)
     ? `<span class="chipw"><button class="sm chip ok" data-set="${esc(key)}|${k}" title="${esc(name)}: ${esc(r.files[k].name)}. Tap to replace it with a newer file.">✓ ${esc(short)}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${k}" title="Download ${esc(name)}" aria-label="Download ${esc(name)}">↓</a></span>`
     : `<button class="sm chip" data-set="${esc(key)}|${k}" title="Add ${esc(name)}">+ ${esc(short)}</button>`;
   const anyMissing = core.concat(extra).some(([k])=>!has(k));
-  return `<div class="lgc"><div class="lgn"><span>Sim Savant sets</span> <span class="muted tiny">${classic ? 'classic · ' : ''}${have} of ${core.length}${extraHave ? ' · +'+extraHave+(classic ? ' more' : ' Diversified') : ''}${r.setsSkip && !coreDone ? ' · skipped' : ''}${have || extraHave ? ' · tap a ✓ set to replace it, ↓ to download' : ''}</span></div></div>
+  return `<div class="lgc"><div class="lgn"><span>Sim Savant sets</span> <span class="muted tiny">${classic ? 'classic · ' : ''}${have} of ${core.length}${extraHave ? ' · +'+extraHave+' more' : ''}${r.setsSkip && !coreDone ? ' · skipped' : ''}${have || extraHave ? ' · tap a ✓ set to replace it, ↓ to download' : ''}</span></div></div>
     <div class="row" style="gap:4px">${core.map(chip).join('')}</div>
-    ${extra.length ? `<details class="lgmore"${extraHave ? ' open' : ''}><summary class="tiny muted">${classic ? 'More sets' : 'More sets (Diversified, optional)'}</summary><div class="row" style="gap:4px;margin-top:4px">${extra.map(chip).join('')}</div></details>` : ''}
+    ${extra.length ? `<details class="lgmore"${extraHave ? ' open' : ''}><summary class="tiny muted">More sets (optional)</summary><div class="row" style="gap:4px;margin-top:4px">${extra.map(chip).join('')}</div></details>` : ''}
     ${pendingRows(key)}
     <div class="row" style="margin-top:4px">${anyMissing ? `<button class="sm${due && !coreDone && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && !coreDone ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && !coreDone ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
 }
@@ -803,7 +812,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {WEIGHTED_ASK, WEIGHTED_FROM, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
