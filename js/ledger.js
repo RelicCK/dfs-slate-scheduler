@@ -38,8 +38,8 @@ const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','C
   ['ss_medium','Diversified, medium penalty','Medium'], ['ss_high','Diversified, high penalty','High'], ['ss_highest','Diversified, highest penalty','Highest'],
   // Weighted (added by Sim Savant 2026-12-04): Top 1% / Top 0.1% set cover that re-credits shared winning iterations
   // at 0.75 (Concentrated), 0.5 (Moderate) or 0.25 (Spread) instead of 0
-  ['ss_w1c','Weighted Top 1%, Concentrated','W 1% Conc'], ['ss_w1m','Weighted Top 1%, Moderate','W 1% Mod'], ['ss_w1s','Weighted Top 1%, Spread','W 1% Spread'],
-  ['ss_w01c','Weighted Top 0.1%, Concentrated','W 0.1% Conc'], ['ss_w01m','Weighted Top 0.1%, Moderate','W 0.1% Mod'], ['ss_w01s','Weighted Top 0.1%, Spread','W 0.1% Spread']];
+  // (the person tracks the Top 1% versions only)
+  ['ss_w1c','Weighted Top 1%, Concentrated','Weighted Conc'], ['ss_w1m','Weighted Top 1%, Moderate','Weighted Mod'], ['ss_w1s','Weighted Top 1%, Spread','Weighted Spread']];
 /* The sets the ledger asks for: a slate is done once these are in.
    Showdown: the two Coverage sets (the Diversified ones stay optional).
    Classic: Coverage and the five Diversified sets (no dupe mitigation on classic, so no "Coverage + rec dupes"). */
@@ -55,15 +55,15 @@ const AUTO_DROP = [Date.parse('2026-12-02T14:33:00Z'), Date.parse('2026-12-02T19
 const formatOf = r => { const n = ((r && r.games) || []).length; return n===1 ? 'showdown' : n > 1 ? 'classic' : (r && r.format) || 'showdown'; };
 // the sets the ledger asks for on this slate (older classic slates aren't asked for sets)
 // CORE_SETS / CLASSIC_SETS stay the Coverage-style sets the Backtest compares head to head; slates from
-// WEIGHTED_FROM on are also asked for WEIGHTED_ASK (Sim Savant added Weighted that day; other Weighted sets optional).
-const WEIGHTED_ASK = ['ss_w1m'], WEIGHTED_FROM = '2026-12-04';
+// WEIGHTED_FROM on are also asked for the three Top 1% Weighted sets (Sim Savant added Weighted that day).
+const WEIGHTED_ASK = ['ss_w1c','ss_w1m','ss_w1s'], WEIGHTED_FROM = '2026-12-04';
 const askSets = r => (formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS).concat(r && r.date >= WEIGHTED_FROM ? WEIGHTED_ASK : []);
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
   const n = String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ');
   if(/weight/.test(n)){ const lv = /concentr/.test(n) ? 'c' : /moderat/.test(n) ? 'm' : /spread/.test(n) ? 's' : null;
-    return lv ? 'ss_w'+(/\b0 1\b|\b01\b|0 1 percent/.test(n) ? '01' : '1')+lv : null; }
+    return lv && !/\b0 1\b|\b01\b/.test(n) ? 'ss_w1'+lv : null; }
   if(/diversif/.test(n)){ const m = /\b(lowest|low|medium|med|highest|high)\b/.exec(n); return m ? 'ss_'+(m[1]==='med' ? 'medium' : m[1]) : null; }
   if(/\b(no|without|none)\b.*mitigat|mitigat\w*\s+(off|none)/.test(n)) return 'ss_cov';
   if(/recommend|mitigat/.test(n)) return 'ss_rec';
