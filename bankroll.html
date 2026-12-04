@@ -128,7 +128,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <section class="card" id="histCard" hidden>
     <h3>History</h3>
     <div class="tbl"><table><thead><tr><th>Day</th><th>DK</th><th>FD</th><th>Total</th><th>Profit</th><th>Change</th><th>Played</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
-    <p class="small muted" style="margin:8px 0 0">Profit is the total minus what you've deposited. Change is against the previous day you entered. Each day is the balance after that day's games (what you see the next morning). Played is that day's entry fees from the Slate Locks tab (or the days since your last entry).</p>
+    <p class="small muted" style="margin:8px 0 0">Profit is the total minus what you've deposited. Change is against the previous day you entered. Each day is the balance after that day's games (what you see the next morning). Played is that day's entry fees from the Slate Locks tab, as saved on this device. When a day before it wasn't entered, the row covers every day since the last entry (its Change and Played both do), and Played lists each day.</p>
   </section>
   </div>
 </main>
@@ -166,8 +166,19 @@ const inPlay = k => (LS.get('inplayByDay', {})[k]) || 0; // saved by the Slate L
 // in play on the day(s) after the previous entry, up to and including its own day (just its day when there's none earlier).
 const keyOf = ms => new Date(ms).toISOString().slice(0,10);
 const dayMsK = k => { const [y,m,d] = k.split('-').map(Number); return Date.UTC(y,m-1,d); };
-const playedBefore = (k, prevK) => { let n = 0; const end = dayMsK(k), start = prevK ? dayMsK(prevK) + 86400e3 : end;
-  for(let t = start; t <= end; t += 86400e3) n += inPlay(keyOf(t)); return n; };
+const playedDays = (k, prevK) => { const out = [], end = dayMsK(k), start = prevK ? dayMsK(prevK) + 86400e3 : end;
+  for(let t = start; t <= end; t += 86400e3) out.push([keyOf(t), inPlay(keyOf(t))]); return out; };
+const playedBefore = (k, prevK) => playedDays(k, prevK).reduce((n,[,v])=>n+v, 0);
+const rowDay = k => dayLabel(k).replace(' (yesterday)','');
+// a row that covers more than one day (a day was skipped) says so, with each day's fees
+function playedCell(k, prevK){
+  const days = playedDays(k, prevK), n = days.reduce((a,[,v])=>a+v, 0);
+  if(!n) return '<td>—</td>';
+  if(days.length < 2) return `<td>${fmt0(n)}</td>`;
+  const tip = days.map(([d,v])=>`${rowDay(d)}: ${v?fmt0(v):'—'}`).join('\n');
+  const parts = days.filter(([,v])=>v).map(([d,v])=>`${rowDay(d).split(',')[0]} ${fmt0(v)}`).join(' + ');
+  return `<td title="${tip}">${fmt0(n)}<div class="small muted">${days.length} days: ${parts}</div></td>`;
+}
 
 const dayIn = document.getElementById('day'), dkIn = document.getElementById('dk'), fdIn = document.getElementById('fd');
 function fill(){ const v = bank[dayIn.value]; dkIn.value = v && !v.del && v.dk!=null ? v.dk : ''; fdIn.value = v && !v.del && v.fd!=null ? v.fd : ''; }
@@ -209,8 +220,8 @@ function render(){
       ip && dTot!=null ? `<span class="${cls(dTot)}">${signed(dTot)}</span> <span class="muted">result, ${(dTot/ip*100).toFixed(0)}% ROI</span>` : '<span class="muted">entry fees from Slate Locks</span>');
   // history, newest first
   document.getElementById('hist').innerHTML = rows.map(([k,v],i)=>{
-    const p = i ? rows[i-1][1] : null, d = p ? tot(v)-tot(p) : null, ipk = playedBefore(k, i ? rows[i-1][0] : null);
-    return `<tr><td>${dayLabel(k)}</td><td>${v.dk==null?'—':fmt(v.dk)}</td><td>${v.fd==null?'—':fmt(v.fd)}</td><td><b>${fmt(tot(v))}</b></td><td class="${cls(tot(v)-depTot())}">${signed(tot(v)-depTot())}</td><td class="${d==null?'muted':cls(d)}">${d==null?'—':signed(d)}</td><td>${ipk?fmt0(ipk):'—'}</td><td class="x"><button data-del="${k}" title="Remove this day" aria-label="Remove ${dayLabel(k)}">✕</button></td></tr>`;
+    const p = i ? rows[i-1][1] : null, d = p ? tot(v)-tot(p) : null;
+    return `<tr><td>${dayLabel(k)}</td><td>${v.dk==null?'—':fmt(v.dk)}</td><td>${v.fd==null?'—':fmt(v.fd)}</td><td><b>${fmt(tot(v))}</b></td><td class="${cls(tot(v)-depTot())}">${signed(tot(v)-depTot())}</td><td class="${d==null?'muted':cls(d)}">${d==null?'—':signed(d)}</td>${playedCell(k, i ? rows[i-1][0] : null)}<td class="x"><button data-del="${k}" title="Remove this day" aria-label="Remove ${dayLabel(k)}">✕</button></td></tr>`;
   }).reverse().join('');
 }
 
@@ -346,6 +357,6 @@ const _render = render; render = function(){ _render(); drawChart(); markBankDue
 
 fill(); fillDep(); render(); pull();
 </script>
-<script src="js/ledger.js?v=13"></script>
+<script src="js/ledger.js?v=15"></script>
 </body>
 </html>

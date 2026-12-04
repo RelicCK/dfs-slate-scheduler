@@ -86,12 +86,15 @@ const ROLE_RE = new RegExp('(?:^|\\s)('+ROLE_TOKENS.join('|')+')\\s+', 'g');
 const roleClass = r => MULTI_ROLES[r] || 'FLEX';
 const ROLE_ORDER = ['CPT','MVP','STAR','PRO','FLEX'];
 // "CPT Josh Allen FLEX A FLEX B" -> [{role:'CPT',name:'Josh Allen'},{role:'FLEX',name:'A'},...]
+const fdName = n => String(n||'').replace(/\s*\(\d+-\d+\)\s*$/,'').trim();
 function parseLineupString(s){
   s = String(s||'').trim(); if(!s) return null;
   const marks = []; let m; ROLE_RE.lastIndex = 0;
   while((m = ROLE_RE.exec(s))){ marks.push({role:m[1], at:m.index + (m[0].length - m[0].trimStart().length), end: ROLE_RE.lastIndex}); }
   if(!marks.length || marks[0].at!==0) return null;
   const slots = marks.map((k,i)=>({role:k.role=='CAPTAIN'||k.role=='CPTN'?'CPT':k.role, name: s.slice(k.end, i+1<marks.length ? marks[i+1].at : s.length).trim()}));
+  // FanDuel: "MVP Nikola Jokić (137374-55062), FLEX ..." -> plain names
+  for(const x of slots) x.name = fdName(x.name.replace(/,$/,''));
   if(slots.some(x=>!x.name)) return null;
   return slots;
 }
@@ -113,14 +116,14 @@ function parseStandings(text, fileName){
   const h = rows[0].map(x=>x.trim());
   const iRank=findCol(h,['Rank']), iId=findCol(h,['EntryId','Entry ID']), iName=findCol(h,['EntryName','Entry Name','Username']),
         iPts=findCol(h,['Points','FPTS Total','Score']), iLu=findCol(h,['Lineup']), iTR=findCol(h,['TimeRemaining']);
-  if(iLu<0 || iName<0) throw new Error('Could not find the Lineup and EntryName columns. Use a DraftKings contest standings CSV.');
+  if(iLu<0 || iName<0) throw new Error('Could not find the Lineup and EntryName columns. Use a DraftKings contest standings CSV or a FanDuel contest results CSV.');
   // the player results table sits to the right on the same rows; parse it separately
   const iPl = h.indexOf('Player', iLu+1), iRole = h.indexOf('Roster Position'), iDr = h.indexOf('%Drafted'), iF = h.lastIndexOf('FPTS');
   const entries = [], skipped = [], seen = new Set(), players = [];
   let dupIds = 0;
   for(let r=1;r<rows.length;r++){
     const row = rows[r];
-    if(iPl>=0 && row[iPl] && row[iPl].trim()) players.push({name: row[iPl].trim(), role: (row[iRole]||'').trim().toUpperCase(), drafted: num(row[iDr]), fpts: num(row[iF])});
+    if(iPl>=0 && row[iPl] && row[iPl].trim()) players.push({name: fdName(row[iPl]), role: (row[iRole]||'').trim().toUpperCase(), drafted: num(row[iDr]), fpts: num(row[iF])});
     const id = iId>=0 ? (row[iId]||'').trim() : '';
     const nm = (row[iName]||'').trim();
     if(!id && !nm) continue; // player-only row
@@ -138,8 +141,9 @@ function parseStandings(text, fileName){
   const sig = Object.entries(sigCount).sort((a,b)=>b[1]-a[1])[0]?.[0] || '';
   for(const e of entries) if(e.slots && signature(e.slots)!==sig){ e.invalid = 'roster slots don\'t match '+sig; delete e.slots; skipped.push(e); }
   for(const e of entries) if(e.slots){ const ids = e.slots.map(nameId); if(new Set(ids).size!==ids.length && !/Classic/.test(formatFromSignature(sig))){ e.invalid='same player twice'; delete e.slots; skipped.push(e); } }
-  const fm = String(fileName||'').match(/contest-standings-(\d+)/i);
-  return {kind:'standings', fileName: fileName||'', contestId: fm ? fm[1] : '', header: h, entries, players, skipped, dupIds, signature: sig, format: formatFromSignature(sig)};
+  // DraftKings contest-standings-<id>.csv; FanDuel Contest-<slate>-<contest>.csv
+  const fm = String(fileName||'').match(/contest-standings-(\d+)/i), ff = String(fileName||'').match(/contest-(\d+-\d+)/i);
+  return {kind:'standings', fileName: fileName||'', contestId: fm ? fm[1] : ff ? ff[1] : '', header: h, entries, players, skipped, dupIds, signature: sig, format: formatFromSignature(sig)};
 }
 
 // ---------- projections ----------

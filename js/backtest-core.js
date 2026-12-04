@@ -25,9 +25,15 @@ const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
-const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY};
-const SPORT = {NBA:{cap:25, player:80, floor:40, fieldMult:4}, NFL:{fieldMult:2}}; // same as picker.html SPORT_DEF
+const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY, ownSum:null, ownProd:null, seCap:null};
+const SPORT = {NBA:{cap:25, player:80, floor:40, fieldMult:4}, NFL:{cap:25, player:100, uniques:2, floor:0, fieldMult:4}}; // same as picker.html SPORT_DEF
 const defaults = sp => Object.assign({}, BASE, SPORT[sp]||{});
+// Single-entry rules (picker.html SE_DEF): only uniques, floor, quality, sort, min salary, own caps and the SE captain
+// rule matter there (no captain / player cap, no field rule). NFL floor 60 from the NFL single-entry backtest.
+const SE_SPORT = {NFL:{uniques:2, floor:60}, NBA:{floor:0}};
+const seDefaults = sp => Object.assign(defaults(sp), SE_SPORT[sp]||{}, {seCap:null});
+// a single-entry contest, as the Picker tells it (contest name), or max 1 entry per user in the standings
+const isSE = (rec, C) => /single[\s-]*entry/i.test(String((rec && rec.name) || (C && C.name) || '')) || !!(C && C.maxN <= 1);
 const RAKE = 13;
 
 const money = s => { const v = DC.num(String(s||'').replace(/[$,]/g,'')); return Number.isFinite(v) ? v : null; };
@@ -67,13 +73,16 @@ function lineupPoints(row, slate, C){
 }
 function slotsPoints(slots, C){
   let pts = 0, missing = 0;
+  // FanDuel calls the 1.5x slot MVP
+  const cap = /MVP/.test((C.std && C.std.signature)||'') ? 'MVP' : 'CPT';
+  if(cap!=='CPT') slots = slots.map(s=>s.role==='CPT' ? {...s, role: cap} : s);
   // exact: the same lineup in the field
   const g = C.A.groups.get(DC.lineupKey(slots, s=>DC.normName(s.name)));
   if(g && g.points!==null) return {points: g.points, missing: 0};
   for(const s of slots){
     const n = DC.normName(s.name), hit = C.A.results.get(n+'|'+s.role);
     if(hit && hit.fpts!==null){ pts += hit.fpts; continue; }
-    if(s.role==='CPT'){ const fx = C.A.results.get(n+'|FLEX'); if(fx && fx.fpts!==null){ pts += Math.round(fx.fpts*1.5*100)/100; continue; } }
+    if(s.role===cap){ const fx = C.A.results.get(n+'|FLEX'); if(fx && fx.fpts!==null){ pts += Math.round(fx.fpts*1.5*100)/100; continue; } }
     missing++;
   }
   return {points: Math.round(pts*100)/100, missing};
@@ -92,7 +101,7 @@ function scoreSet(set, C, slate){
     if(String(e.contestId).trim()!==String(C.id)) continue;
     const ids = set.slots.map((_, j)=>String(e.cells[s0+j]==null?'':e.cells[s0+j]).trim());
     if(ids.some(x=>!x)) continue; // an entry Sim Savant left empty
-    const p = slotsPoints(set.slots.map((sl, j)=>({role: CAPS.includes(String(sl).toUpperCase()) ? 'CPT' : 'FLEX', name: names(ids[j])})), C);
+    const p = slotsPoints(set.slots.map((sl, j)=>({role: /^(CPT|MVP|CAPTAIN)\b/i.test(String(sl).trim()) ? 'CPT' : 'FLEX', name: names(ids[j])})), C);
     missing += p.missing; list.push(p);
   }
   if(!list.length) return null;
@@ -114,11 +123,18 @@ function scoreRows(list, C, inserted){
 
 function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=>({points:e.points})), C, false)); }
 
+// single-entry picks, as the Picker makes them: no captain / player cap or field rule, only exact copies of the
+// multi-entry picks avoided; seCap = at most that many of the slate's single-entry lineups per captain (null = off)
+function seOpts(slate, rules, n, avoid){
+  const r = Object.assign({}, defaults(slate.sport), rules||{});
+  return Object.assign(pickOpts(slate, r, n), {capPct:100, capN: Number(r.seCap)>0 ? Number(r.seCap) : null, playerPct:100, fieldPlus:null, fieldMult:null, cptField:null, avoidUniques:1, avoid: avoid||[]});
+}
 function pickOpts(slate, rules, n){
   const r = Object.assign({}, defaults(slate.sport), rules||{});
   const fieldOn = slate.own && (r.fieldMult!=null || r.fieldPlus!=null);
-  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: Number(r.minSal)||0, sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
+  return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: PC.siteMinSal(r.minSal, slate.ent && slate.ent.site, slate.sport, slate.pool), sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
     cptField: slate.own && slate.pool.capIdx===0 && r.cptField!=null && r.cptField!=='' && Number(r.cptField)>0 ? Number(r.cptField) : null,
+    ownSum: r.ownSum==null || r.ownSum==='' ? null : Number(r.ownSum), ownProd: slate.own && r.ownProd!=null && r.ownProd!=='' ? Number(r.ownProd) : null,
     limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own};
 }
 
@@ -126,37 +142,42 @@ function pickOpts(slate, rules, n){
    allRecs: every contest record on the slate (for the hand-out order in "entries" mode).
    cache (optional Map): reuses Picker runs whose effective options are the same (settings search).
    Returns [{contest C, played, picker, missing, fieldRule}] */
-function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField, o.quality].join('|'); }
-function pickCached(slate, o, cache){
+function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField, o.quality, o.ownSum==null ? '-' : o.ownSum, o.ownProd==null ? '-' : o.ownProd, o.capN ? 'cn'+o.capN : '-'].join('|'); }
+function pickCached(slate, o, cache, extra){
   if(!cache) return PC.pick(slate.pool, slate.ent, o);
-  const k = effKey(slate, o); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
+  const k = effKey(slate, o)+(extra ? '|'+extra : ''); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
 }
 // lineup points per pool row, kept on the contest (the same row is scored many times in a search)
 function rowPoints(r, slate, C){ const m = C._pts || (C._pts = new Map()); if(!m.has(r.i)) m.set(r.i, lineupPoints(r, slate, C)); return m.get(r.i); }
+/* Single-entry contests get their own pick (as in the Picker since PR 56/59): rules.se when given (the defaults run
+   passes the Picker's single-entry defaults), else the same rules with the single-entry treatment (seOpts). */
 function runSlate(slate, contests, allRecs, rules, mode, cache){
   const out = [];
-  const fieldRule = !!slate.own;
+  const fieldRule = !!slate.own, seR = (rules && rules.se) || rules;
+  const score = (C, picks, want) => { const sc = picks.map(r=>rowPoints(r, slate, C)); out.push({C, played: playedResult(C), picker: scoreRows(sc, C, true), want, missing: sc.reduce((s,x)=>s+x.missing,0), fieldRule}); };
   if(mode==='max'){
-    for(const C of contests){
-      const res = pickCached(slate, pickOpts(slate, rules, C.maxN), cache);
-      const sc = res.picks.map(r=>rowPoints(r, slate, C));
-      out.push({C, played: playedResult(C), picker: scoreRows(sc, C, true), want: C.maxN, missing: sc.reduce((s,x)=>s+x.missing,0), fieldRule});
-    }
+    const seC = contests.filter(C=>isSE(null, C));
+    for(const C of contests){ if(seC.includes(C)) continue;
+      score(C, pickCached(slate, pickOpts(slate, rules, C.maxN), cache).picks, C.maxN); }
+    // every single-entry contest on the slate: one lineup each, from one single-entry pick
+    if(seC.length){ const res = pickCached(slate, seOpts(slate, seR, seC.length), cache, 'se-max');
+      seC.forEach((C,i)=>score(C, res.picks.slice(i, i+1), 1)); }
     return out;
   }
-  // entries mode: as the Picker's upload file. Order contests by your entry count (fewest first), then file order.
+  // entries mode: as the Picker's upload file. Multi-entry contests share one pick, ordered by your entry count (fewest
+  // first), then file order; single-entry contests share a second pick that avoids exact copies of the first.
   const recs = (allRecs||[]).filter(r=>r.entries && r.entries.length);
-  const total = recs.reduce((s,r)=>s+r.entries.length, 0);
-  if(!total) return out;
-  const res = pickCached(slate, pickOpts(slate, rules, total), cache);
-  const order = recs.map((r,i)=>({r,i})).sort((a,b)=>a.r.entries.length-b.r.entries.length || a.i-b.i);
-  const given = new Map(); let k = 0;
-  for(const {r} of order){ given.set(String(r.id), res.picks.slice(k, k+r.entries.length)); k += r.entries.length; }
-  for(const C of contests){
-    const mine = given.get(String(C.id)) || [];
-    const sc = mine.map(r=>rowPoints(r, slate, C));
-    out.push({C, played: playedResult(C), picker: scoreRows(sc, C, true), want: C.entries, missing: sc.reduce((s,x)=>s+x.missing,0), fieldRule});
-  }
+  const byId = new Map(contests.map(C=>[String(C.id), C])), seRec = r => isSE(r, byId.get(String(r.id)));
+  const mRecs = recs.filter(r=>!seRec(r)), sRecs = recs.filter(seRec);
+  const mTotal = mRecs.reduce((s,r)=>s+r.entries.length, 0), sTotal = sRecs.reduce((s,r)=>s+r.entries.length, 0);
+  if(!mTotal && !sTotal) return out;
+  const given = new Map(); let mRes = null, mKey = '-';
+  if(mTotal){ const o = pickOpts(slate, rules, mTotal); mRes = pickCached(slate, o, cache); mKey = effKey(slate, o);
+    const order = mRecs.map((r,i)=>({r,i})).sort((a,b)=>a.r.entries.length-b.r.entries.length || a.i-b.i); let k = 0;
+    for(const {r} of order){ given.set(String(r.id), mRes.picks.slice(k, k+r.entries.length)); k += r.entries.length; } }
+  if(sTotal){ const res = pickCached(slate, seOpts(slate, seR, sTotal, mRes ? mRes.picks.map(r=>r.ids) : []), cache, 'se|'+mKey); let k = 0;
+    for(const r of sRecs){ given.set(String(r.id), res.picks.slice(k, k+r.entries.length)); k += r.entries.length; } }
+  for(const C of contests) score(C, given.get(String(C.id)) || [], C.entries);
   return out;
 }
 
@@ -175,9 +196,18 @@ function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.
 /* ---------- settings search ----------
    Grid of Picker rules for one sport. Captain cap only matters on showdown slates and the field rule only
    with a projections file; identical Picker runs are reused, so those cost nothing extra.
-   cptField: captain cap never below that multiple of the captain's projected ownership (null = off). */
-const GRID = {cptField:[null,1], cap:[25,35,50,75,100], player:[70,90,100], uniques:[1,2,3], floor:[0,20,40], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[PC.QUALITY], sort:['top1'], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
-const GRID_KEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','sort'];
+   cptField: captain cap never below that multiple of the captain's projected ownership (null = off).
+   ownSum / ownProd: keep only the least-owned X% of the pool by summed / multiplied ownership (null = off); searched on
+   classic only (showdown searches leave them off, which keeps showdown at the old size x2 for the player values). */
+/* Standard lists, one per slate type (Dec 3, 2026: the settings that have mattered in testing). Showdown 9,600 settings;
+   classic 3,456 (+ min salary runs). The searched-but-unused knobs of each type stay single-valued. */
+const GRIDS = {
+  showdown: {cptField:[null,1], cap:[25,35,50,75,100], player:[60,70,80,90,100], ownSum:[null], ownProd:[null], uniques:[1,2,3], floor:[0,20,40,60], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[50,PC.QUALITY], seCap:[null,1], sort:['top1'], minSal:[45000]},
+  classic: {cptField:[null], cap:[25], player:[20,30,40,50], ownSum:[null,75,50], ownProd:[null,75,50], uniques:[1,2,3], floor:[0,20,40,60], fieldMult:[null,2,3,4], fieldFloor:[5], quality:[50,PC.QUALITY], seCap:[null], sort:['top1'], minSal:[45000,47000,49000]}};
+const gridStd = fmt => GRIDS[fmt==='classic' ? 'classic' : 'showdown'];
+// fallback lists for a grid given without a type (showdown's, with classic's ownership caps, one quality value, no SE captain cap, the full min salary set)
+const GRID = {...GRIDS.showdown, ownSum: GRIDS.classic.ownSum, ownProd: GRIDS.classic.ownProd, quality:[PC.QUALITY], seCap:[null], minSal:[45000, 46000, 47000, 48000, 49000, 49500]};
+const GRID_KEYS = ['cap','cptField','player','ownSum','ownProd','uniques','floor','fieldMult','fieldFloor','quality','seCap','sort'];
 // every mix of the value lists in g (missing lists use GRID); minSal is tried separately on the best settings
 function grid(sport, g){
   const G = Object.assign({}, GRID, g||{}), out = [];
@@ -187,8 +217,13 @@ function grid(sport, g){
   rec(0, {});
   return out;
 }
+/* The lists a search actually runs: classic has no captain (one captain value, the default); showdown leaves the
+   ownership caps off. */
+function gridFor(g, sport, fmt){ const G = Object.assign({}, gridStd(fmt), g||{});
+  if(fmt==='classic'){ const d = defaults(sport); return {...G, cap:[d.cap], cptField:[d.cptField==null ? null : d.cptField], seCap:[null]}; }
+  return {...G, ownSum:[null], ownProd:[null]}; }
 const gridSize = g => GRID_KEYS.reduce((n,k)=>n*((g&&g[k]&&g[k].length) || GRID[k].length), 1);
-const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField, 'q'+(r.quality==null ? PC.QUALITY : r.quality)].join('/');
+const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField, 'q'+(r.quality==null ? PC.QUALITY : r.quality), r.ownSum==null?'so-off':'so'+r.ownSum, r.ownProd==null?'po-off':'po'+r.ownProd, r.seCap ? 'sc'+r.seCap : 'sc-off'].join('/');
 // min salary floors tried on top of the best rule settings (DraftKings $50K cap)
 const MIN_SALS = GRID.minSal;
 // metric used to rank settings: 'roi' (fee-weighted) or 'median' (middle contest)
@@ -263,8 +298,11 @@ function holdout(cands, defAgg, method, tie){
 
 /* Contest size groups: single entry (max 1 entry per user), then multi-entry by field size. */
 const SIZES = [['single','Single entry'], ['small','Small multi-entry (under 5,000 entries)'], ['large','Large GPP (5,000+ entries)']];
+/* Classic slates by number of games: short slates are chalkier and play differently from a main slate. */
+const GAMES = [['2','2 games'], ['3-4','3-4 games'], ['5-7','5-7 games'], ['8+','8+ games']];
+function gamesGroup(n){ n = Number(n)||0; return n<=1 ? '' : n===2 ? '2' : n<=4 ? '3-4' : n<=7 ? '5-7' : '8+'; }
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

@@ -12,6 +12,10 @@
      cptField x his projected captain ownership (1 = the field's %), so a 50%-owned captain can go to 50%
      even with a 25% cap. Needs the projections file; your own Max % and the field rule still apply on top.
    - Optional Uniqueness floor (off by default; the NFL backtest found floors don't help).
+   - Optional ownership caps (off by default), mainly for classic: ownSum = keep only the X% of the pool with the lowest
+     summed ownership (Sim Savant's Own column, else the projections file); ownProd = the same by the players' ownerships
+     multiplied together (needs the projections file; showdown uses CPT own for the captain). A pool percentile rather
+     than a raw number, so one value means the same on a 2-game and a 10-game slate.
    Greedy: walk the sorted pool, take each lineup that breaks no rule, stop at N.
    Rounding is round-half-to-even (52.5 -> 52), matching the backtest scripts.
 
@@ -111,7 +115,26 @@ const SORTS = {
   top01: (a,b)=>dsc('top01')(a,b) || dsc('top1')(a,b) || a.i-b.i,
   roi: (a,b)=>dsc('roi')(a,b) || dsc('top1')(a,b) || a.i-b.i,
 };
-// Quality floor default: % of the best Top 1% a pick must reach (see pick)
+/* Ownership of every pool row: summed % and log of the product of the players' ownerships (as fractions).
+   A player missing from the projections, or projected at 0, counts as 0.1%. Kept on the pool per projections. */
+const OWN_MIN = 0.1;
+function ownStats(pool, key, own){
+  const m = pool._ownMemo || (pool._ownMemo = new Map()), k0 = own || null;
+  let st = m.get(k0); if(st) return st;
+  const sum = new Float64Array(pool.rows.length), prod = new Float64Array(pool.rows.length);
+  const hasCol = pool.rows.some(r=>!isNaN(r.own));
+  pool.rows.forEach((r, i)=>{ let s = 0, lp = 0, ok = !!own;
+    r.ids.forEach((id, j)=>{ const w = own ? own(key(id)) : null; let v = w ? (j===0 && pool.capIdx===0 ? w.cpt : w.flex) : NaN;
+      if(!(v > 0)) v = OWN_MIN; s += v; lp += Math.log(v/100); });
+    sum[i] = hasCol ? (isNaN(r.own) ? NaN : r.own) : own ? s : NaN; prod[i] = ok ? lp : NaN; });
+  st = {sum, prod}; if(m.size > 4) m.clear(); m.set(k0, st); return st; // the Picker page parses the projections again on every change
+}
+// the value at the pct-th percentile (lowest first) of a list; rows at or under it are kept
+function pctCut(vals, pct){ const v = [...vals].filter(x=>!isNaN(x)).sort((a,b)=>a-b); if(!v.length) return null; return v[Math.max(0, Math.min(v.length-1, Math.ceil(v.length*pct/100)-1))]; }
+const pctOn = v => v!=null && v!=='' && !isNaN(v) && Number(v)>0 && Number(v)<100;
+
+// Quality floor default: % of the 10th-best Top 1% a pick must reach (see pick)
+const QUALITY_RANK = 10; // quality floor reference: the 10th-best Top 1% in the pool (one or two outliers at the top don't count)
 const QUALITY = 60; // 25 in PR 62; 60 after MIN@LAC DK (50 lineups reached rank 2,123 at 38% of the best)
 function pick(pool, ent, opt){
   const o = Object.assign({n:20, capPct:35, playerPct:90, uniques:2, uFloor:0, minSal:0, sortBy:'top1', limits:null, fieldPlus:null, fieldMult:null, fieldFloor:5, cptField:null, own:null}, opt||{});
@@ -120,7 +143,8 @@ function pick(pool, ent, opt){
   let mm = memo.get(ent||null); if(!mm){ mm = {idf: identity(pool, ent), ps: new Map(), pid: new Map()}; memo.set(ent||null, mm); }
   const idf = mm.idf, key = idf.key, size = pool.slots.length;
   const N = Math.max(1, Math.floor(o.n));
-  const CC = Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
+  // capN: max lineups per captain as a count (single-entry captain rule); overrides capPct when set
+  const CC = Number(o.capN)>0 ? Math.floor(Number(o.capN)) : Math.max(1, roundHalfEven(N*o.capPct/100)), PC = Math.max(1, roundHalfEven(N*o.playerPct/100));
   const maxShared = size - Math.max(0, Math.floor(o.uniques)); let curShared = maxShared;
   // per-player limits: your own max % (CPT and total), and optionally "field ownership + N points".
   // Limits round down, so a player never goes over the % you set.
@@ -149,12 +173,25 @@ function pick(pool, ent, opt){
   const sorted = so[sortBy] || (so[sortBy] = pool.rows.slice().sort(SORTS[sortBy]));
   // Uniqueness floor and min salary (a lineup with no salary in the file is kept)
   const ms = Number(o.minSal)||0;
-  const order = o.uFloor>0 || ms>0 ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms)) : sorted;
-  // Quality floor: a lineup must have at least quality% of the best Top 1% left after the filters above. When the caps
+  // ownership caps: pool percentiles (a lineup with no value, e.g. product without projections, is kept)
+  let sumCut = null, prodCut = null, OS = null;
+  if(pctOn(o.ownSum) || pctOn(o.ownProd)){
+    OS = ownStats(pool, key, typeof o.own==='function' ? o.own : null);
+    if(pctOn(o.ownSum)) sumCut = pctCut(OS.sum, Number(o.ownSum));
+    if(pctOn(o.ownProd)) prodCut = pctCut(OS.prod, Number(o.ownProd));
+  }
+  const ownOut = r => (sumCut!=null && OS.sum[r.i] > sumCut + 1e-9) || (prodCut!=null && OS.prod[r.i] > prodCut + 1e-9);
+  const order = o.uFloor>0 || ms>0 || sumCut!=null || prodCut!=null ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms) && !ownOut(r)) : sorted;
+  // Quality floor: a lineup must have at least quality% of the 10th-best Top 1% left after the filters above. When the caps
   // and uniques run out of such lineups, the rule caps are loosened one lineup at a time before anything weaker is
   // taken (DEN-PHI FD: pick 15 was pool rank 4,779 at 0.06% vs 2.63% because Jokic, Maxey and Edgecombe hit 80%).
   const qPct = o.quality==null || o.quality==='' || isNaN(o.quality) ? QUALITY : Math.max(0, Number(o.quality));
-  let bestTop = -Infinity; for(const r of order) if(r.top1 > bestTop) bestTop = r.top1;
+  // The reference is the 10th-best Top 1% (QUALITY_RANK), not the single best, so one or two outlier lineups at the
+  // top of the pool don't push the floor up (a pool with fewer lineups uses its last one).
+  const qRank = Number(o.qualityRank)>0 ? Math.floor(Number(o.qualityRank)) : QUALITY_RANK, topK = [];
+  for(const r of order){ const v = r.top1; if(!(v > -Infinity) || (topK.length===qRank && v <= topK[qRank-1])) continue;
+    let j = topK.length < qRank ? topK.length : qRank-1; while(j>0 && topK[j-1] < v){ topK[j] = topK[j-1]; j--; } topK[j] = v; }
+  const bestTop = topK.length ? topK[topK.length-1] : -Infinity;
   const qMin = qPct>0 && bestTop>0 ? bestTop*qPct/100 : -Infinity;
   const good = qMin===-Infinity ? order : order.filter(r=>!(r.top1 < qMin)); // a lineup without a Top 1% is kept
   const picks=[], pset=[], cc=new Map(), pc=new Map(), withP=[], shared=new Int32Array(N+1), taken=new Set();
@@ -201,7 +238,8 @@ function pick(pool, ent, opt){
   // last resort, only when even uncapped good lineups can't be told apart by the uniques: the weaker ones, normal caps
   if(picks.length<N && good.length<order.length) scan(order, 0, 'weak');
   return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, avoided, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf,
-    quality:qPct, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak, twins};
+    ownSum: sumCut!=null ? Number(o.ownSum) : null, ownProd: prodCut!=null ? Number(o.ownProd) : null, ownSumCut: sumCut, ownProdCut: prodCut, ownProdOff: pctOn(o.ownProd) && prodCut==null,
+    quality:qPct, qualityRef: bestTop>0 ? bestTop : null, qualityRank:qRank, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak, twins};
 }
 
 function summarize(pool, ent, res){
@@ -338,6 +376,21 @@ function detectSport(poolName, pool, ent){
   return '';
 }
 
-const api = {QUALITY, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
+/* Min salary is always typed on the DraftKings scale ($50,000 cap) and scaled to the site's salary cap, so the same
+   rule means the same thing on both sites: FanDuel $60,000 cap -> x1.2 ($45,000 -> $54,000), FanDuel NHL $55,000,
+   FanDuel MLB $35,000. On FanDuel, if the pool has a lineup above the table's cap, the cap is the pool's top salary rounded up to $5,000. */
+const DK_CAP = 50000, FD_CAPS = {NHL:55000, MLB:35000};
+function salaryCap(site, sport, pool){
+  let c = site==='FD' ? (FD_CAPS[sport] || 60000) : DK_CAP;
+  let mx = 0; for(const r of (pool && pool.rows) || []) if(r.sal > mx) mx = r.sal;
+  if(site==='FD' && mx > c) c = Math.ceil(mx/5000)*5000;
+  return c;
+}
+function siteMinSal(dkMin, site, sport, pool){
+  const v = Number(dkMin)||0; if(!(v>0)) return 0;
+  return Math.round(v * salaryCap(site, sport, pool) / DK_CAP / 100) * 100;
+}
+
+const api = {DK_CAP, salaryCap, siteMinSal, QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

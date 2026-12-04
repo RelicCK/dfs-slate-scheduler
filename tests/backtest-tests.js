@@ -36,6 +36,16 @@ t('CPT points = 1.5x FLEX when nobody captained him', B.lineupPoints(r2, slate, 
 t('played ROI is a number, cost = 2 x $5', out[0].played.cost===10 && isFinite(out[0].played.roi));
 const mx = B.runSlate(slate, [Cn], [rec], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'max');
 t('max mode picks the contest max (3)', mx[0].picker.n===3 && mx[0].want===3, mx[0].picker);
+// single-entry contests get their own pick (as in the Picker): Big gets pool #1 and #2, the single entry the next
+// lineup that isn't an exact copy of those (#3, captain P8, nobody drafted him)
+const recSE = {id:'901', name:'NFL Showdown Single Entry', fee:'$10', entries:['13']};
+const CSE = B.prepareContest(csv(rows), 'contest-standings-901.csv', recSE);
+const outSE = B.runSlate(slate, [Cn, CSE], [rec, recSE], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'entries');
+t('entries mode: single-entry contest picked separately, after the multi-entry picks', outSE.length===2 && outSE[0].picker.n===2 && outSE[0].missing===0 && outSE[1].picker.n===1 && outSE[1].missing===1, outSE.map(x=>[x.picker.n, x.missing]));
+t('single entry told by name or max 1 entry', B.isSE(recSE, null) && !B.isSE(rec, Cn) && B.isSE({name:'Big'}, {maxN:1}));
+const so = B.seOpts(slate, {seCap:1, cap:25, player:50, fieldMult:4}, 4, []);
+t('single-entry options: no caps or field rule, seCap as max per captain', so.capPct===100 && so.capN===1 && so.playerPct===100 && so.fieldMult==null && so.avoidUniques===1 && B.seOpts(slate, {}, 4).capN==null);
+t('SE defaults: NFL floor 60, SE captain rule off', B.seDefaults('NFL').floor===60 && B.seDefaults('NFL').seCap==null && B.seDefaults('NHL').floor===20);
 const s = B.summarize(out, 'played'); t('summary', s.contests===1 && s.n===2 && Math.abs(s.roi - out[0].played.roi)<1e-9);
 // leave one slate out: rules and a Sim Savant set as candidates
 const R_ = (roi, n=1) => ({n, cost:n, pay:n*(1+roi), roi, cashed:0, top1:0, best:1});
@@ -45,7 +55,7 @@ t('leave one out: slate A judged by B (set wins B), slate B by A (rules win A)',
 const fake = (maxN, n) => ({maxN, std:{entries:{length:n}}});
 t('contest size groups', B.sizeOf(fake(1, 90000))==='single' && B.sizeOf(fake(20, 4999))==='small' && B.sizeOf(fake(150, 5000))==='large');
 // editable grid
-t('grid: default size 1080 (captain field floor off/1), custom lists multiply', B.grid('NFL').length===1080 && B.gridSize({})===1080 && B.grid('NFL').filter(r=>r.cptField===1).length===540 && B.grid('NFL',{cap:[35],player:[90],uniques:[2],floor:[0,20],fieldMult:[null],cptField:[null],sort:['top1','top01']}).length===4 && B.grid('NFL',{sort:['top01']}).every(r=>r.sort==='top01'));
+t('grid: standard lists per type: showdown 9,600 (ownership caps off), classic 3,456 (no captain values), custom lists multiply', B.grid('NFL', B.gridFor({}, 'NFL', 'showdown')).length===9600 && B.gridSize(B.gridFor({}, 'NFL', 'showdown'))===9600 && B.gridSize(B.gridFor({}, 'NBA', 'classic'))===3456 && B.grid('NFL', B.gridFor({}, 'NFL', 'showdown')).filter(r=>r.cptField===1).length===4800 && JSON.stringify(B.gridFor({}, 'NFL', 'classic').minSal)==='[45000,47000,49000]' && B.gridFor({}, 'NFL', 'showdown').seCap.length===2 && B.grid('NFL', B.gridFor({}, 'NFL', 'classic')).every(r=>r.cap===B.defaults('NFL').cap && r.seCap==null) && B.grid('NFL',{cap:[35],player:[90],uniques:[2],floor:[0,20],fieldMult:[null],cptField:[null],ownSum:[null],ownProd:[null],sort:['top1','top01']}).length===4 && B.grid('NFL',{sort:['top01']}).every(r=>r.sort==='top01'));
 // robust stats: one jackpot contest carries a setting
 const rowsOf = list => list.map(([slate, pay], i)=>({slate, key: slate+'|'+i, picker:{n:1, cost:1, pay, roi:pay-1, top1:0}}));
 const jack = B.slateAgg(rowsOf([['A',20],['A',0],['B',0],['C',0]])), steady = B.slateAgg(rowsOf([['A',1.2],['A',1.2],['B',1.2],['C',1.2]])), defA = B.slateAgg(rowsOf([['A',1],['A',1],['B',1],['C',1]]));
@@ -54,12 +64,15 @@ t('robust: jackpot ROI +400% but 0 without its best contest, 100% of payout from
 t('robust ranking prefers steady, plain ROI prefers jackpot', B.scoreOf(ss,'robust') > B.scoreOf(sj,'robust') && B.scoreOf(sj,'roi') > B.scoreOf(ss,'roi') && B.scoreOf(ss,'slates')>B.scoreOf(sj,'slates'));
 const H1 = B.holdout([{rules:'jack', agg:jack}, {rules:'steady', agg:steady}], defA, 'roi');
 t('holdout: plain ROI picks steady when A is held out, jackpot otherwise', H1.picks.map(p=>p.slate+':'+p.c.rules).join()==='A:steady,B:jack,C:jack' && H1.of===3 && H1.beat===1, H1.picks.map(p=>p.c.rules));
-// quality floor is a searchable value; the standard grid stays 1,080 settings
+// quality floor is a searchable value; quality values multiply the grid
 { const P = require('../js/picker-core.js');
-  t('quality floor in the search grid, standard grid still 1,080', B.gridSize(B.GRID)===1080 && B.gridSize({...B.GRID, quality:[0,P.QUALITY]})===2160 && B.grid('NBA', {quality:[0,60]}).length===2160
+  const sd = B.gridFor({}, 'NBA', 'showdown');
+  t('quality floor in the search grid', B.gridSize({...sd, quality:[0,P.QUALITY]})===9600 && B.grid('NBA', {...sd, quality:[0,50,60]}).length===14400
     && B.ruleId({...B.defaults('NBA'), quality:0})!==B.ruleId(B.defaults('NBA')) && B.defaults('NBA').quality===P.QUALITY); }
 // top 0.1% finishes are counted and added up next to top 1%
 { const rows = [{slate:'A', key:'A|1', picker:{n:2, cost:2, pay:5, roi:1.5, top1:2, top01:1}}, {slate:'B', key:'B|1', picker:{n:1, cost:1, pay:0, roi:-1, top1:0, top01:0}}, {slate:'B', key:'B|2', picker:{n:1, cost:1, pay:3, roi:2, top1:1}}];
   const ag = B.slateAgg(rows), st = B.aggStats(ag, ag);
   t('top 0.1% summed in summarize and slate stats (old rows without it count 0)', out[0].played.top01!=null && B.summarize(rows,'picker').top01===1 && st.top01===1 && st.top1===3); }
+t('ownership caps in ruleId and game groups', B.ruleId({...B.defaults('NBA'), ownSum:50})!==B.ruleId(B.defaults('NBA')) && B.ruleId({...B.defaults('NBA'), ownProd:50})!==B.ruleId({...B.defaults('NBA'), ownSum:50})
+  && ['1','2','3','4','5','7','8','12'].map(B.gamesGroup).join()===',2,3-4,3-4,5-7,5-7,8+,8+');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

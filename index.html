@@ -483,8 +483,9 @@ async function handleFiles(files){
     else { log(`Skipped ${f.name}: not a DK or FD entries file`); continue; }
     s.addedAt = Date.now(); s.file = f.name;
     if(slates[s.key]){ // merge contests from repeat uploads
-      const old = slates[s.key]; const byId = Object.fromEntries(old.contests.map(c=>[c.id,c]));
-      for(const c of s.contests) byId[c.id]=c; s.contests = Object.values(byId);
+      const old = slates[s.key], ck = c => c.id || (c.name||'').slice(0,60)+'|'+c.fee; // synced copies used to have no contest ID
+      const byId = Object.fromEntries(old.contests.map(c=>[ck(c),c]));
+      for(const c of s.contests){ delete byId[(c.name||'').slice(0,60)+'|'+c.fee]; byId[ck(c)]=c; } s.contests = Object.values(byId);
       if(old.done) s.done = old.done; if(old.notes) s.notes = old.notes; // keep marks and notes
     }
     slates[s.key] = s;
@@ -598,7 +599,12 @@ const inPlay = s => s.contests.reduce((n,c)=>n + feeNum(c.fee)*(c.entries||0), 0
 const fmtMoney = v => '$' + (v>=100 || Number.isInteger(v) ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
 // total in play for a day: slates whose first lock is on that day
 const firstDay = s => { const ms = s.games.map(g=>g.ms).filter(Boolean); return s.games.some(g=>g.started) || !ms.length ? s.date : etDateKey(Math.min(...ms)); };
-const dayInPlay = key => Object.values(slates).filter(s=>firstDay(s)==key).reduce((n,s)=>n+inPlay(s), 0);
+// A contest is counted once per day even if it sits on two slate cards (e.g. an entries file downloaded again
+// after the first games started gets a different slate key, or a synced copy plus a fresh upload).
+const contestKey = (s,c) => s.site+'|'+(c.id || (c.name||'')+'|'+c.fee);
+const dayInPlay = key => { const by = {};
+  for(const s of Object.values(slates)) if(firstDay(s)==key) for(const c of s.contests){ const k = contestKey(s,c), v = feeNum(c.fee)*(c.entries||0); if(!(by[k] >= v)) by[k] = v; }
+  return Object.values(by).reduce((n,v)=>n+v, 0); };
 const dayMoney = key => { const v = dayInPlay(key); return v ? ` <span class="money" title="Entry fees in play on slates that first lock this day">${fmtMoney(v)} in play</span>` : ''; };
 const moneyTag = s => { const v = inPlay(s); return v ? `<span class="money" title="Entry fees in play on this slate">${fmtMoney(v)}</span>` : ''; };
 
@@ -816,7 +822,7 @@ async function unpack(b64){
 function slimSlates(){
   return Object.values(slates).map(x=>({key:x.key, site:x.site, sport:x.sport, type:x.type, date:x.date, slateId:x.slateId, addedAt:x.addedAt,
     games:x.games.map(g=>({label:g.label, away:g.away, home:g.home, ms:g.ms, src:g.src, started:g.started, teams:g.teams})),
-    contests:x.contests.map(c=>({name:(c.name||'').slice(0,60), fee:c.fee, entries:c.entries})), done:x.done, notes:x.notes}));
+    contests:x.contests.map(c=>({id:c.id, name:(c.name||'').slice(0,60), fee:c.fee, entries:c.entries})), done:x.done, notes:x.notes}));
 }
 function syncStatus(msg, bad){ const el=document.getElementById('syncStatus');
   // today's locks (one per slate per lock time), and how many of those are marked done
@@ -1171,9 +1177,9 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
   if(LS.get('autoSchedule', false)) scheduleAlerts(true);
 })();
 </script>
-<script src="js/dupe-core.js?v=23"></script>
-<script src="js/picker-core.js?v=33"></script>
-<script src="js/ledger.js?v=13"></script>
+<script src="js/dupe-core.js?v=24"></script>
+<script src="js/picker-core.js?v=36"></script>
+<script src="js/ledger.js?v=15"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>setTimeout(()=>{ try{ syncEntryFiles(); }catch(e){} }, 1500);</script>
 </body>

@@ -17,6 +17,11 @@ t('showdown detected', pool.capIdx===0 && pool.slots.length===6);
 t('captain offset detected', P.identity(pool,null).how==='captain ID offset 100');
 let r = P.pick(pool, null, {n:4, quality:0, capPct:50, playerPct:100});
 t('captain swap and 1-player twin skipped, cap 2 of 4 captains', r.picks.map(x=>x.i).join()==='0,3,5', r.picks.map(x=>x.i));
+r = P.pick(pool, null, {n:3, quality:0, capPct:100, playerPct:100});
+const r1c = P.pick(pool, null, {n:3, quality:0, capPct:100, capN:2, playerPct:100}), r1d = P.pick(pool, null, {n:3, quality:0, capPct:100, capN:1, playerPct:100});
+t('SE max per captain (capN): off = same captain x3, 2 = two of captain 1, 1 = one per captain', r.picks.map(x=>x.i).join()==='0,3,4' && r1c.picks.map(x=>x.i).join()==='0,3,5' && r1c.CC===2 && r1d.picks.map(x=>x.i).join()==='0,5', [r.picks.map(x=>x.i), r1c.picks.map(x=>x.i), r1d.picks.map(x=>x.i)]);
+const r1q = P.pick(pool, null, {n:3, capPct:100, capN:1, playerPct:100});
+t('capN is a rule cap: loosened before a lineup under the quality floor', r1q.picks.length===3 && r1q.overCap===1, [r1q.picks.map(x=>x.i), r1q.overCap]);
 r = P.pick(pool, null, {n:4, capPct:50, playerPct:100, uFloor:20});
 t('uniqueness floor drops low-uniqueness lineups', !r.picks.some(x=>x.i===5));
 r = P.pick(pool, null, {n:4, capPct:100, playerPct:100, uniques:1});
@@ -88,20 +93,26 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
   const st = x => x.picks.map(y=>y.i).join();
   let r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:0});
   t('quality off: player cap 67% of 3 forces the 0.1% lineup in', st(r)==='0,1,3', st(r));
-  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67});
+  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1});
   t('quality floor 25%: the cap is loosened by 1 instead of taking a lineup under 25% of the best', st(r)==='0,1,2' && r.overCap===1 && r.relaxed===1 && r.weak===0 && r.belowQuality===1, [st(r), r.overCap, r.relaxed]);
-  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, limits:{[P.identity(qp,null).key('2')]:{total:67}}});
+  r = P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1, limits:{[P.identity(qp,null).key('2')]:{total:67}}});
   t('your own Max % is never loosened: the weak lineup is the last resort', st(r)==='0,1,3' && r.weak===1, st(r));
-  t('quality 5%: 0.1% is under 0.15% (5% of 3%) and is skipped; at 3% it passes (0.09%) and is taken', st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:5}))==='0,1,2' && st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, quality:3}))==='0,1,3');
-  t('enough good lineups: nothing loosened', (r = P.pick(qp, null, {n:2, capPct:100, playerPct:100}), st(r)==='0,1' && r.overCap===0 && r.weak===0)); }
+  t('quality 5%: 0.1% is under 0.15% (5% of 3%) and is skipped; at 3% it passes (0.09%) and is taken', st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1, quality:5}))==='0,1,2' && st(P.pick(qp, null, {n:3, capPct:100, playerPct:67, qualityRank:1, quality:3}))==='0,1,3');
+  t('enough good lineups: nothing loosened', (r = P.pick(qp, null, {n:2, capPct:100, playerPct:100, qualityRank:1}), st(r)==='0,1' && r.overCap===0 && r.weak===0)); }
 // uniques run out before the quality floor (small player pool, MIN@LAC DK): good lineups 1 player apart beat weak ones
 { const tp2 = P.parsePool(csv([H, L(1,[2,3,4,5,6],3.0), L(2,[1,3,4,5,6],2.95), L(1,[2,3,4,5,7],2.8), L(2,[11,12,13,14,15],0.5)]));
   const st = x => x.picks.map(y=>y.i).join();
   let r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100, quality:0});
   t('quality off: uniques 2 hold, the weak lineup fills', st(r)==='0,3', st(r));
-  r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100});
+  r = P.pick(tp2, null, {n:3, capPct:100, playerPct:100, qualityRank:1});
   t('quality on: a good lineup 1 player apart before a weak one; never the captain swap (0 apart)', st(r)==='0,2,3' && r.twins===1 && r.weak===1, [st(r), r.twins, r.weak]);
   t('default quality floor is 60%', P.QUALITY===60 && r.quality===60); }
+// outliers at the top: the floor is a % of the 10th-best Top 1%, not of the single best
+{ const op3 = P.parsePool(csv([H, L(1,[2,3,4,5,6],9.0), L(2,[3,4,5,6,7],8.0), ...Array.from({length:10}, (_,k)=>L(20+k,[40+k,50+k,60+k,70+k,80+k],2.0-k*0.05)), L(90,[91,92,93,94,95],0.7)]));
+  const r = P.pick(op3, null, {n:13, capPct:100, playerPct:100});
+  t('two outliers (9%, 8%) don\'t set the floor: 60% of the 10th best (1.65%) = 0.99%, so the 0.7% lineup is the only one under it', P.QUALITY_RANK===10 && Math.abs(r.qualityRef-1.65)<1e-9 && r.belowQuality===1 && r.picks.length===13 && r.weak===1, [r.qualityRef, r.belowQuality, r.weak]);
+  const r1 = P.pick(op3, null, {n:13, capPct:100, playerPct:100, qualityRank:1});
+  t('with the single best as reference (old way) 60% of 9% = 5.4% leaves only the two outliers', r1.belowQuality===11); }
 // sports: detection, NHL classic, FanDuel single-game projections, classic projections
 { t('sport from Sim Savant file name', P.detectSport('nba-dk-min-sac-2026-11-29.csv')==='NBA' && P.detectSport('nhl-fd-bos-nyr.csv')==='NHL' && P.detectSport('nfl-dk-car-tb-2026-11-30 (3).csv')==='NFL');
   const hp = P.parsePool(csv([['C','C','W','W','W','D','D','G','UTIL','Proj','Top 1%','Top 0.1%'],
@@ -173,4 +184,31 @@ if(process.argv[4]){
 { const r1 = P.pick(pool, null, {n:2, capPct:100, playerPct:100, uniques:2, avoid:[pool.rows[0].ids]});
   const r2 = P.pick(pool, null, {n:2, capPct:100, playerPct:100, uniques:2, avoid:[pool.rows[0].ids], avoidUniques:1});
   t('avoidUniques 1: only exact copies (and captain swaps) of avoided lineups are skipped', !r1.picks.some(x=>x.i===2) && r2.picks.some(x=>x.i===2) && !r2.picks.some(x=>x.i===0||x.i===1), [r1.picks.map(x=>x.i), r2.picks.map(x=>x.i)]); }
+{ // ownership caps (pool percentiles): classic pool, Own column summed, product from projections
+  const OH = ['PG','SG','C','Proj','Own','Top 1%'];
+  const op = P.parsePool(csv([OH, ['1','2','3','1','150%','5%'], ['4','5','6','1','60%','4%'], ['7','8','9','1','90%','3%'], ['1','5','9','1','100%','2%']]));
+  let rr = P.pick(op, null, {n:4, quality:0, playerPct:100, uniques:0, ownSum:50});
+  t('sum own 50: only the less-owned half of the pool (Own column)', rr.picks.map(x=>x.i).sort().join()==='1,2' && rr.ownSumCut===90, [rr.picks.map(x=>x.i), rr.ownSumCut]);
+  rr = P.pick(op, null, {n:4, quality:0, playerPct:100, uniques:0, ownProd:50});
+  t('product own without projections: off, nothing dropped', rr.picks.length===4 && rr.ownProdOff);
+  // lineup 0: 50*50*50 = big product; lineup 3: 50*1*1; others: 10% each
+  const own = P.parseProjections(csv([['Name','DFS ID','Own'],['a','1','50'],['b','2','50'],['c','3','50'],['d','4','10'],['e','5','1'],['f','6','10'],['g','7','10'],['h','8','10'],['i','9','1']]), id=>'id:'+id);
+  const op2 = P.parsePool(csv([['PG','SG','C','Proj','Top 1%'], ['1','2','3','1','5%'], ['4','5','6','1','4%'], ['7','8','9','1','3%'], ['1','5','9','1','2%']]));
+  rr = P.pick(op2, null, {n:4, quality:0, playerPct:100, uniques:0, ownProd:50, own});
+  t('product own 50: drops the highest product (ties at the cut kept)', rr.picks.map(x=>x.i).sort().join()==='1,2,3', rr.picks.map(x=>x.i));
+  rr = P.pick(op2, null, {n:4, quality:0, playerPct:100, uniques:0, ownSum:50, own});
+  t('sum own from projections when the pool has no Own column', rr.picks.map(x=>x.i).sort().join()==='1,2' && rr.ownSumCut===21, [rr.picks.map(x=>x.i), rr.ownSumCut]);
+  rr = P.pick(op2, null, {n:4, quality:0, playerPct:100, uniques:0, ownSum:100, ownProd:'', own});
+  t('100 or blank = off', rr.picks.length===4 && rr.ownSum==null && rr.ownProd==null);
+  // showdown: captain uses CPT own
+  const sp = P.parsePool(csv([['CPT','FLEX','FLEX','Proj','Top 1%'], ['1','2','3','1','5%'], ['2','1','3','1','4%']]));
+  const so = P.parseProjections(csv([['Name','DFS ID','FLEX Own','CPT Own'],['a','1','80','40'],['b','2','20','2'],['c','3','10','5']]), id=>id);
+  const st = P.ownStats(sp, id=>id, so);
+  t('showdown product uses CPT own for the captain', Math.abs(st.prod[0]-Math.log(.4*.2*.1))<1e-9 && Math.abs(st.prod[1]-Math.log(.02*.8*.1))<1e-9); }
+// min salary is typed on the DK scale and scaled to the site's salary cap
+const fdPool = {rows:[{sal:59800},{sal:53100}]}, bigPool = {rows:[{sal:61500}]};
+t('min salary: DK as typed, FD x1.2 ($45,000 -> $54,000), FD NHL x1.1, off stays off, cap follows a pool above the table',
+  P.siteMinSal(45000,'DK','NFL',null)===45000 && P.siteMinSal(45000,'FD','NFL',fdPool)===54000 && P.siteMinSal(49500,'FD','NBA',null)===59400
+  && P.siteMinSal(45000,'FD','NHL',null)===49500 && P.siteMinSal(0,'FD','NFL',null)===0 && P.siteMinSal('', 'FD','NFL',null)===0
+  && P.salaryCap('FD','NHL',bigPool)===65000);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
