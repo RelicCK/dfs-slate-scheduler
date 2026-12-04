@@ -535,11 +535,12 @@ async function addSet(key, kind, file){
   L.slates[key] = {...r, files:{...r.files, [kind]: f}, updatedAt: Date.now()}; save(L);
   return `${had ? 'Replaced' : 'Added'} ${KINDS[kind]} ${had ? 'on' : 'to'} ${r.label}.`;
 }
-// entry IDs of the filled lineups in a DraftKings upload file (null when it isn't one)
+// entry IDs of the filled lineups in a DraftKings or FanDuel upload file (null when it isn't one); FD player cells
+// are '<slate>-<player>' or '<slate>-<player>:<name>'
 function setEntryIds(text){
   const rows = String(text).split(/\r?\n/), h = (rows[0]||'').split(',').map(x=>x.trim().toLowerCase().replace(/"/g,''));
   const i = h.findIndex(x=>/^entry[\s_]*id$/.test(x)); if(i<0) return null;
-  const ids = new Set(); for(const line of rows.slice(1)){ const c = line.split(','); const v = String(c[i]||'').replace(/"/g,'').trim(); if(/^\d+$/.test(v) && c.slice(i+1).some(x=>/^\d{5,}$/.test(String(x).replace(/"/g,'').trim()))) ids.add(v); }
+  const ids = new Set(); for(const line of rows.slice(1)){ const c = line.split(','); const v = String(c[i]||'').replace(/"/g,'').trim(); if(/^\d+$/.test(v) && c.some((x,j)=>j>i && !/contest|fee/.test(h[j]||'') && /^\d{5,}$|^\d+-\d+(:|$)/.test(String(x).replace(/"/g,'').trim()))) ids.add(v); }
   return ids.size ? ids : null;
 }
 /* A dropped file named like a Sim Savant set: find its slate by your entry IDs. null when it isn't one. */
@@ -733,7 +734,7 @@ function paint(){
     : `<span class="muted">Kept in this browser only. To have it on your phone and computer and safe in your private repo, set up sync on Dupe Checker, History (the same sync covers the ledger).</span>`;
   let h = `<h3>Contest ledger <span class="muted tiny" style="font-weight:400">${all.length} slate${all.length===1?'':'s'}</span></h3>`;
   if(due.length){
-    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
+    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). Both: the three Top 1% Weighted sets (Concentrated, Moderate, Spread). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
     for(const d of due){
       h += `<div class="lgs"><div class="small">${slateTitle(d.rec)}</div>`;
       if(d.noContests) h += `<div class="note" style="margin:2px 0 4px">This slate was saved without its entries file, so its contests aren't known${backfilling ? ' (looking for the entries file…)' : ''}. Add each contest's standings here; your entries are found by your DraftKings name (${esc(myName())}).</div>
@@ -813,7 +814,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {WEIGHTED_ASK, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {WEIGHTED_ASK, setEntryIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

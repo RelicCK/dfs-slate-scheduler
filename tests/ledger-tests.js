@@ -24,4 +24,8 @@ const wk = {'top_1_weighted_-_moderate.csv':'ss_w1m', 'Top 1% Weighted Concentra
   'top_0.1_weighted_-_concentrated.csv':null, 'Top 0.1% Weighted Moderate.csv':null,
   'regular_top_1_coverage.csv':'ss_cov', 'top_1_diversified_-_low_penalty.csv':'ss_low', 'top_1_weighted.csv':null};
 t('Weighted file names', Object.entries(wk).every(([n,k])=>L.setKind(n)===k), Object.fromEntries(Object.keys(wk).map(n=>[n, L.setKind(n)])));
+const fdSet = ['entry_id,contest_id,contest_name,entry_fee,MVP - 1.5X Points,AnyFLEX', '3776014644,137235-281776589,$1.5K Squib,1,137235-54879,137235-174486', '3776014645,137235-281776589,$1.5K Squib,1,,'].join('\n');
+t('FanDuel set file: filled entry IDs only', [...(L.setEntryIds(fdSet)||[])].join()==='3776014644');
+const dkSet = ['Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX', '111,NBA,198130094,$5,12345678,22345678', '112,NBA,198130094,$5,,'].join('\n');
+t('DraftKings set file: filled entry IDs only', [...(L.setEntryIds(dkSet)||[])].join()==='111');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
