@@ -325,7 +325,7 @@ function render(){
   const setHead = setKeys.map(k=>`<th class="n" title="Sim Savant ${esc(SETCOL[k].name)}">${esc(SETCOL[k].short)}</th>`).join('');
   const runHead = RUNS.map((R,i)=>`<th class="n" title="${esc(R.rules.join('\n'))}">${esc(R.label)}<button class="runx" data-drop="${i}" title="Remove this run">×</button></th>`).join('');
   const byKey = RUNS.map(R=>new Map(R.rows.map(x=>[x.key, x])));
-  const cell = (s, w, cnt) => !s || !s.contests ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">${cnt ? s.contests+' contest'+(s.contests===1?'':'s')+' · ' : ''}median ${pct(s.median)} · ${s.top1} top 1%${w ? ' · beat you '+w.w+'/'+w.of : ''}</span></td>`;
+  const cell = (s, w, cnt) => !s || !s.contests ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">${cnt ? s.contests+' contest'+(s.contests===1?'':'s')+' · ' : ''}median ${pct(s.median)} · ${s.top1} top 1% · ${s.top01||0} top 0.1%${w ? ' · beat you '+w.w+'/'+w.of : ''}</span></td>`;
   const sumRows = groups(base).map(g=>{ const rows = base.filter(g.f), you = BC.summarize(rows, 'played');
     return `<tr><td class="${g.lvl===1?'g1':'g2'}">${esc(g.name)}<span class="tiny">${you.contests} contest${you.contests===1?'':'s'}, ${you.n} of your entries</span></td>${cell(you)}${setKeys.map(k=>cell(BC.summarize(rows,k), BC.wins(rows,k), true)).join('')}${RUNS.map((R,i)=>{ const rr = R.rows.filter(g.f); return cell(BC.summarize(rr,'picker'), BC.wins(rr,'picker')); }).join('')}</tr>`; }).join('');
   const one = s => !s || !s.n ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">${s.n} · best ${s.best==null?'–':s.best.toLocaleString()}</span></td>`;
@@ -335,7 +335,7 @@ function render(){
     <section class="card"><h3>Estimated ROI <span class="muted tiny" style="font-weight:400">all contests weighted by entry fees</span></h3>
       <div class="tw"><table><thead><tr><th>Group</th><th class="n">You</th>${setHead}${runHead}</tr></thead><tbody>${sumRows}</tbody></table></div>
       ${setKeys.length ? '<div class="note">SS columns are the Sim Savant sets saved on the slate (Picker, Contest ledger): each set\'s lineups for a contest are scored like the Picker\'s, taking the place of your entries. Each set only counts the contests it was saved for (its contest count is under its ROI), so a set missing on some slates doesn\'t skew the others. They don\'t change between runs.</div>' : ''}
-      <div class="note">Median is the middle contest's ROI. "Beat you" counts contests where that run's ROI was higher than yours. Top 1% = lineups that finished in the top 1% of the field.</div>
+      <div class="note">Median is the middle contest's ROI. "Beat you" counts contests where that run's ROI was higher than yours. Top 1% / Top 0.1% = lineups that finished in the top 1% / top 0.1% of the field (top 0.1% needs a field of 1,000+).</div>
       <div class="note">${RUNS.map(R=>`<b>${esc(R.label)}</b> (${R.mode==='max'?'contest max entries':'your entries'}): ${R.rules.map(esc).join('; ')}`).join('<br>')}</div>
     </section>
     <section class="card"><h3>By contest <span class="muted tiny" style="font-weight:400">ROI, then lineups and best rank</span></h3>
@@ -346,14 +346,14 @@ function render(){
 }
 function downloadCSV(){
   const base = RUNS[RUNS.length-1].rows, byKey = RUNS.map(R=>new Map(R.rows.map(x=>[x.key, x])));
-  const head = ['Date','Slate','Sport','Site','Format','Contest','Contest ID','Fee','Field','Your entries','Your est. ROI %','Your best rank','Your top 1%'];
+  const head = ['Date','Slate','Sport','Site','Format','Contest','Contest ID','Fee','Field','Your entries','Your est. ROI %','Your best rank','Your top 1%','Your top 0.1%'];
   const setKeys = Object.keys(SETCOL).filter(k=>base.some(x=>x[k]));
-  for(const k of setKeys) head.push(SETCOL[k].short+' lineups', SETCOL[k].short+' est. ROI %', SETCOL[k].short+' best rank', SETCOL[k].short+' top 1%');
-  for(const R of RUNS) head.push(R.label+' lineups', R.label+' est. ROI %', R.label+' best rank', R.label+' top 1%');
+  for(const k of setKeys) head.push(SETCOL[k].short+' lineups', SETCOL[k].short+' est. ROI %', SETCOL[k].short+' best rank', SETCOL[k].short+' top 1%', SETCOL[k].short+' top 0.1%');
+  for(const R of RUNS) head.push(R.label+' lineups', R.label+' est. ROI %', R.label+' best rank', R.label+' top 1%', R.label+' top 0.1%');
   const r1 = v => v==null ? '' : +(v*100).toFixed(1);
-  const rows = [head, ...base.map(x=>{ const a = [x.date, x.label, x.sport, x.site, x.format, x.contest, x.cid, x.fee, x.field, x.played.n, r1(x.played.roi), x.played.best, x.played.top1];
-    for(const k of setKeys){ const p = x[k] || {}; a.push(p.n, r1(p.roi), p.best, p.top1); }
-    for(const m of byKey){ const p = (m.get(x.key)||{}).picker || {}; a.push(p.n, r1(p.roi), p.best, p.top1); } return a; })];
+  const rows = [head, ...base.map(x=>{ const a = [x.date, x.label, x.sport, x.site, x.format, x.contest, x.cid, x.fee, x.field, x.played.n, r1(x.played.roi), x.played.best, x.played.top1, x.played.top01||0];
+    for(const k of setKeys){ const p = x[k] || {}; a.push(p.n, r1(p.roi), p.best, p.top1, p.top01); }
+    for(const m of byKey){ const p = (m.get(x.key)||{}).picker || {}; a.push(p.n, r1(p.roi), p.best, p.top1, p.top01); } return a; })];
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([DupeCore.toCSV(rows)+'\r\n'], {type:'text/csv'})); a.download = 'backtest.csv';
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
@@ -605,17 +605,17 @@ function renderFind(){
   else head = `${esc(V.sport)}${esc(sizeLbl)}: keep the Picker defaults`;
   const setLine = ver.kind==='switch' ? `<div class="vset"><span>${label(V.sport, top.rules)}</span> ${useBtn(top.rules, true)}</div>` : `<div class="vset"><span>${label(V.sport, V.def)}</span></div>`;
   if(H.slates >= 2) body += `<li><b>Holdout check:</b> ranking by ${esc(methName(V.meth))} without each slate, then playing the winner on that slate, made <b class="${cls(H.roi)}">${pct(H.roi)}</b> vs <b class="${cls(H.def.roi)}">${pct(H.def.roi)}</b> for the defaults on the same slates, and beat them on ${H.beat} of ${H.of} slates. This is the honest estimate.</li>`;
-  if(top) body += `<li><b>Top setting on all slates:</b> ${pct(top.st.roi)} ROI, ${pct(top.st.trim)} without its best contest, beat the defaults on ${top.st.slatesBeat} of ${top.st.slatesOf} slates, ${top.st.top1} top 1% finish${top.st.top1===1?'':'es'}.${top.st.jackpot>=0.5 && top.st.pay>top.st.cost ? ' <span class="warn">'+Math.round(top.st.jackpot*100)+'% of its payout came from one contest.</span>' : ''}${(ver.kind==='keep') && top.d ? ' Not enough to switch: '+(ver.gain!=null && ver.gain<=0.02 ? 'the holdout pick did not beat the defaults by 2+ points.' : 'it beat the defaults on under half the slates.') : ''}</li>`;
+  if(top) body += `<li><b>Top setting on all slates:</b> ${pct(top.st.roi)} ROI, ${pct(top.st.trim)} without its best contest, beat the defaults on ${top.st.slatesBeat} of ${top.st.slatesOf} slates, ${top.st.top1} top 1% finish${top.st.top1===1?'':'es'}, ${top.st.top01||0} top 0.1%.${top.st.jackpot>=0.5 && top.st.pay>top.st.cost ? ' <span class="warn">'+Math.round(top.st.jackpot*100)+'% of its payout came from one contest.</span>' : ''}${(ver.kind==='keep') && top.d ? ' Not enough to switch: '+(ver.gain!=null && ver.gain<=0.02 ? 'the holdout pick did not beat the defaults by 2+ points.' : 'it beat the defaults on under half the slates.') : ''}</li>`;
   body += `<li><b>Defaults:</b> ${pct(V.dst.roi)} ROI (${pct(V.dst.trim)} without the best contest). <b>You:</b> ${pct(you.roi)} on ${you.contests} contest${you.contests===1?'':'s'}.</li>`;
   const conf = ver.kind==='switch' ? `<span class="tag ${ver.conf==='High'?'good':ver.conf==='Medium'?'':'warn'}">${ver.conf} confidence</span> <span class="tiny muted">${esc(ver.whyConf)}</span>` : ver.kind==='few' ? `<span class="tag warn">Low confidence</span> <span class="tiny muted">${esc(ver.why)}</span>` : '';
   const verdict = `<div class="verdict ${ver.kind}"><div class="vh">${head}</div>${setLine}${conf?'<div style="margin-top:4px">'+conf+'</div>':''}<ul>${body}</ul></div>`;
   // 2. holdout table
   const holdRow = (c, i) => `<tr${i===0?' class="hi"':''}><td class="n">${i+1}</td><td>${label(V.sport, c.rules)}${c.same>1?`<span class="tiny">same lineups as ${c.same-1} other setting${c.same===2?'':'s'}</span>`:''}</td>
-    <td class="n"><b class="${cls(c.st.trim)}">${pct(c.st.trim)}</b></td><td class="n">${pct(c.st.roi)}${jackTag(c.st)}</td><td class="n">${c.st.slatesBeat}/${c.st.slatesOf}</td><td class="n">${c.st.top1}</td><td class="n">${V.picks.get(c)||''}</td><td class="n">${useBtn(c.rules, false)}</td></tr>`;
-  const ref = (name, st) => `<tr class="ref"><td></td><td>${name}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}</td><td class="n">–</td><td class="n">${st.top1}</td><td></td><td></td></tr>`;
+    <td class="n"><b class="${cls(c.st.trim)}">${pct(c.st.trim)}</b></td><td class="n">${pct(c.st.roi)}${jackTag(c.st)}</td><td class="n">${c.st.slatesBeat}/${c.st.slatesOf}</td><td class="n">${c.st.top1}</td><td class="n">${c.st.top01||0}</td><td class="n">${V.picks.get(c)||''}</td><td class="n">${useBtn(c.rules, false)}</td></tr>`;
+  const ref = (name, st) => `<tr class="ref"><td></td><td>${name}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}</td><td class="n">–</td><td class="n">${st.top1}</td><td class="n">${st.top01||0}</td><td></td><td></td></tr>`;
   const youAgg = BC.slateAgg(V.defRows.map(x=>({...x, picker: x.played}))), yst = BC.aggStats(youAgg, V.defAgg);
   const table = `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">ranked by ${esc(methName(V.meth))}</span></h3>
-    <div class="tw"><table><thead><tr><th class="n">#</th><th>Settings <span class="tiny" style="font-weight:400">(bold = differs from defaults)</span></th><th class="n" title="ROI with the single most profitable contest taken out">ROI w/o best</th><th class="n">ROI</th><th class="n" title="Slates where it beat the Picker defaults">Slates beat defaults</th><th class="n">Top 1%</th><th class="n" title="How many times the holdout check chose this setting (out of ${H.slates} slates)">Holdout picks</th><th></th></tr></thead><tbody>
+    <div class="tw"><table><thead><tr><th class="n">#</th><th>Settings <span class="tiny" style="font-weight:400">(bold = differs from defaults)</span></th><th class="n" title="ROI with the single most profitable contest taken out">ROI w/o best</th><th class="n">ROI</th><th class="n" title="Slates where it beat the Picker defaults">Slates beat defaults</th><th class="n">Top 1%</th><th class="n">Top 0.1%</th><th class="n" title="How many times the holdout check chose this setting (out of ${H.slates} slates)">Holdout picks</th><th></th></tr></thead><tbody>
     ${V.cands.slice(0, 15).map(holdRow).join('')}
     ${ref('<b>Picker defaults</b>', V.dst)}${ref('<b>You</b> <span class="tiny">your real entries</span>', yst)}</tbody></table></div>
     <div class="note">${V.cands.length.toLocaleString()} distinct results from ${FIND.results.length.toLocaleString()} settings on ${you.contests} contests over ${H.slates} slate${H.slates===1?'':'s'} (${FIND.mode==='max'?'contest max entries':'your entries'}). "Holdout picks" counts how often a setting won when one slate was hidden: a setting picked most of the time is steady; picks spread over many settings means the ranking is mostly noise.</div>
@@ -628,7 +628,7 @@ function renderFind(){
       <div class="tiny muted">${h.slates>=2 ? `Holdout <b class="${cls(h.roi)}">${pct(h.roi)}</b> vs ${pct(h.def.roi)} defaults · beat ${h.beat}/${h.of} slates` : 'Holdout needs 2+ slates'}</div>
       <div class="mcall ${W.ver.kind}">${callTxt(W.ver)}</div>
       <ol>${W.list.slice(0,10).map(c=>`<li${T.all3.includes(c)?' class="star"':''}><div class="mr"><span>${T.all3.includes(c)?'★ ':''}${label(V.sport, c.rules)}</span><em class="${m==='slates'?'':cls(m==='roi'?c.st.roi:c.st.trim)}">${mval(c, m)}</em></div></li>`).join('')}</ol></div>`; }).join('');
-  const agree = T.all3.length ? `<div class="small" style="margin-top:8px"><b>★ In the top 10 of all three:</b></div><div class="tw" style="margin-top:4px"><table><thead><tr><th>Settings</th><th class="n">ROI</th><th class="n">ROI w/o best</th><th class="n">Slates beat</th><th class="n">Top 1%</th><th></th></tr></thead><tbody>${T.all3.map(c=>`<tr><td>${label(V.sport, c.rules)}</td><td class="n">${pct(c.st.roi)}${jackTag(c.st)}</td><td class="n">${pct(c.st.trim)}</td><td class="n">${c.st.slatesBeat}/${c.st.slatesOf}</td><td class="n">${c.st.top1}</td><td class="n">${useBtn(c.rules, false)}</td></tr>`).join('')}</tbody></table></div>`
+  const agree = T.all3.length ? `<div class="small" style="margin-top:8px"><b>★ In the top 10 of all three:</b></div><div class="tw" style="margin-top:4px"><table><thead><tr><th>Settings</th><th class="n">ROI</th><th class="n">ROI w/o best</th><th class="n">Slates beat</th><th class="n">Top 1%</th><th class="n">Top 0.1%</th><th></th></tr></thead><tbody>${T.all3.map(c=>`<tr><td>${label(V.sport, c.rules)}</td><td class="n">${pct(c.st.roi)}${jackTag(c.st)}</td><td class="n">${pct(c.st.trim)}</td><td class="n">${c.st.slatesBeat}/${c.st.slatesOf}</td><td class="n">${c.st.top1}</td><td class="n">${c.st.top01||0}</td><td class="n">${useBtn(c.rules, false)}</td></tr>`).join('')}</tbody></table></div>`
     : `<div class="small" style="margin-top:8px">No setting is in the top 10 of all three. When the rankings disagree, the leaders are mostly riding one or two big finishes.</div>`;
   const methods = `<h3 style="margin-top:16px">All three rankings</h3><div class="m3">${cols}</div>${agree}
     <div class="note">Plain ROI rewards the big hits; ROI without the best contest takes each setting's single biggest finish out; slates beating the defaults counts how often it did better, however small. Each holdout hides one slate at a time, picks that ranking's winner from the rest, and scores it on the hidden slate. A setting near the top of all three is the steadiest bet. "Rank by" sets which one leads the page.</div>`;
@@ -716,7 +716,7 @@ function cfTable(V){
 }
 function cfLines(V, topN, out){
   const X = cfCompare(V); if(!X) return;
-  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, best contest ${st.pay>0?Math.round(st.jackpot*100)+'%':'-'}`;
+  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, top0.1 ${st.top01||0}, best contest ${st.pay>0?Math.round(st.jackpot*100)+'%':'-'}`;
   const h = H => H.slates>=2 ? `${p0(H.roi)} vs defaults ${p0(H.def.roi)}, beat ${H.beat}/${H.of}` : '-';
   out.push(`CAPTAIN CAP AT LEAST FIELD OWN (off vs on, ranked by ${methName(V.meth)}): lineups changed in ${X.diff}/${X.pairs.length} pairs; on ranked higher in ${X.onBetter}/${X.diff}. Holdout only-off: ${h(X.Hoff)} | only-on: ${h(X.Hon)}.`);
   out.push(`  best off: ${txtRules(FIND.sport, X.bestOff.rules)} | ${s(X.bestOff.st)}`);
@@ -739,7 +739,7 @@ function scTable(V){
 }
 function scLines(V, topN, out){
   const X = cfCompare(V, 'seCap'); if(!X) return;
-  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, best contest ${st.pay>0?Math.round(st.jackpot*100)+'%':'-'}`;
+  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, top0.1 ${st.top01||0}, best contest ${st.pay>0?Math.round(st.jackpot*100)+'%':'-'}`;
   const h = H => H.slates>=2 ? `${p0(H.roi)} vs defaults ${p0(H.def.roi)}, beat ${H.beat}/${H.of}` : '-';
   out.push(`SE MAX PER CAPTAIN (free vs on, ranked by ${methName(V.meth)}): lineups changed in ${X.diff}/${X.pairs.length} pairs; on ranked higher in ${X.onBetter}/${X.diff}. Holdout only-free: ${h(X.Hoff)} | only-on: ${h(X.Hon)}.`);
   out.push(`  best free: ${txtRules(FIND.sport, X.bestOff.rules)} | ${s(X.bestOff.st)}`);
@@ -851,12 +851,12 @@ function setsH2H(V, meth){
 const h2WhatTxt = V => h2hWhat(V, h2hSets(V));
 function viewLines(V, topN, out){
   const F = FIND, you = BC.summarize(V.defRows,'played'), T = threeWays(V);
-  out.push(`Contests ${you.contests}, slates ${V.H.slates}. Defaults: ROI ${p0(V.dst.roi)}, w/o best ${p0(V.dst.trim)}, top1% ${V.dst.top1}. You: ROI ${p0(you.roi)}, top1% ${you.top1}.`);
+  out.push(`Contests ${you.contests}, slates ${V.H.slates}. Defaults: ROI ${p0(V.dst.roi)}, w/o best ${p0(V.dst.trim)}, top1% ${V.dst.top1}, top0.1% ${V.dst.top01||0}. You: ROI ${p0(you.roi)}, top1% ${you.top1}, top0.1% ${you.top01||0}.`);
   for(const [m] of BC.METHODS){ const W = T.by[m], h = W.H;
     out.push(`RANKED BY ${methName(m).toUpperCase()}: ${callOf(W.ver)}${W.ver.kind==='switch' ? txtRules(F.sport, W.ver.top.rules) : ''}`+(h.slates>=2 ? `; holdout ${p0(h.roi)} vs defaults ${p0(h.def.roi)}, beat ${h.beat}/${h.of} slates` : ''));
     if(h.slates>=2){ const pk = {}; for(const p of h.picks){ const k = txtRules(F.sport, p.c.rules); pk[k] = (pk[k]||0)+1; }
       out.push('  holdout picks: '+Object.entries(pk).sort((a,b)=>b[1]-a[1]).map(([k,n])=>k+' x'+n).join(' || ')); }
-    W.list.slice(0,topN).forEach((c,i)=>out.push(`  ${i+1}. ${T.all3.includes(c)?'* ':''}${txtRules(F.sport, c.rules)} | ROI ${p0(c.st.roi)} | w/o best ${p0(c.st.trim)} | beat ${c.st.slatesBeat}/${c.st.slatesOf} | top1 ${c.st.top1} | best contest ${c.st.pay>0?Math.round(c.st.jackpot*100)+'%':'-'} of payout | same as ${c.same-1}`)); }
+    W.list.slice(0,topN).forEach((c,i)=>out.push(`  ${i+1}. ${T.all3.includes(c)?'* ':''}${txtRules(F.sport, c.rules)} | ROI ${p0(c.st.roi)} | w/o best ${p0(c.st.trim)} | beat ${c.st.slatesBeat}/${c.st.slatesOf} | top1 ${c.st.top1} | top0.1 ${c.st.top01||0} | best contest ${c.st.pay>0?Math.round(c.st.jackpot*100)+'%':'-'} of payout | same as ${c.same-1}`)); }
   out.push('In the top 10 of all three (*): '+(T.all3.length ? T.all3.map(c=>txtRules(F.sport, c.rules)).join(' || ') : 'none'));
   const ss = setStats(V);
   if(ss.length){ out.push('Sim Savant sets, each on its own contests (set ROI | w/o best | beat defaults slates | contests | slates | defaults | top rules | you, same contests):');
@@ -898,7 +898,7 @@ function exportText(meth){
   const byKey = c => new Map((c ? c.rows : []).map(x=>[x.key, x.picker])), tm = tops.map(byKey), dm = byKey({rows:V.defRows});
   const sm = V.sets.map(S=>[S.rules.set, byKey(S)]);
   out.push('', 'PER CONTEST: date slate | contest | size | max entries | fee | your entries | field || defaults | you | top by each ranking (same order) || sets present');
-  const rr = p => p && p.n ? p0(p.roi)+(p.top1?' ('+p.top1+' top1%)':'') : '-';
+  const rr = p => p && p.n ? p0(p.roi)+(p.top1?' ('+p.top1+' top1%'+(p.top01?', '+p.top01+' top0.1%':'')+')':'') : '-';
   for(const c of (F.contests||[])){ const d = dm.get(c.key); if(!d) continue; const y = V.defRows.find(x=>x.key===c.key).played;
     const sets = sm.filter(([, m])=>m.has(c.key)).map(([k, m])=>((SETCOL[k]||{}).short||k).replace(/^SS /,'')+' '+rr(m.get(c.key))).join(', ');
     out.push(`- ${c.date} ${c.label} | ${c.name.slice(0,48)} | ${c.size} | ${c.maxN} | $${c.fee} | ${c.yours} | ${c.field} || ${rr(d)} | ${rr(y)} | ${tm.map(m=>rr(m.get(c.key))).join(' | ')}${sets ? ' || '+sets : ''}`); }
@@ -911,21 +911,21 @@ function contestCSV(meth){
   for(const [m] of BC.METHODS){ const c = T.by[m].list[0]; if(c) groups.push(['Top by '+methName(m), new Map(c.rows.map(x=>[x.key, x.picker])), txtRules(F.sport, c.rules)]); }
   for(const [k] of (window.Ledger ? Ledger.SETS : [])){ const S = V.sets.find(x=>x.rules.set===k); groups.push([(SETCOL[k]||{}).short||k, new Map(S ? S.rows.map(x=>[x.key, x.picker]) : [])]); }
   const head = ['Date','Slate','Contest','Contest ID','Size group','Max entries','Fee','Field','Your entries','Your fees'];
-  for(const [n] of groups) head.push(n+' lineups', n+' payout', n+' ROI %', n+' top 1%', n+' best rank');
+  for(const [n] of groups) head.push(n+' lineups', n+' payout', n+' ROI %', n+' top 1%', n+' top 0.1%', n+' best rank');
   const r1 = v => v==null || !isFinite(v) ? '' : +(v*100).toFixed(1), m2 = v => v==null ? '' : +v.toFixed(2);
   const rows = [head];
   for(const c of (F.contests||[])){ const a = [c.date, c.label, c.name, c.cid, c.size, c.maxN, c.fee, c.field, c.yours, +(c.yours*c.fee).toFixed(2)];
-    for(const [, m] of groups){ const p = m.get(c.key); a.push(p ? p.n : '', p ? m2(p.pay) : '', p && p.n ? r1(p.roi) : '', p ? p.top1 : '', p && p.best!=null ? p.best : ''); }
+    for(const [, m] of groups){ const p = m.get(c.key); a.push(p ? p.n : '', p ? m2(p.pay) : '', p && p.n ? r1(p.roi) : '', p ? p.top1 : '', p ? p.top01||0 : '', p && p.best!=null ? p.best : ''); }
     rows.push(a); }
   rows.push([], ['Settings'], ...groups.filter(x=>x[2]).map(x=>[x[0], x[2]]), ['Defaults', txtRules(F.sport, V.def)], ['Lineups per contest', F.mode==='max'?'contest max entries':'your entries']);
   return DupeCore.toCSV(rows)+'\r\n';
 }
 // everything, as JSON
 function fullJSON(meth){
-  const F = FIND, V = viewOf(F, 'all', meth), T = threeWays(V), res = p => p ? [p.n, +p.cost.toFixed(2), +p.pay.toFixed(2), p.top1, p.best] : null;
+  const F = FIND, V = viewOf(F, 'all', meth), T = threeWays(V), res = p => p ? [p.n, +p.cost.toFixed(2), +p.pay.toFixed(2), p.top1, p.best, p.top01||0] : null;
   const perContest = rows => Object.fromEntries(rows.map(x=>[x.key, res(x.picker)]));
-  const perSlate = agg => Object.fromEntries([...agg].map(([k,a])=>[k, [+a.pay.toFixed(2), +a.cost.toFixed(2), a.top1, a.contests]]));
-  const totals = st => ({roi: st.roi, roiWithoutBest: st.trim, slatesBeatDefaults: st.slatesBeat, slates: st.slatesOf, top1: st.top1, contests: st.contests, bestContestShare: st.jackpot});
+  const perSlate = agg => Object.fromEntries([...agg].map(([k,a])=>[k, [+a.pay.toFixed(2), +a.cost.toFixed(2), a.top1, a.contests, a.top01||0]]));
+  const totals = st => ({roi: st.roi, roiWithoutBest: st.trim, slatesBeatDefaults: st.slatesBeat, slates: st.slatesOf, top1: st.top1, top01: st.top01||0, contests: st.contests, bestContestShare: st.jackpot});
   const detail = new Set([...BC.METHODS.flatMap(([m])=>T.by[m].list.slice(0,25)), ...T.all3]);
   const holdouts = {};
   const gkeys = ['all', ...BC.SIZES.map(x=>x[0]), ...(F.fmt==='classic' ? BC.GAMES.map(x=>'games:'+x[0]) : [])];
@@ -936,7 +936,7 @@ function fullJSON(meth){
     const h2 = setsH2H(W, meth); if(h2 && h2.contests) holdouts[g].rulesAndSets = {contests: h2.contests, roi: h2.H.roi, defaultsRoi: h2.H.def.roi, slatesBeat: h2.H.beat, slates: h2.H.of, setPicks: h2.setPicks, setRanks: Object.fromEntries(h2.sets.map(c=>[c.rules.set, h2.rankOf(c)])), of: h2.ranked.length}; }
   return JSON.stringify({
     format: 'dfs-backtest-search', version: 1, made: new Date().toISOString(),
-    legend: {result: '[lineups, fees, est. payout, top 1% finishes, best rank]', slateResult: '[est. payout, fees, top 1% finishes, contests]', roi: 'payout / fees - 1, 13% rake model'},
+    legend: {result: '[lineups, fees, est. payout, top 1% finishes, best rank, top 0.1% finishes]', slateResult: '[est. payout, fees, top 1% finishes, contests, top 0.1% finishes]', roi: 'payout / fees - 1, 13% rake model'},
     sport: F.sport, slateType: F.fmt || 'showdown', mode: F.mode, ranking: meth, grid: F.grid, defaults: V.def, sizes: BC.SIZES, gameGroups: F.fmt==='classic' ? BC.GAMES : undefined,
     slates: F.slateInfo, contests: F.contests,
     defaults_results: perContest(V.defRows), you: Object.fromEntries(V.defRows.map(x=>[x.key, res(x.played)])),
