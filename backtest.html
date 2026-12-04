@@ -172,7 +172,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=36"></script>
 <script src="js/ledger.js?v=17"></script>
-<script src="js/backtest-core.js?v=19"></script>
+<script src="js/backtest-core.js?v=20"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -187,12 +187,13 @@ const textCache = new Map(); // file hash -> text
 const prepCache = new Map(); // slate/contest cache keys -> prepared objects
 
 // ---------- rules form ----------
-function sportsInLedger(){ const s = new Set(); for(const r of Object.values(Ledger.load().slates)) if(r.sport) s.add(r.sport); if(!s.size){ s.add('NFL'); s.add('NBA'); } return [...s].sort(); }
+function sportsInLedger(){ const s = new Set(); for(const r of Object.values(Ledger.load().slates)) if(r.sport) s.add(r.sport); if(!s.size){ s.add('NFL'); s.add('NBA'); }
+  for(const sp of [...s]) if(BC.CLASSIC[sp]) s.add(sp+' classic'); return [...s].sort(); } // "NBA" = NBA showdown, "NBA classic" its own rules
 function savedRules(){ try{ return JSON.parse(localStorage.getItem('backtestRules')||'{}'); }catch(e){ return {}; } }
 function renderRules(){
   const saved = savedRules(), sports = sportsInLedger();
   $('rules').innerHTML = sports.map(sp=>{ const d = BC.defaults(sp), v = Object.assign({}, d, saved[sp]||{});
-    return `<div class="sp" data-sp="${esc(sp)}"><h4>${esc(sp)} <span class="muted tiny" style="font-weight:400">${BC.SPORT[sp]?'own defaults from the '+esc(sp)+' backtest':'Picker defaults'}</span></h4><div class="opts">${FIELDS.map(([k,l])=>
+    return `<div class="sp" data-sp="${esc(sp)}"><h4>${esc(sp)} <span class="muted tiny" style="font-weight:400">${/ classic$/.test(sp) ? 'own classic defaults from the '+esc(sp)+' backtest' : BC.CLASSIC[sp] ? 'showdown; own defaults from the '+esc(sp)+' backtest' : BC.SPORT[sp]?'own defaults from the '+esc(sp)+' backtest':'Picker defaults'}</span></h4><div class="opts">${FIELDS.map(([k,l])=>
       k==='sort' ? `<label class="f">${l}<select data-k="sort">${SORTS.map(([x,t])=>`<option value="${x}"${(v.sort||'top1')===x?' selected':''}>${t}</option>`).join('')}</select></label>`
       : `<label class="f">${l}<input type="number" data-k="${k}" min="0" step="any" value="${v[k]==null?'':v[k]}" placeholder="off"></label>`).join('')}</div></div>`; }).join('');
   if(saved.mode) $('mode').value = saved.mode;
@@ -269,15 +270,15 @@ $('run').onclick = async ()=>{
         const s = await slateOf(r);
         if(s.skip){ notes.push(`${r.date} ${r.label}: skipped, ${s.skip}.`); continue; }
         const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label}, ${c.name||c.id}: standings unreadable (${err.message}).`); } }
-        const out = BC.runSlate(s, cs, Object.values(r.contests||{}), rules[s.sport] || rules[r.sport] || {}, mode);
+        const rk = BC.ruleKey(s.sport, BC.fmtOf(s)), out = BC.runSlate(s, cs, Object.values(r.contests||{}), rules[rk] || (rk!==s.sport ? BC.defaults(rk) : null) || rules[s.sport] || rules[r.sport] || {}, mode);
         const sets = await setsOf(r);
-        const d = Object.assign({}, BC.defaults(s.sport), rules[s.sport]||{});
+        const d = Object.assign({}, BC.defaults(rk), rules[rk]||{});
         if(!s.own && (d.fieldMult!=null || d.fieldPlus!=null)) notes.push(`${r.date} ${r.label}: no projections file, so the field rule was off.`);
         for(const x of out){
           if(x.missing) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: ${x.missing} Picker player slot${x.missing===1?'':'s'} had no points in the standings (counted as 0).`);
           if(x.picker.n < x.want) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: the rules only fit ${x.picker.n} of ${x.want} lineups.`);
           if(!x.played.n) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: none of your entry IDs are in the standings.`);
-          const row = {key: key+'|'+x.C.id, date: r.date, label: r.label, site: r.site, sport: s.sport || r.sport || '?', format: x.C.format, contest: x.C.name || 'Contest '+x.C.id, cid: x.C.id,
+          const row = {rk, key: key+'|'+x.C.id, date: r.date, label: r.label, site: r.site, sport: s.sport || r.sport || '?', format: x.C.format, contest: x.C.name || 'Contest '+x.C.id, cid: x.C.id,
             field: x.C.std.entries.length, fee: x.C.free ? 0 : x.C.fee, played: x.played, picker: x.picker};
           for(const [k, set] of sets){ const sc = BC.scoreSet(set, x.C, s); if(sc){ row[k] = sc; if(sc.missing) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: ${sc.missing} ${SETCOL[k].short} player slot${sc.missing===1?'':'s'} had no points in the standings (counted as 0).`); } }
           rows.push(row);
@@ -285,7 +286,7 @@ $('run').onclick = async ()=>{
       }catch(err){ console.error(err); notes.push(`${r.date} ${r.label}: ${err.message}`); }
     }
     fill.style.width = '100%';
-    const used = [...new Set(rows.map(x=>x.sport))].sort();
+    const used = [...new Set(rows.map(x=>x.rk||x.sport))].sort();
     RUNS.push({label: 'Run '+(RUNS.length ? RUNS[RUNS.length-1].no+1 : 1), no: RUNS.length ? RUNS[RUNS.length-1].no+1 : 1, mode, rules: used.map(sp=>ruleText(sp, rules[sp])), rows, notes});
     if(RUNS.length>4) RUNS.shift();
     $('msg').textContent = rows.length ? '' : 'No contests could be scored.';
@@ -367,11 +368,11 @@ const short = r => r.set ? 'Sim Savant '+((SETCOL[r.set]||{}).name||r.set) : `${
 const DKEYS = ['cap','cptField','player','uniques','floor','fieldMult','fieldFloor','quality','minSal','sort','ownSum','ownProd','seCap'];
 const norm = (k, v) => k==='quality' ? String(v==null ? window.PickerCore.QUALITY : v) : k==='floor' ? String(v||0) : k==='minSal' || k==='cptField' || k==='ownSum' || k==='ownProd' || k==='seCap' ? String(v||'') : k==='sort' ? (v||'top1') : String(v==null?'':v);
 // how many rules differ from the sport's defaults (ties go to the setting closest to the defaults)
-const dist = (sp, r) => { const d = BC.defaults(sp); return DKEYS.filter(k=>!(k==='fieldFloor' && r.fieldMult==null) && norm(k,d[k])!==norm(k,r[k])).length; };
+const dist = (sp, r) => { const d = BC.defaults(sp, isClassic() ? 'classic' : ''); return DKEYS.filter(k=>!(k==='fieldFloor' && r.fieldMult==null) && norm(k,d[k])!==norm(k,r[k])).length; };
 // readable settings, with what differs from the defaults in bold
 function label(sp, r){
   if(r.set) return esc(short(r));
-  const d = BC.defaults(sp), b = (k, t) => norm(k,d[k])!==norm(k,r[k]) ? '<b>'+t+'</b>' : t;
+  const d = BC.defaults(sp, isClassic() ? 'classic' : ''), b = (k, t) => norm(k,d[k])!==norm(k,r[k]) ? '<b>'+t+'</b>' : t;
   const parts = [...(isClassic() ? [] : [b('cap','Captain '+r.cap+'%')]), ...(!isClassic() && (r.cptField || d.cptField) ? [b('cptField', r.cptField ? 'Captain at least '+cfTxt(r.cptField) : 'No captain field floor')] : []), b('player','Player '+r.player+'%'), b('uniques',r.uniques+' uniques'), b('floor','Floor '+(r.floor||0)),
     b('fieldMult', r.fieldMult==null ? 'No field rule' : 'Field '+r.fieldMult+'x'+(r.fieldFloor!==d.fieldFloor ? ' (floor '+r.fieldFloor+'%)' : ''))];
   if(r.ownSum || d.ownSum) parts.push(b('ownSum', r.ownSum ? 'Sum own ≤ '+r.ownSum+'th pct' : 'No sum own cap'));
@@ -535,13 +536,15 @@ $('find').onclick = async ()=>{
         say(`Testing settings ${(i+1).toLocaleString()} of ${combos.length.toLocaleString()} on ${items.length} slates… ${left>90?'about '+Math.round(left/60)+' min left':left>5?Math.round(left)+' s left':''}`, 0.2+0.75*i/combos.length); await tick(); t0 = Date.now(); }
     }
     try{ localStorage.setItem('findMsPer', String(Math.max(0.5, (Date.now()-tStart)/combos.length/items.length))); }catch(e){}
-    const def = BC.defaults(sport), defRows = scoreRows(items, {...def, se: BC.seDefaults(sport)}, mode), sets = setCandidates(items);
+    const def = BC.defaults(sport, fmt), defRows = scoreRows(items, {...def, se: BC.seDefaults(sport)}, mode), sets = setCandidates(items);
     // min salary: each floor on top of the defaults and of the 10 best distinct settings (by the robust ranking)
     const defAgg = BC.slateAgg(defRows), seen = new Set(), base = [def];
     for(const R of results.map(R=>({R, st: BC.aggStats(BC.slateAgg(R.rows), defAgg)})).sort((a,b)=>BC.scoreOf(b.st,'robust')-BC.scoreOf(a.st,'robust'))){
       const k = R.st.pay+'|'+R.st.cost; if(seen.has(k)) continue; seen.add(k); base.push(R.R.rules); if(base.length>10) break; }
     const msal = [];
-    for(let i=0;i<base.length;i++) for(const ms of g.minSal){
+    // defaults with their own min salary (NBA classic $49,000): also run them with no floor, as the "None" row
+    const msDef = def.minSal ? [null, ...g.minSal.filter(x=>x!==def.minSal)] : g.minSal;
+    for(let i=0;i<base.length;i++) for(const ms of (i===0 ? msDef : g.minSal)){
       const rules = {...base[i], minSal: ms}, rows = scoreRows(items, rules, mode);
       results.push({rules, rows}); if(i===0) msal.push({ms, rows});
       if(Date.now()-t0 > 120){ say(`Testing min salary on the top settings (${i+1} of ${base.length})…`, 0.97); await tick(); t0 = Date.now(); }
@@ -748,13 +751,15 @@ function scLines(V, topN, out){
 }
 function minSalTable(V){
   if(!V.msal || !V.msal.length) return '';
-  const cands = [{rules:{minSal:0}, agg:V.defAgg, rows:V.defRows}].concat(V.msal.map(m=>({rules:{minSal:m.ms}, rows:m.rows, agg:BC.slateAgg(m.rows)})));
+  const dms = V.def && V.def.minSal || 0, refTxt = dms ? 'the default $'+dms.toLocaleString() : 'no floor';
+  const cands = [{rules:{minSal:dms}, agg:V.defAgg, rows:V.defRows, ref:true}].concat(V.msal.map(m=>({rules:{minSal:m.ms||0}, rows:m.rows, agg:BC.slateAgg(m.rows)})));
   const off = new Map(V.defRows.map(x=>[x.key, x]));
   const rowsH = cands.map(c=>{ const st = BC.aggStats(c.agg, V.defAgg); let sh=0; for(const x of c.rows){ const o = off.get(x.key); if(o && x.picker.n < o.picker.n) sh++; }
-    return `<tr><td>${c.rules.minSal ? '$'+c.rules.minSal.toLocaleString() : '<b>None</b>'}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${c.rules.minSal ? st.slatesBeat+'/'+st.slatesOf : '–'}</td><td class="n">${sh||''}</td></tr>`; }).join('');
-  const H = BC.holdout(cands, V.defAgg, V.meth, c=>c.rules.minSal?1:0);
-  const verdict = H.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : H.roi > H.def.roi + 0.02 ? `Choosing a floor from the other slates beat no floor on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}), so a minimum may help.` : `Choosing a floor from the other slates did not beat no floor on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}), so keep it at 0.`;
-  return `<div class="tw"><table><thead><tr><th>Min salary <span class="tiny" style="font-weight:400">on the defaults, DK scale (FanDuel slates use x1.2: $45,000 = $54,000)</span></th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n">Slates beat none</th><th class="n" title="Contests where too few lineups were left to fill every entry">Short fills</th></tr></thead><tbody>${rowsH}</tbody></table></div>
+    const nm = c.rules.minSal ? '$'+c.rules.minSal.toLocaleString() : 'None';
+    return `<tr><td>${c.ref ? '<b>'+nm+'</b>'+(dms ? ' <span class="tiny">(default)</span>' : '') : nm}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${c.ref ? '–' : st.slatesBeat+'/'+st.slatesOf}</td><td class="n">${sh||''}</td></tr>`; }).join('');
+  const H = BC.holdout(cands, V.defAgg, V.meth, c=>c.ref?0:1);
+  const verdict = H.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : H.roi > H.def.roi + 0.02 ? `Choosing a floor from the other slates beat ${refTxt} on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}), so ${dms ? 'a different floor' : 'a minimum'} may help.` : `Choosing a floor from the other slates did not beat ${refTxt} on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}), so keep ${dms ? 'the default' : 'it at 0'}.`;
+  return `<div class="tw"><table><thead><tr><th>Min salary <span class="tiny" style="font-weight:400">on the defaults, DK scale (FanDuel slates use x1.2: $45,000 = $54,000)</span></th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n">Slates beat ${dms ? 'default' : 'none'}</th><th class="n" title="Contests where too few lineups were left to fill every entry">Short fills</th></tr></thead><tbody>${rowsH}</tbody></table></div>
     <div class="small" style="margin-top:6px"><b>${esc(verdict)}</b></div>
     <div class="note">The pool is cut to lineups with at least that total salary before the Picker runs, like setting it in Sim Savant. The top settings table also includes each floor on the 10 best settings.</div>`;
 }
@@ -875,10 +880,10 @@ function exportText(meth){
   out.push('', `== ALL CONTESTS == call: ${callOf(ver)}${ver.kind==='switch' ? txtRules(F.sport, ver.top.rules) : ''}`);
   viewLines(V, 10, out); if(F.fmt!=='classic') cfLines(V, 10, out);
   if(V.msal && V.msal.length){ out.push('Min salary on the defaults, DK scale, FanDuel x1.2 (ROI | w/o best | slates beat no floor | short fills):');
-    out.push(`  - none: ${p0(V.dst.roi)} | ${p0(V.dst.trim)}`);
+    out.push(`  - ${V.def && V.def.minSal ? 'default $'+V.def.minSal : 'none'}: ${p0(V.dst.roi)} | ${p0(V.dst.trim)}`);
     const off = new Map(V.defRows.map(x=>[x.key, x]));
     for(const m of V.msal){ const st = BC.aggStats(BC.slateAgg(m.rows), V.defAgg); let sh = 0; for(const x of m.rows){ const o = off.get(x.key); if(o && x.picker.n < o.picker.n) sh++; }
-      out.push(`  - $${m.ms}: ${p0(st.roi)} | ${p0(st.trim)} | ${st.slatesBeat}/${st.slatesOf} | ${sh}`); } }
+      out.push(`  - ${m.ms ? '$'+m.ms : 'none'}: ${p0(st.roi)} | ${p0(st.trim)} | ${st.slatesBeat}/${st.slatesOf} | ${sh}`); } }
   if(V.site==='all' && new Set(F.defRows.map(x=>x.site||'DK')).size > 1) for(const st of ['DK','FD']){ const W = viewOf(F, 'all', meth, 'all', st); if(!W.defRows.length) continue; const v2 = verdictOf(W);
     out.push('', `== ${siteName(st).toUpperCase()} ONLY == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`); viewLines(W, 5, out); }
   for(const [sg] of BC.SIZES){ const W = viewOf(F, sg, meth); if(!W.defRows.length) continue; const v2 = verdictOf(W);
@@ -974,7 +979,7 @@ $('fout').addEventListener('click', async ev=>{
   }catch(err){ console.error(err); $('expMsg').innerHTML = '<span class="warn">Export failed: '+esc(err.message)+'</span>'; }
 });
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
-  const r = JSON.parse(b.dataset.use), sp = FIND.sport, v = x => x==null ? '' : String(x);
+  const r = JSON.parse(b.dataset.use), sp = BC.ruleKey(FIND.sport, FIND.fmt), v = x => x==null ? '' : String(x);
   try{
     localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:11, oQ:v(r.quality==null ? window.PickerCore.QUALITY : r.quality), oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), oOS:v(r.ownSum), oOP:v(r.ownProd), src:'backtest', at:Date.now()}));
     const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null, sort:r.sort||null, cptField:r.cptField||null, quality:r.quality==null ? null : r.quality, ownSum:r.ownSum||null, ownProd:r.ownProd||null};

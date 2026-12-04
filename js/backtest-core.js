@@ -27,11 +27,18 @@ const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
 const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY, ownSum:null, ownProd:null, seCap:null};
 const SPORT = {NBA:{cap:25, player:80, floor:40, fieldMult:4}, NFL:{cap:25, player:100, uniques:2, floor:0, fieldMult:4}}; // same as picker.html SPORT_DEF
-const defaults = sp => Object.assign({}, BASE, SPORT[sp]||{});
+// NBA classic (picker.html SPORT_DEF['NBA classic']): NBA classic ledger backtest, Dec 4, 2026 (5 slates). Showdown keeps SPORT.
+const CLASSIC = {NBA:{player:20, uniques:3, floor:0, fieldMult:4, ownSum:50, ownProd:75, minSal:49000}};
+// sp may be "NBA classic" (a rules key, see ruleKey) or a sport with fmt 'classic' / 'showdown'
+const defaults = (sp, fmt) => { const m = /^(.*) classic$/.exec(sp||''); if(m){ sp = m[1]; fmt = 'classic'; }
+  return Object.assign({}, BASE, SPORT[sp]||{}, fmt==='classic' ? CLASSIC[sp]||{} : {}); };
+// the Backtest rules form key for a sport + slate type: "NBA classic" for sports with their own classic defaults
+const ruleKey = (sp, fmt) => fmt==='classic' && CLASSIC[sp] ? sp+' classic' : sp;
+const fmtOf = slate => slate && slate.pool && slate.pool.capIdx===0 ? 'showdown' : 'classic';
 // Single-entry rules (picker.html SE_DEF): only uniques, floor, quality, sort, min salary, own caps and the SE captain
 // rule matter there (no captain / player cap, no field rule). NFL floor 60 from the NFL single-entry backtest.
 const SE_SPORT = {NFL:{uniques:2, floor:60}, NBA:{floor:0}};
-const seDefaults = sp => Object.assign(defaults(sp), SE_SPORT[sp]||{}, {seCap:null});
+const seDefaults = sp => { sp = String(sp||'').replace(/ classic$/, ''); return Object.assign(defaults(sp), SE_SPORT[sp]||{}, {seCap:null}); }; // one set per sport, showdown and classic
 // a single-entry contest, as the Picker tells it (contest name), or max 1 entry per user in the standings
 const isSE = (rec, C) => /single[\s-]*entry/i.test(String((rec && rec.name) || (C && C.name) || '')) || !!(C && C.maxN <= 1);
 const RAKE = 13;
@@ -126,11 +133,11 @@ function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=
 // single-entry picks, as the Picker makes them: no captain / player cap or field rule, only exact copies of the
 // multi-entry picks avoided; seCap = at most that many of the slate's single-entry lineups per captain (null = off)
 function seOpts(slate, rules, n, avoid){
-  const r = Object.assign({}, defaults(slate.sport), rules||{});
+  const r = Object.assign({}, defaults(slate.sport, fmtOf(slate)), rules||{});
   return Object.assign(pickOpts(slate, r, n), {capPct:100, capN: Number(r.seCap)>0 ? Number(r.seCap) : null, playerPct:100, fieldPlus:null, fieldMult:null, cptField:null, avoidUniques:1, avoid: avoid||[]});
 }
 function pickOpts(slate, rules, n){
-  const r = Object.assign({}, defaults(slate.sport), rules||{});
+  const r = Object.assign({}, defaults(slate.sport, fmtOf(slate)), rules||{});
   const fieldOn = slate.own && (r.fieldMult!=null || r.fieldPlus!=null);
   return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: PC.siteMinSal(r.minSal, slate.ent && slate.ent.site, slate.sport, slate.pool), sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
     cptField: slate.own && slate.pool.capIdx===0 && r.cptField!=null && r.cptField!=='' && Number(r.cptField)>0 ? Number(r.cptField) : null,
@@ -212,7 +219,7 @@ const GRID_KEYS = ['cap','cptField','player','ownSum','ownProd','uniques','floor
 function grid(sport, g){
   const G = Object.assign({}, GRID, g||{}), out = [];
   const lists = GRID_KEYS.map(k=>G[k] && G[k].length ? G[k] : GRID[k]);
-  const rec = (i, r) => { if(i===GRID_KEYS.length){ out.push({...r, fieldPlus:null, sort: r.sort==='top1' ? null : r.sort}); return; }
+  const rec = (i, r) => { if(i===GRID_KEYS.length){ out.push({...r, fieldPlus:null, minSal:null, sort: r.sort==='top1' ? null : r.sort}); return; }
     for(const v of lists[i]) rec(i+1, {...r, [GRID_KEYS[i]]: v}); };
   rec(0, {});
   return out;
@@ -303,6 +310,6 @@ const GAMES = [['2','2 games'], ['3-4','3-4 games'], ['5-7','5-7 games'], ['8+',
 function gamesGroup(n){ n = Number(n)||0; return n<=1 ? '' : n===2 ? '2' : n<=4 ? '3-4' : n<=7 ? '5-7' : '8+'; }
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, defaults, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

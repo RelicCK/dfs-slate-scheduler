@@ -75,4 +75,12 @@ t('holdout: plain ROI picks steady when A is held out, jackpot otherwise', H1.pi
   t('top 0.1% summed in summarize and slate stats (old rows without it count 0)', out[0].played.top01!=null && B.summarize(rows,'picker').top01===1 && st.top01===1 && st.top1===3); }
 t('ownership caps in ruleId and game groups', B.ruleId({...B.defaults('NBA'), ownSum:50})!==B.ruleId(B.defaults('NBA')) && B.ruleId({...B.defaults('NBA'), ownProd:50})!==B.ruleId({...B.defaults('NBA'), ownSum:50})
   && ['1','2','3','4','5','7','8','12'].map(B.gamesGroup).join()===',2,3-4,3-4,5-7,5-7,8+,8+');
+// NBA classic defaults (Dec 4, 2026): own classic set; NBA showdown and NBA single entry unchanged
+{ const dc = B.defaults('NBA','classic'), ds = B.defaults('NBA'), se = B.seDefaults('NBA');
+  t('NBA classic defaults: player 20, 3 uniques, floor 0, 4x, sum own 50, product own 75, min $49,000', dc.player===20 && dc.uniques===3 && dc.floor===0 && dc.fieldMult===4 && dc.ownSum===50 && dc.ownProd===75 && dc.minSal===49000, dc);
+  t('NBA showdown defaults unchanged (25/80/2/40/4x, no own caps, no min salary)', ds.cap===25 && ds.player===80 && ds.uniques===2 && ds.floor===40 && ds.fieldMult===4 && ds.ownSum==null && ds.ownProd==null && ds.minSal==null && JSON.stringify(B.defaults('NBA','showdown'))===JSON.stringify(ds));
+  t('NBA SE defaults unchanged, same for classic', se.floor===0 && se.player===80 && se.minSal==null && JSON.stringify(B.seDefaults('NBA classic'))===JSON.stringify(se));
+  t('NBA classic rules key; other sports share one', B.ruleKey('NBA','classic')==='NBA classic' && B.ruleKey('NBA','showdown')==='NBA' && B.ruleKey('NFL','classic')==='NFL' && JSON.stringify(B.defaults('NBA classic'))===JSON.stringify(dc) && JSON.stringify(B.defaults('NFL','classic'))===JSON.stringify(B.defaults('NFL')));
+  t('search combos carry no min salary (tried separately)', B.grid('NBA', B.gridFor({}, 'NBA', 'classic')).every(r=>r.minSal===null));
+  t('slate type from the pool', B.fmtOf({pool:{capIdx:0}})==='showdown' && B.fmtOf({pool:{capIdx:-1}})==='classic'); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
