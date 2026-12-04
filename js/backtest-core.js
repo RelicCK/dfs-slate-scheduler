@@ -100,16 +100,16 @@ function scoreSet(set, C, slate){
 }
 
 function scoreRows(list, C, inserted){
-  const N1 = C.std.entries.length + (inserted ? 1 : 0), t1 = Math.floor(N1*0.01);
-  let pay = 0, cashed = 0, top1 = 0, best = null;
+  const N1 = C.std.entries.length + (inserted ? 1 : 0), t1 = Math.floor(N1*0.01), t01 = Math.floor(N1*0.001);
+  let pay = 0, cashed = 0, top1 = 0, top01 = 0, best = null;
   for(const x of list){
     const desc = inserted ? C.descEx : C.A.desc;
     const p = DC.payoutFor(x.points, desc, C.A.table, inserted) || 0;
     const rank = DC.rankFor(x.points, desc);
-    pay += p; if(p>0) cashed++; if(rank!==null && rank<=t1) top1++; if(rank!==null && (best===null || rank<best)) best = rank;
+    pay += p; if(p>0) cashed++; if(rank!==null && rank<=t1) top1++; if(rank!==null && rank<=t01) top01++; if(rank!==null && (best===null || rank<best)) best = rank;
   }
   const n = list.length, cost = n*C.fee;
-  return {n, cost, pay, roi: cost ? pay/cost-1 : null, cashed, top1, best};
+  return {n, cost, pay, roi: cost ? pay/cost-1 : null, cashed, top1, top01, best};
 }
 
 function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=>({points:e.points})), C, false)); }
@@ -162,11 +162,11 @@ function runSlate(slate, contests, allRecs, rules, mode, cache){
 
 /* Aggregate rows {played, picker} into a summary. */
 function summarize(rows, side){
-  let cost = 0, pay = 0, n = 0, top1 = 0, cashed = 0; const rois = [];
-  for(const x of rows){ const s = x[side]; if(!s || !s.n) continue; cost += s.cost; pay += s.pay; n += s.n; top1 += s.top1; cashed += s.cashed; rois.push(s.roi); }
+  let cost = 0, pay = 0, n = 0, top1 = 0, top01 = 0, cashed = 0; const rois = [];
+  for(const x of rows){ const s = x[side]; if(!s || !s.n) continue; cost += s.cost; pay += s.pay; n += s.n; top1 += s.top1; top01 += s.top01||0; cashed += s.cashed; rois.push(s.roi); }
   rois.sort((a,b)=>a-b);
   const med = rois.length ? (rois.length%2 ? rois[(rois.length-1)/2] : (rois[rois.length/2-1]+rois[rois.length/2])/2) : null;
-  return {contests: rois.length, n, cost, pay, roi: cost ? pay/cost-1 : null, median: med, top1, cashed};
+  return {contests: rois.length, n, cost, pay, roi: cost ? pay/cost-1 : null, median: med, top1, top01, cashed};
 }
 // contests where the Picker's ROI beat yours (both scored)
 function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.played, b = x[side]; if(!a || !a.n || !b || !b.n) continue; of++; if(b.roi > a.roi + 1e-9) w++; } return {w, of}; }
@@ -221,21 +221,21 @@ const METHODS = [['robust','ROI without its best contest'], ['slates','Slates be
 function slateAgg(rows){
   const m = new Map();
   for(const x of rows){ const p = x.picker; if(!p || !p.n) continue;
-    let a = m.get(x.slate); if(!a) m.set(x.slate, a = {pay:0, cost:0, top1:0, contests:0, best:null});
-    a.pay += p.pay; a.cost += p.cost; a.top1 += p.top1; a.contests++;
+    let a = m.get(x.slate); if(!a) m.set(x.slate, a = {pay:0, cost:0, top1:0, top01:0, contests:0, best:null});
+    a.pay += p.pay; a.cost += p.cost; a.top1 += p.top1; a.top01 += p.top01||0; a.contests++;
     if(!a.best || p.pay-p.cost > a.best.pay-a.best.cost) a.best = {pay:p.pay, cost:p.cost}; }
   return m;
 }
 // stats of one candidate over its slates (skipping one slate, for the holdout), against the defaults' slate totals
 function aggStats(agg, defAgg, skip){
-  let pay = 0, cost = 0, top1 = 0, contests = 0, best = null, sw = 0, so = 0, slates = 0;
+  let pay = 0, cost = 0, top1 = 0, top01 = 0, contests = 0, best = null, sw = 0, so = 0, slates = 0;
   for(const [s, a] of agg){ if(s===skip) continue; slates++;
-    pay += a.pay; cost += a.cost; top1 += a.top1; contests += a.contests;
+    pay += a.pay; cost += a.cost; top1 += a.top1; top01 += a.top01||0; contests += a.contests;
     if(!best || a.best.pay-a.best.cost > best.pay-best.cost) best = a.best;
     const d = defAgg && defAgg.get(s); if(d && d.cost && a.cost){ so++; if(a.pay/a.cost > d.pay/d.cost + 1e-9) sw++; } }
   const roi = cost ? pay/cost-1 : null;
   const trim = best && cost-best.cost > 0 ? (pay-best.pay)/(cost-best.cost)-1 : roi;
-  return {roi, trim, top1, contests, slates, slatesBeat: sw, slatesOf: so, jackpot: pay>0 && best ? best.pay/pay : 0, pay, cost};
+  return {roi, trim, top1, top01, contests, slates, slatesBeat: sw, slatesOf: so, jackpot: pay>0 && best ? best.pay/pay : 0, pay, cost};
 }
 function scoreOf(st, method){
   if(!st || st.roi==null) return -Infinity;

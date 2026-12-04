@@ -58,4 +58,8 @@ t('holdout: plain ROI picks steady when A is held out, jackpot otherwise', H1.pi
 { const P = require('../js/picker-core.js');
   t('quality floor in the search grid, standard grid still 1,080', B.gridSize(B.GRID)===1080 && B.gridSize({...B.GRID, quality:[0,P.QUALITY]})===2160 && B.grid('NBA', {quality:[0,60]}).length===2160
     && B.ruleId({...B.defaults('NBA'), quality:0})!==B.ruleId(B.defaults('NBA')) && B.defaults('NBA').quality===P.QUALITY); }
+// top 0.1% finishes are counted and added up next to top 1%
+{ const rows = [{slate:'A', key:'A|1', picker:{n:2, cost:2, pay:5, roi:1.5, top1:2, top01:1}}, {slate:'B', key:'B|1', picker:{n:1, cost:1, pay:0, roi:-1, top1:0, top01:0}}, {slate:'B', key:'B|2', picker:{n:1, cost:1, pay:3, roi:2, top1:1}}];
+  const ag = B.slateAgg(rows), st = B.aggStats(ag, ag);
+  t('top 0.1% summed in summarize and slate stats (old rows without it count 0)', out[0].played.top01!=null && B.summarize(rows,'picker').top01===1 && st.top01===1 && st.top1===3); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
