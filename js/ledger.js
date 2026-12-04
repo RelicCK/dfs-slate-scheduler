@@ -46,7 +46,9 @@ const CLASSIC_SETS = ['ss_cov','ss_lowest','ss_low','ss_medium','ss_high','ss_hi
    this window count as the cleanup's. */
 const AUTO_DROP = [Date.parse('2026-12-02T14:33:00Z'), Date.parse('2026-12-02T19:00:00Z')];
 /* 'showdown' or 'classic': saved on the slate, else one game = showdown, several = classic. */
-const formatOf = r => (r && r.format) || ((r && r.games || []).length > 1 ? 'classic' : 'showdown');
+// The games list wins when the entries file gave one: one game is always a showdown / single game slate, as no
+// DraftKings or FanDuel classic slate has a single game (an FD NBA single game file was once saved as classic).
+const formatOf = r => { const n = ((r && r.games) || []).length; return n===1 ? 'showdown' : n > 1 ? 'classic' : (r && r.format) || 'showdown'; };
 // the sets the ledger asks for on this slate (older classic slates aren't asked for sets)
 const askSets = r => formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS;
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
@@ -288,7 +290,7 @@ async function recordSlate(o){
     r.contests = next;
   }
   if(meta.sport && r.sport!==meta.sport){ r.sport = meta.sport; changed = true; }
-  const fmt = o.ent && (o.ent.slots||[]).length ? (isShowdown(o.ent) ? 'showdown' : 'classic') : o.pool && o.pool.capIdx!=null ? (o.pool.capIdx===0 ? 'showdown' : 'classic') : null;
+  const fmt = o.ent && (o.ent.slots||[]).length ? (isShowdown(o.ent) ? 'showdown' : 'classic') : o.pool && o.pool.capIdx!=null ? (o.pool.capIdx===0 || /^(CPT|CAPTAIN|MVP|STAR|PRO)\b/i.test(String((o.pool.slots||[])[0]||'').trim()) ? 'showdown' : 'classic') : null;
   if(fmt && r.format!==fmt){ r.format = fmt; changed = true; }
   if(o.rules && JSON.stringify(o.rules)!==JSON.stringify(r.rules||null)){ r.rules = o.rules; changed = true; }
   if(!changed) return key;
@@ -397,7 +399,7 @@ function backfill(){
    A file whose contests are already on a slate only adds the contests that slate lacks. A file is looked at once
    after its games (localStorage "ledgerSeenEntries", hash -> time); a slate you deleted isn't brought back. */
 let importing = null, importedAt = 0;
-const isShowdown = ent => (ent.slots||[]).some(x=>/^(CPT|CAPTAIN|MVP)\b/i.test(String(x).trim())); // FanDuel: "MVP - 1.5X Points"
+const isShowdown = ent => (ent.slots||[]).some(x=>/^(CPT|CAPTAIN|MVP|STAR|PRO)\b/i.test(String(x).trim())); // FanDuel: "MVP - 1.5X Points", NBA "STAR - 1.5X Points"
 /* Before PR 58 only showdown files were taken, and every other file was marked as looked at. Once, those
    marks move to "ledgerSeenPre": a file marked there is looked at again only if it's a classic slate, so no
    showdown slate you deleted comes back. */

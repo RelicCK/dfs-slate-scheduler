@@ -16,4 +16,7 @@ m = L.slateMeta({site:'FD', sport:'NFL', entText: fd(['LV@CLE','NYJ@MIA']), entN
 t('FD start time from Slate Locks', m.label==='2 games from 1:00 PM' && m.date==='2026-11-29', m);
 m = L.slateMeta({site:'FD', sport:'NFL', entText: fd([]), entName: name});
 t('FD with no player list keeps the slate id', m.label==='FD slate 137235', m);
+t('one game is showdown even if saved as classic', L.formatOf({format:'classic', games:['DEN@PHI']})==='showdown' && L.askSets({format:'classic', games:['DEN@PHI']}).join()==='ss_cov,ss_rec');
+t('several games are classic', L.formatOf({games:['A@B','C@D']})==='classic' && L.formatOf({format:'showdown', games:['A@B','C@D']})==='classic');
+t('no games: saved format, else showdown', L.formatOf({format:'classic'})==='classic' && L.formatOf({})==='showdown');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
