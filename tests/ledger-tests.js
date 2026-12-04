@@ -28,4 +28,5 @@ const fdSet = ['entry_id,contest_id,contest_name,entry_fee,MVP - 1.5X Points,Any
 t('FanDuel set file: filled entry IDs only', [...(L.setEntryIds(fdSet)||[])].join()==='3776014644');
 const dkSet = ['Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX', '111,NBA,198130094,$5,12345678,22345678', '112,NBA,198130094,$5,,'].join('\n');
 t('DraftKings set file: filled entry IDs only', [...(L.setEntryIds(dkSet)||[])].join()==='111');
+t('set file contest IDs', L.setContestIds(dkSet).get('112')==='198130094' && L.setContestIds(fdSet).get('3776014644')==='137235-281776589');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
