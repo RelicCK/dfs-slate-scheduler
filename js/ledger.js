@@ -106,15 +106,60 @@ function slateMeta({site, sport, entText, entName, poolName, today}){
     if(!games.has(g) || games.get(g) > t) games.set(g, t);
     if(!first || t < first) first = t;
   }
+  // FanDuel entries files list each player's "Game" (LV@CLE) with no start time; Slate Locks may know the times
+  if(!games.size) for(const g of fdGames(s)) games.set(g, '');
+  if(games.size && !first){ const t = fdFirstTime(s, entName, [...games.keys()]); if(t) first = t; }
   let date = first ? first.slice(0,10) : '';
   if(!date){ const d = /(\d{4}-\d{2}-\d{2})/.exec(String(entName||'')) || /(\d{4}-\d{2}-\d{2})/.exec(String(poolName||'')); if(d) date = d[1]; }
   if(!date) date = today;
   let label;
   if(games.size===1) label = [...games.keys()][0];
-  else if(games.size>1){ const h = +first.slice(11,13), mi = first.slice(14,16); label = `${games.size} games from ${(h%12)||12}:${mi} ${h<12?'AM':'PM'}`; }
+  else if(games.size>1 && first){ const h = +first.slice(11,13), mi = first.slice(14,16); label = `${games.size} games from ${(h%12)||12}:${mi} ${h<12?'AM':'PM'}`; }
+  else if(games.size>1){ const g = [...games.keys()]; label = `${g.length} games: ${g.slice(0,3).join(', ')}${g.length>3 ? ' +'+(g.length-3) : ''}`; }
   else if(/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.test(String(entName||'')) && !poolName) label = 'FD slate '+/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.exec(entName)[1];
   else label = String(poolName||'slate').replace(/\.[a-z]+$/i,'').replace(/[-_]+/g,' ').trim().slice(0,40);
   return {date, site: site||'', sport: sport||'', label, games:[...games.keys()]};
+}
+/* Games in a FanDuel entries file: the "Game" column of the player list (header row also has Salary). */
+function fdGames(text){
+  const lines = String(text||'').split(/\r?\n/), out = new Set(); let gi = -1;
+  for(const line of lines){
+    const c = splitCsv(line);
+    if(gi < 0){ const j = c.indexOf('Game'); if(j >= 0 && c.includes('Salary')) gi = j; continue; }
+    const v = String(c[gi]||'').trim().toUpperCase(); if(/^[A-Z0-9]{2,5}@[A-Z0-9]{2,5}$/.test(v)) out.add(v);
+  }
+  return [...out];
+}
+const splitCsv = line => { const out = []; let cur = '', q = false;
+  for(let i=0;i<line.length;i++){ const ch = line[i];
+    if(q){ if(ch==='"'){ if(line[i+1]==='"'){ cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if(ch==='"') q = true; else if(ch===','){ out.push(cur); cur = ''; } else cur += ch; }
+  out.push(cur); return out; };
+/* First start time ("YYYY-MM-DD HH:MM" ET) of a FanDuel slate, from the times Slate Locks looked up (localStorage "slates"). */
+function fdFirstTime(text, entName, games){
+  const id = (/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.exec(String(entName||''))||[])[1] || (/"?(\d+)-\d+"?/.exec((String(text||'').split(/\r?\n/)[1])||'')||[])[1];
+  const s = id && (LS.get('slates', {}) || {})['FD|'+id];
+  const ms = ((s && s.games) || []).filter(g=>g && g.ms && games.includes(String(g.label||'').toUpperCase())).map(g=>g.ms);
+  if(!ms.length) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(Math.min(...ms))).map(x=>[x.type,x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+/* FanDuel slates saved before the ledger read their games ("FD slate 137235", or the pool file name): name them from their entries file. */
+let relabeling = null; const relabelTried = new Set();
+function relabelFD(){
+  return relabeling ||= (async()=>{
+    let n = 0;
+    for(const [k, r] of Object.entries(load().slates)){
+      if(r.site!=='FD' || r.manual || (r.games||[]).length || !(r.files||{}).entries || relabelTried.has(k+r.files.entries.hash)) continue;
+      relabelTried.add(k+r.files.entries.hash);
+      let text; try{ text = new TextDecoder().decode(await fileBytes(r.files.entries)); }catch(e){ continue; }
+      const meta = slateMeta({site:'FD', sport: r.sport, entText: text, entName: r.files.entries.name});
+      if(!meta.games.length) continue;
+      const L = load(), cur = L.slates[k]; if(!cur || cur.label!==r.label) continue;
+      L.slates[k] = {...cur, label: meta.label, games: meta.games, updatedAt: Date.now()}; save(L); n++;
+    }
+    return n;
+  })().catch(e=>{ console.warn('ledger relabel:', e.message); return 0; }).finally(()=>{ relabeling = null; });
 }
 /* FanDuel contest IDs read "<slate>-<contest>" (137511-281861732); the results page needs no entry ID. */
 const fdParts = id => /^(\d+)-(\d+)$/.exec(String(id||'').trim());
@@ -431,7 +476,7 @@ function importEntries(){
   return importing;
 }
 /* On pages with the Picker core (Slate Locks, Picker): match Picker slates to their entries files, then add the rest. */
-function catchUp(){ return backfill().then(()=>importEntries()).then(n=>{ if(n) paint(); return n; }); }
+function catchUp(){ return backfill().then(()=>importEntries()).then(n=>relabelFD().then(m=>{ if(n || m) paint(); return n; })); }
 /* A slate that wasn't saved from the Picker, started by hand (from its standings files). */
 function createSlate({date, sport, label, site}){
   date = /^\d{4}-\d{2}-\d{2}$/.test(date||'') ? date : addDays(etDate(), -1);
@@ -757,6 +802,6 @@ if(hasDOM){
 }
 
 const api = {fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
-  slateMeta, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
+  slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
