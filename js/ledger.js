@@ -54,10 +54,11 @@ const AUTO_DROP = [Date.parse('2026-12-02T14:33:00Z'), Date.parse('2026-12-02T19
 // DraftKings or FanDuel classic slate has a single game (an FD NBA single game file was once saved as classic).
 const formatOf = r => { const n = ((r && r.games) || []).length; return n===1 ? 'showdown' : n > 1 ? 'classic' : (r && r.format) || 'showdown'; };
 // the sets the ledger asks for on this slate (older classic slates aren't asked for sets)
-// CORE_SETS / CLASSIC_SETS stay the Coverage-style sets the Backtest compares head to head; slates from
-// WEIGHTED_FROM on are also asked for the three Top 1% Weighted sets (Sim Savant added Weighted that day).
-const WEIGHTED_ASK = ['ss_w1c','ss_w1m','ss_w1s'], WEIGHTED_FROM = '2026-12-04';
-const askSets = r => (formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS).concat(r && r.date >= WEIGHTED_FROM ? WEIGHTED_ASK : []);
+// CORE_SETS / CLASSIC_SETS stay the Coverage-style sets the Backtest compares head to head; every slate is also asked
+// for the three Top 1% Weighted sets (Sim Savant added them 2026-12-04; older slates ask too, as sets re-run after the
+// slate are fine to backtest).
+const WEIGHTED_ASK = ['ss_w1c','ss_w1m','ss_w1s'];
+const askSets = r => (formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS).concat(WEIGHTED_ASK);
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
@@ -812,7 +813,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {WEIGHTED_ASK, WEIGHTED_FROM, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {WEIGHTED_ASK, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
