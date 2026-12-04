@@ -1,0 +1,19 @@
+// Contest ledger slate naming checks.   node tests/ledger-tests.js
+let pass=0, fail=0; const t=(n,c,x)=>{ if(c){pass++;console.log('  ok  ',n);} else {fail++;console.log('  FAIL',n,x!==undefined?JSON.stringify(x):'');} };
+const store = {}; global.localStorage = {getItem:k=>k in store ? store[k] : null, setItem:(k,v)=>{ store[k]=String(v); }, removeItem:k=>{ delete store[k]; }};
+const L = require('../js/ledger.js');
+const fd = games => ['entry_id,contest_id,contest_name,entry_fee,MVP - 1.5X Points,AnyFLEX,"","Instructions"',
+  '"3776014644","137235-281776589","$1.5K Sun NFL Squib (Single Entry)","1","","","","1) Edit"',
+  '"3776014683","137235-281776595","$60K Sun NFL Rush","3","","","","Player ID + Player Name","Id","Position","Salary","Game","Team"',
+  ...games.map((g,i)=>`"","","","","","","","${i}","137235-${i}","QB","9000","${g}","${g.split('@')[0]}"`)].join('\n');
+const name = 'FanDuel-NFL-2026-11-29-137235-entries-upload-template.csv';
+let m = L.slateMeta({site:'FD', sport:'NFL', entText: fd(['LV@CLE','LV@CLE']), entName: name});
+t('FD single game named by its game', m.label==='LV@CLE' && m.games.join()==='LV@CLE' && m.date==='2026-11-29', m);
+m = L.slateMeta({site:'FD', sport:'NFL', entText: fd(['LV@CLE','NYJ@MIA','KC@DEN','SF@SEA']), entName: name});
+t('FD classic lists games without times', m.label==='4 games: LV@CLE, NYJ@MIA, KC@DEN +1' && m.games.length===4, m);
+store.slates = JSON.stringify({'FD|137235':{games:[{label:'NYJ@MIA', ms:Date.parse('2026-11-29T18:00:00Z')}, {label:'LV@CLE', ms:Date.parse('2026-11-29T21:25:00Z')}]}});
+m = L.slateMeta({site:'FD', sport:'NFL', entText: fd(['LV@CLE','NYJ@MIA']), entName: name});
+t('FD start time from Slate Locks', m.label==='2 games from 1:00 PM' && m.date==='2026-11-29', m);
+m = L.slateMeta({site:'FD', sport:'NFL', entText: fd([]), entName: name});
+t('FD with no player list keeps the slate id', m.label==='FD slate 137235', m);
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
