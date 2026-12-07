@@ -41,9 +41,12 @@ const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','C
   // (the person tracks the Top 1% versions only)
   ['ss_w1c','Weighted Top 1%, Concentrated','Weighted Conc'], ['ss_w1m','Weighted Top 1%, Moderate','Weighted Mod'], ['ss_w1s','Weighted Top 1%, Spread','Weighted Spread']];
 /* The sets the ledger asks for: a slate is done once these are in.
-   Showdown: the two Coverage sets (the Diversified ones stay optional).
-   Classic: Coverage and the five Diversified sets (no dupe mitigation on classic, so no "Coverage + rec dupes"). */
+   Showdown: plain Coverage only. "Coverage + rec dupes" stopped being asked 2026-12-07 (backtests: worse than plain
+   Coverage in NBA and NFL); it stays optional under "More sets" like the Diversified ones.
+   Classic: Coverage and the five Diversified sets (no dupe mitigation on classic, so no "Coverage + rec dupes").
+   CORE_SETS keeps ss_rec so the Backtest still compares saved rec dupes files head to head. */
 const CORE_SETS = ['ss_cov','ss_rec'];
+const SHOWDOWN_ASK = ['ss_cov'];
 const CLASSIC_SETS = ['ss_cov','ss_lowest','ss_low','ss_medium','ss_high','ss_highest'];
 /* Classic slates that Slate Locks added (PR 50) and that the showdown-only cleanup removed by itself (PR 51, merged
    2026-12-02 14:33 UTC) come back; a classic slate you deleted yourself before that stays deleted. Only deletions in
@@ -58,7 +61,7 @@ const formatOf = r => { const n = ((r && r.games) || []).length; return n===1 ? 
 // for the three Top 1% Weighted sets (Sim Savant added them 2026-12-04; older slates ask too, as sets re-run after the
 // slate are fine to backtest).
 const WEIGHTED_ASK = ['ss_w1c','ss_w1m','ss_w1s'];
-const askSets = r => (formatOf(r)==='classic' ? CLASSIC_SETS : CORE_SETS).concat(WEIGHTED_ASK);
+const askSets = r => (formatOf(r)==='classic' ? CLASSIC_SETS : SHOWDOWN_ASK).concat(WEIGHTED_ASK);
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
 function setKind(name){
