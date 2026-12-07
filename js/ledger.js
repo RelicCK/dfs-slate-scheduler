@@ -756,6 +756,14 @@ function markDue(){
 
 // ---------- ledger card on the Picker ----------
 let box = null, showAll = false, showNew = false, note = {text:'', bad:false};
+// due-window view, per device (localStorage "ledgerView"): open/collapsed and the DK/FD and Showdown/Classic filters
+const view = () => ({open: true, site: '', fmt: '', ...LS.get('ledgerView', {})});
+const setView = o => { LS.set('ledgerView', {...view(), ...o}); paint(); };
+const passes = (r, v) => (!v.site || r.site===v.site) && (!v.fmt || formatOf(r)===v.fmt);
+function filterBar(v){
+  const b = (k, val, label) => `<button class="sm chip${v[k]===val?' on':''}" data-lgf="${k}|${val}">${label}</button>`;
+  return `<div class="row lgfilt"><span class="lggrp">${b('site','','All sites')}${b('site','DK','DK')}${b('site','FD','FD')}</span><span class="lggrp">${b('fmt','','All types')}${b('fmt','showdown','Showdown')}${b('fmt','classic','Classic')}</span></div>`;
+}
 function mount(el){ box = el; root.addEventListener('ledger-change', ()=>paint()); paint(); }
 function say(text, bad){ note = {text, bad}; paint(); }
 const dkLink = cid => `https://www.draftkings.com/contest/exportfullstandingscsv/${encodeURIComponent(cid)}`;
@@ -809,8 +817,13 @@ function paint(){
   const syncLine = c ? (syncState.text ? `<span class="${syncState.bad?'warn':'muted'}">${esc(syncState.text)}</span>` : `<span class="muted">Syncing through ${esc(c.repo)}${ls ? ', last '+esc(timeStr(ls.at)) : ''}.</span>`)
     : `<span class="muted">Kept in this browser only. To have it on your phone and computer and safe in your private repo, set up sync on Dupe Checker, History (the same sync covers the ledger).</span>`;
   let h = `<h3>Contest ledger <span class="muted tiny" style="font-weight:400">${all.length} slate${all.length===1?'':'s'}</span></h3>`;
-  if(due.length){
-    h += `<div class="lgdue"><b>Add yesterday's finished contests</b><div class="note" style="margin:2px 0 6px">Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). Both: the three Top 1% Weighted sets (Concentrated, Moderate, Spread). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
+  const v = view(), dueAll = due.length;
+  if(v.site || v.fmt){ due = due.filter(d=>passes(d.rec, v)); all = all.filter(([, r])=>passes(r, v)); }
+  if(dueAll || showAll || v.site || v.fmt) h += filterBar(v);
+  if(dueAll && !v.open) h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▸</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'} waiting${due.length < dueAll ? ` (${dueAll - due.length} more hidden by the filters)` : ''}</span></div>`;
+  else if(dueAll && !due.length) h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a><div class="note" style="margin:4px 0 0">No waiting slates match these filters (${dueAll} hidden). <a href="#" data-lgf="clear|">Show all</a></div></div>`;
+  if(due.length && v.open){
+    h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'}${due.length < dueAll ? ` (${dueAll - due.length} hidden by the filters)` : ''}</span><div class="note" style="margin:2px 0 6px">Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). Both: the three Top 1% Weighted sets (Concentrated, Moderate, Spread). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
     for(const d of due){
       h += `<div class="lgs"><div class="small">${slateTitle(d.rec)}</div>`;
       if(d.noContests) h += `<div class="note" style="margin:2px 0 4px">This slate was saved without its entries file, so its contests aren't known${backfilling ? ' (looking for the entries file…)' : ''}. Add each contest's standings here; your entries are found by your DraftKings name (${esc(myName())}).</div>
@@ -825,7 +838,9 @@ function paint(){
       h += `</div>`;
     }
     h += `</div>`;
-  } else if(!all.length) h += `<div class="note" style="margin-top:0">Each slate you load here (pool with projections or entries) is saved: date, sport, contests and entry IDs, and the files. From the next day you'll be asked here for the finished DraftKings contest standings. A newer file for the same slate replaces the older one.</div>`;
+  } else if(dueAll){ /* collapsed or filtered out above */ }
+  else if(!all.length && (v.site || v.fmt)) h += `<div class="note" style="margin-top:0">No slates match these filters. <a href="#" data-lgf="clear|">Show all</a></div>`;
+  else if(!all.length) h += `<div class="note" style="margin-top:0">Each slate you load here (pool with projections or entries) is saved: date, sport, contests and entry IDs, and the files. From the next day you'll be asked here for the finished DraftKings contest standings. A newer file for the same slate replaces the older one.</div>`;
   else { const r = all[0][1], ns = SETS.filter(([k])=>(r.files||{})[k]).length, fk = Object.keys(r.files||{}).filter(k=>r.files[k] && !/^ss_/.test(k)).map(k=>KINDS[k]||k).concat(ns ? [ns+' Sim Savant set'+(ns===1?'':'s')] : []);
     h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
   if(note.text) h += `<div class="msg ${note.bad?'warn':'good'}">${esc(note.text)}</div>`;
@@ -856,6 +871,8 @@ function paint(){
     const r = load().slates[key]; const f = r && (t==='f' ? r.files[what] : r.contests[what] && r.contests[what].result);
     if(!f) return; try{ await download(f); }catch(err){ say(err.message, true); } });
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick = ()=>{ if(b.dataset.confirm!=='1'){ b.dataset.confirm='1'; b.textContent='Delete this slate?'; b.classList.add('primary'); return; } removeSlate(b.dataset.del); });
+  const tg = box.querySelector('#lgTog'); if(tg) tg.onclick = e=>{ e.preventDefault(); setView({open: !view().open}); };
+  box.querySelectorAll('[data-lgf]').forEach(b=>b.onclick = e=>{ e.preventDefault(); const [k, val] = b.dataset.lgf.split('|'); setView(k==='clear' ? {site:'', fmt:''} : {[k]: val}); });
   const al = box.querySelector('#lgAll'); if(al) al.onclick = e=>{ e.preventDefault(); showAll = !showAll; paint(); };
   const ne = box.querySelector('#lgEnt'); if(ne) ne.onclick = e=>{ e.preventDefault(); pick('.csv,text/csv', false, async ([f])=>{ if(!f) return;
     try{ say(await startFromEntries(f)); showAll = false; }catch(err){ say(err.message, true); } }); };
