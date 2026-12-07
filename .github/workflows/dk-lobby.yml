@@ -5,9 +5,6 @@ on:
   schedule:
     - cron: '23 */2 * * *'
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-093lrk]
-    paths: [scripts/dk_lobby.py, .github/workflows/dk-lobby.yml]
 permissions:
   contents: write
 concurrency:
