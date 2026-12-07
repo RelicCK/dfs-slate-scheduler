@@ -1,0 +1,187 @@
+{
+ "lobby": {
+  "status": 200,
+  "url": "https://www.draftkings.com/lobby/getcontests?sport=NBA",
+  "type": "application/json; charset=utf-8",
+  "len": 1149039,
+  "head": "{\"SelectedSport\":\"NBA\",\"SelectedSportId\":null,\"Contests\":[{\"uc\":0,\"ec\":0,\"mec\":9,\"fpp\":0,\"s\":4,\"n\":\"NBA $150K Alley Oop [$50K to 1st]\",\"attr\":{\"IsGuaranteed\":\"true\",\"IsStarred\":\"true\"},\"nt\":81,\"m\":300,\"a\":555,\"po\":150000.0000000000,\"pd\":{\"Cash\":\"$150,000\"},\"tix\":false,\"sdstring\":\"Mon 7:00PM\",\"sd\":\"/",
+  "count": 1534,
+  "keys": [
+   "uc",
+   "ec",
+   "mec",
+   "fpp",
+   "s",
+   "n",
+   "attr",
+   "nt",
+   "m",
+   "a",
+   "po",
+   "pd",
+   "tix",
+   "sdstring",
+   "sd",
+   "id",
+   "tmpl",
+   "pt",
+   "so",
+   "fwt",
+   "isOwner",
+   "startTimeType",
+   "dg",
+   "ulc",
+   "cs",
+   "gameType",
+   "gameTypeId",
+   "ssd",
+   "cso",
+   "ir",
+   "rl",
+   "rlc",
+   "rll",
+   "sa",
+   "freeWithCrowns",
+   "crownAmount",
+   "isBonusFinalized",
+   "freeWithCrownCash",
+   "isSnakeDraft",
+   "payoutDescriptionMetadata",
+   "crownsAwarded"
+  ],
+  "sample": [
+   {
+    "uc": 0,
+    "ec": 0,
+    "mec": 9,
+    "fpp": 0,
+    "s": 4,
+    "n": "NBA $150K Alley Oop [$50K to 1st]",
+    "attr": {
+     "IsGuaranteed": "true",
+     "IsStarred": "true"
+    },
+    "nt": 81,
+    "m": 300,
+    "a": 555,
+    "po": 150000.0,
+    "pd": {
+     "Cash": "$150,000"
+    },
+    "tix": false,
+    "sdstring": "Mon 7:00PM",
+    "sd": "/Date(1796688000000)/",
+    "id": 198600524,
+    "tmpl": 307452,
+    "pt": 1,
+    "so": -99999997,
+    "fwt": false,
+    "isOwner": false,
+    "startTimeType": 0,
+    "dg": 157907,
+    "ulc": 0,
+    "cs": 1,
+    "gameType": "Classic",
+    "gameTypeId": 70,
+    "ssd": null,
+    "cso": 2,
+    "ir": 0,
+    "rl": false,
+    "rlc": 0,
+    "rll": 99999,
+    "sa": true,
+    "freeWithCrowns": false,
+    "crownAmount": 305250,
+    "isBonusFinalized": false,
+    "freeWithCrownCash": false,
+    "isSnakeDraft": false,
+    "payoutDescriptionMetadata": [
+     {
+      "PayoutDescriptionType": 1,
+      "Order": 1,
+      "PayoutDescription": "$150,000",
+      "Quantity": 1,
+      "Value": 0
+     }
+    ],
+    "crownsAwarded": 0
+   },
+   {
+    "uc": 0,
+    "ec": 0,
+    "mec": 150,
+    "fpp": 0,
+    "s": 4,
+    "n": "NBA $200K Fadeaway [$50K to 1st]",
+    "attr": {
+     "IsGuaranteed": "true",
+     "IsStarred": "true"
+    },
+    "nt": 2940,
+    "m": 13071,
+    "a": 18,
+    "po": 200000.0,
+    "pd": {
+     "Cash": "$200,000"
+    },
+    "tix": false,
+    "sdstring": "Mon 7:00PM",
+    "sd": "/Date(1796688000000)/",
+    "id": 198600527,
+    "tmpl": 370799,
+    "pt": 1,
+    "so": -99999996,
+    "fwt": false,
+    "isOwner": false,
+    "startTimeType": 0,
+    "dg": 157907,
+    "ulc": 0,
+    "cs": 1,
+    "gameType": "Classic",
+    "gameTypeId": 70,
+    "ssd": null,
+    "cso": 3,
+    "ir": 0,
+    "rl": false,
+    "rlc": 0,
+    "rll": 99999,
+    "sa": true,
+    "freeWithCrowns": false,
+    "crownAmount": 9900,
+    "isBonusFinalized": false,
+    "freeWithCrownCash": false,
+    "isSnakeDraft": false,
+    "payoutDescriptionMetadata": [
+     {
+      "PayoutDescriptionType": 1,
+      "Order": 1,
+      "PayoutDescription": "$200,000",
+      "Quantity": 1,
+      "Value": 0
+     }
+    ],
+    "crownsAwarded": 0
+   }
+  ]
+ },
+ "detail_old": {
+  "status": 200,
+  "url": "https://api.draftkings.com/contests/v1/contests/195677826?format=json",
+  "type": "application/json; charset=utf-8",
+  "len": 8234,
+  "head": "{\"contestDetail\":{\"contestSummary\":\"This 59453-player contest features $250,000.00 in total prizes and pays out the top 13435 finishing positions. First place wins $50,000.00.\",\"payoutSummary\":[{\"minPosition\":1,\"maxPosition\":1,\"tierPayoutDescriptions\":{\"Cash\":\"$50,000.00\"},\"payoutDescriptions\":[{\"payoutDescriptionType\":\"Text\",\"order\":1,\"payoutDescription\":\"$50,000.00\",\"quantity\":1,\"value\":50000.0000000000}]},{\"minPosition\":2,\"maxPosition\":2,\"tierPayoutDescriptions\":{\"Cash\":\"$15,000.00\"},\"payoutDescriptions\":[{\"payoutDescriptionType\":\"Text\",\"order\":1,\"payoutDescription\":\"$15,000.00\",\"quantity\":"
+ },
+ "leader_old": {
+  "error": "<HTTPError 401: 'Unauthorized'>"
+ },
+ "export_old": {
+  "error": "<HTTPError 401: 'Unauthorized'>"
+ },
+ "gamecenter_old": {
+  "status": 200,
+  "url": "https://myaccount.draftkings.com/auth/signup?returnPath=%2Fcontest%2Fgamecenter%2F195677826",
+  "type": "text/html; charset=utf-8",
+  "len": 142237,
+  "head": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <title>Sign Up | DraftKings</title>\n    <meta charset=\"utf-8\" nonce=\"82951839-e366-46d8-baa7-e4f4ed5e6f2e\" />\n    <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\" />\n    <meta name=\"referrer\" content=\"origin\" />\n    <meta name=\"nonce\" content=\"82951839-e366-46d8-baa7-e4f4ed5e6f2e\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n    <meta property=\"og:type\" content=\"website\" />\n    <meta property=\"og:locale\" content=\"en_US\" />\n      <meta name=\"robots\" content=\"noindex\" />\n    <meta name=\"build-git-commit\" content"
+ }
+}
