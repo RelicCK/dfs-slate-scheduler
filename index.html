@@ -160,6 +160,16 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 .actr{display:flex;align-items:center;gap:10px}
 .actr .ctl{margin-right:2px}
 .okdone{color:var(--dk);font-weight:700}
+/* Start from Sim Savant cards */
+#ssStarts .ssrow{border-top:1px solid var(--line);padding:9px 26px 4px 0;position:relative}
+#ssStarts .ssrow:first-of-type{border-top:none}
+#ssStarts .ssh{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#ssStarts .ssh .x{position:absolute;right:-6px;top:7px}
+#ssStarts .ssbtns{margin:6px 0 4px}
+#ssStarts a{color:var(--accent)}
+#ssStarts a.btn{display:inline-block;font-size:15px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;text-decoration:none}
+#ssStarts a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+#ssStarts .ssdone{opacity:.85}
 .gtick.tdone{background:var(--dk)!important;opacity:1}
 .gtick.tneed{background:#f5a524!important;opacity:1;color:#000;font-weight:800}
 button.chk.need{background:#f5a524;border-color:#f5a524;color:#000;font-weight:800}
@@ -252,9 +262,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row" style="margin-top:6px"><label>Sound <select id="sound"><option value="chime">Chime</option><option value="bell">Bell</option><option value="ding">Ding-dong</option><option value="alarm">Alarm</option><option value="pulse">Rising pulse</option><option value="ping">Soft ping</option><option value="none">No sound</option></select></label>
       <label>Volume <input type="range" id="vol" min="0.05" max="1" step="0.05" style="width:100px"></label>
       <button id="preview">▶ Preview</button></div>
-    <div class="small muted" style="margin-top:8px">Add your DK and FD entry CSVs with the button above, or drag them anywhere onto the page. All times Eastern.</div>
+    <div class="small muted" style="margin-top:8px">Add your DK and FD entry CSVs with the button above, or drag them anywhere onto the page. A Sim Savant pool or projections file starts a slate: the page finds it on DraftKings and links you to its entries download. All times Eastern.</div>
     <div id="log"></div>
   </div>
+
+  <div class="card" id="ssStarts" hidden></div>
 
   <div class="layout">
   <div class="card" id="timelineCard" hidden>
@@ -480,7 +492,9 @@ async function handleFiles(files){
     let s;
     if(rows[0].includes('Entry ID')){ s = parseDK(rows, f.name); keepEntryFile(f.name, text); }
     else if(rows[0].includes('entry_id')){ s = parseFD(rows, f.name); keepEntryFile(f.name, text); }
-    else { log(`Skipped ${f.name}: not a DK or FD entries file`); continue; }
+    else if(window.SSStart && SSStart.sniff(text)){ log(`Finding the slate for ${f.name}…`); try{ log((await SSStart.add(f.name, text)).msg); }catch(e){ log(`${f.name}: ${e.message}`); } continue; }
+    else { log(`Skipped ${f.name}: not a DK or FD entries file or a Sim Savant file`); continue; }
+    if(window.SSStart) try{ SSStart.entriesAdded(f.name, text); }catch(e){}
     s.addedAt = Date.now(); s.file = f.name;
     if(slates[s.key]){ // merge contests from repeat uploads
       const old = slates[s.key], ck = c => c.id || (c.name||'').slice(0,60)+'|'+c.fee; // synced copies used to have no contest ID
@@ -1181,6 +1195,9 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 <script src="js/picker-core.js?v=36"></script>
 <script src="js/ledger.js?v=17"></script>
 <script src="js/entry-sync.js?v=2"></script>
+<script src="js/ss-start.js?v=1"></script>
+<script>{ const el = document.getElementById('ssStarts'), draw = ()=>SSStart.render(el, ()=>document.getElementById('file').click());
+  SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3); }</script>
 <script>setTimeout(()=>{ try{ syncEntryFiles(); }catch(e){} }, 1500);</script>
 </body>
 </html>
