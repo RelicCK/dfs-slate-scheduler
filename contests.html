@@ -251,7 +251,8 @@ function contestsHtml(r){
   const link = c => /^\d+$/.test(c.id) ? dkLink(c.id) : /^\d+-\d+$/.test(c.id) ? Ledger.fdLink(c.id) : '';
   const rows = r.contests.map(c=>{
     const s = c.sum, l = link(c), err = failed.get(K.sumKey(c));
-    const name = (l ? `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(c.name)}</a>` : esc(c.name)) + (c.extra ? ' <span class="tag">not entered</span>' : '');
+    const name = (l ? `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(c.name)}</a>` : esc(c.name)) + (c.extra ? ' <span class="tag">not entered</span>' : '')
+      + (c.result ? ` <a class="tag" href="scout.html?${new URLSearchParams({k: r.key, c: c.id})}" title="Look up other players in this contest">Scout</a>` : '');
     if(!s) return `<tr><td>${name}</td><td class="n">${c.fee ? usd(c.fee) : '—'}</td><td class="n">${c.n||'—'}</td><td colspan="5" class="muted">${err ? 'Couldn\'t read the standings: '+esc(err) : c.result ? 'Reading…' : c.skip ? 'Skipped (no standings)' : 'Waiting for standings (add them on the Picker)'}</td></tr>`;
     const back = s.won!=null ? s.won : s.est, net = back - c.cost;
     return `<tr><td>${name}</td><td class="n">${c.fee ? usd(c.fee) : '—'}</td><td class="n">${c.n||'—'}</td><td class="n">${s.field.toLocaleString()}</td>`

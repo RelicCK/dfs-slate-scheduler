@@ -67,3 +67,12 @@ Every contest in the contest ledger as a month calendar and a list.
 - List: by day, one row per slate (site, sport, showdown/classic), filters for site, sport, slate type and text, plus an option to show the extra DK contests you didn't enter. Tap a slate for its contests: fee, entries, field, best rank, top 1% (top 0.1%), cashed, result, with a link to the contest on DK/FD.
 - Results: your entry IDs looked up in the finished standings. FanDuel files carry real winnings; DraftKings winnings are estimates from the Dupe Checker payout model, marked "est.". Each contest is read once and kept in localStorage `contestSums`.
 - `js/contests-core.js`: calculations (no DOM). `node tests/contests-tests.js` runs the checks.
+
+## Scout (`scout.html`)
+
+Look up another player in any contest with saved standings (the "Scout" tag next to each contest on Contests, or `scout.html?k=<slate key>&c=<contest id>&u=<username>`).
+
+- Their entries, best finish, top 1%, cashed, estimated net, captain and player exposure next to the field, how often their lineups were duplicated, and every lineup with its rank in your Sim Savant pool.
+- Sim Savant check: your pool for that slate is ranked by Top 1%. Sim Savant sets take lineups from the top of the pool, the field's lineups sit much deeper, so the check is the share of the player's lineups in the pool's top 3% (300 of 10,000) against the field's share. "Looks like Sim Savant" at half or more and 3x the field. "Closest to" compares the rank spread with the Sim Savant sets saved on the slate. It can't prove the tool: anything picking by sim Top 1% looks the same.
+- "Likely Sim Savant players" lists everyone with enough entries, sorted by how sure the match is. "Find in all my contests" runs the same check on every saved contest.
+- `js/scout-core.js`: calculations (no DOM). `node tests/scout-tests.js` runs the checks.
