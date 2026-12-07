@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scout</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540;--bad:#c4320a}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c;--bad:#ff8a65}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:600px){.apptabs a{font-size:14px;padding:5px 6px}}
+@media (max-width:480px){.apptabs{max-width:100%;overflow-x:auto;scrollbar-width:none;gap:0}.apptabs a{font-size:11px;padding:5px 3px}}
+@media (max-width:385px){.apptabs a{font-size:10.5px;padding:4px 2px}}
+@media (min-width:1000px){main{max-width:none;padding:14px 24px 60px}.hdr{margin:-14px -24px 12px;padding:12px 24px 8px}main>:not(.hdr){max-width:1100px}}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.sm{padding:4px 9px;font-size:13px}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+select,input[type=search]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:99px;color:#fff;vertical-align:1px}
+.pill.DK{background:var(--dk)}.pill.FD{background:var(--fd)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:none;border-radius:0;padding:4px 9px;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;margin:10px 0 2px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-width:0}
+.tile b{display:block;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+/* calendar */
+.calhd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.calhd .mn{display:flex;align-items:center;gap:6px}
+.calhd .mn b{font-size:16px;min-width:130px;text-align:center}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:10px}
+.cal .wd{font-size:11px;color:var(--muted);text-align:center;padding-bottom:2px}
+.cal .d{border:1px solid var(--line);border-radius:8px;min-height:66px;padding:4px 5px;font-size:12px;cursor:pointer;background:var(--card);display:flex;flex-direction:column;gap:1px;min-width:0;overflow:hidden;font-variant-numeric:tabular-nums}
+.cal .d.out{visibility:hidden}
+.cal .d.none{cursor:default;color:var(--muted);background:transparent}
+.cal .d.today{border-color:var(--accent)}
+.cal .d.sel{outline:2px solid var(--accent);outline-offset:-1px;background:var(--soft)}
+.cal .d .n{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:2px}
+.cal .d .v{font-weight:700;font-size:13px;white-space:nowrap}
+.cal .d .f{color:var(--muted);white-space:nowrap;font-size:11.5px}
+.cal .d .dots i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:2px}
+.cal .d.up{background:color-mix(in srgb,var(--good) 9%,var(--card))}
+.cal .d.dn{background:color-mix(in srgb,var(--bad) 8%,var(--card))}
+.cal .d.sel.up,.cal .d.sel.dn{background:var(--soft)}
+.dots .DK{background:var(--dk)}.dots .FD{background:var(--fd)}
+@media (max-width:480px){.cal{gap:3px}.cal .d{min-height:58px;padding:3px}.cal .d .v{font-size:11.5px}.cal .d .f{font-size:10.5px}}
+/* list */
+.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.filters input[type=search]{flex:1 1 140px}
+.scope{display:inline-flex;align-items:center;gap:6px;font-size:13px;background:var(--soft);border-radius:999px;padding:2px 4px 2px 10px}
+.scope button{border:none;background:transparent;padding:0 6px;font-size:14px;color:var(--muted)}
+.day{margin-top:14px}
+.day>.dh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:600;padding:0 2px 4px;border-bottom:1px solid var(--line)}
+.sl{border-bottom:1px solid var(--line);padding:8px 2px}
+.sl>.top{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:nowrap}
+.sl .nm{min-width:0;flex:1}
+.sl .nm b{font-size:14px}
+.sl .rt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}
+.sl .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.sl .chev{display:inline-block;transition:transform .15s;color:var(--muted);font-size:12px;width:12px}
+.sl.open .chev{transform:rotate(90deg)}
+.tw{overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;border-top:none;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td a{color:var(--accent);text-decoration:none}
+.note{font-size:12px;color:var(--muted);margin-top:10px}
+.empty{padding:16px 4px;color:var(--muted);font-size:14px}
+/* scout */
+.pick{display:grid;grid-template-columns:1fr;gap:8px;margin-top:10px}
+.pick select,.pick input{width:100%;font:inherit;font-size:14px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.urow{display:flex;gap:6px}.urow input{flex:1}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.verdict{border-radius:10px;padding:9px 11px;margin-top:10px;font-size:14px;background:var(--soft)}
+.verdict.likely{background:color-mix(in srgb,var(--good) 14%,var(--card))}
+.verdict.no{background:color-mix(in srgb,var(--muted) 12%,var(--card))}
+.verdict b{display:block;font-size:15px;margin-bottom:2px}
+.bar{display:inline-block;height:8px;border-radius:4px;background:var(--accent);vertical-align:middle;margin-right:4px}
+.bar.f{background:var(--muted);opacity:.45}
+td.u a,td.u button{color:var(--accent);background:none;border:none;padding:0;font:inherit;cursor:pointer;text-align:left}
+details{margin-top:10px}summary{cursor:pointer;font-size:14px;font-weight:600}
+.prog{height:6px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;background:var(--accent);width:0}
+.likely-c{color:var(--good);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html" class="on">Contests</a></nav>
+<script>/* Bankroll tab pulses until yesterday's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
+markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
+    </div>
+    <div class="small muted statusline" id="status">Scout: what another player did in one of your contests, and whether it looks like Sim Savant.</div>
+  </header>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><h3>Scout a player</h3><a class="small" href="contests.html" style="color:var(--accent);text-decoration:none">← Contests</a></div>
+    <div class="pick">
+      <select id="contest" aria-label="Contest"></select>
+      <div class="urow"><input id="user" list="users" placeholder="DraftKings / FanDuel username" autocomplete="off" aria-label="Username"><datalist id="users"></datalist><button class="primary" id="go">Look up</button></div>
+    </div>
+    <div class="prog" id="prog" hidden><i></i></div>
+    <div class="tiny muted" id="cnote" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card" id="res" hidden></section>
+  <section class="card" id="across" hidden></section>
+
+  <section class="card" id="likely" hidden></section>
+
+  <section class="card note" style="margin-top:0">
+    How the Sim Savant check works: your Sim Savant pool for the slate is ranked by Top 1%. Sim Savant's sets take lineups from the top of the pool (your own saved sets usually have most lineups in the top 100), while lineups the rest of the field plays sit much deeper, even when they happen to be in the pool. So the check is the share of a player's lineups in your pool's top 300, next to the same share for the whole field. It can't prove a tool: anyone picking by simulated Top 1% from similar projections looks the same, and a pool re-run after lock matches less. "Closest to" compares the rank spread with the Sim Savant sets you saved on that slate. DraftKings winnings are estimates (Dupe Checker payout model); FanDuel standings carry real prizes but this page uses the same estimate for both.
+  </section>
+</main>
+
+<script src="js/dupe-core.js?v=24"></script>
+<script src="js/picker-core.js?v=36"></script>
+<script src="js/ledger.js?v=17"></script>
+<script src="js/backtest-core.js?v=20"></script>
+<script src="js/scout-core.js?v=1"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), S = window.ScoutCore, BC = window.BacktestCore, PC = window.PickerCore;
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {get(k,d){ try{ const v = localStorage.getItem(k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }};
+const dayLabel = ymd => new Date(ymd+'T12:00Z').toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric', timeZone:'UTC'});
+const signed = v => (v>0?'+':v<0?'−':'')+'$'+Math.round(Math.abs(v)).toLocaleString('en-US');
+const usd0 = v => '$'+Math.round(v).toLocaleString('en-US');
+const cls = v => v>0 ? 'pos' : v<0 ? 'neg' : '';
+const pc = v => v==null ? '—' : Math.round(v*100)+'%';
+const ord = n => { const s = ['th','st','nd','rd'], v = n%100; return n.toLocaleString('en-US')+(s[(v-20)%10]||s[v]||s[0]); };
+const tick = () => new Promise(r=>setTimeout(r, 0));
+const SETNAME = Object.fromEntries(Ledger.SETS.map(([k, name, short])=>[k, short]));
+
+// ---------- data ----------
+const textCache = new Map(), prepCache = new Map();
+async function text(f){
+  if(textCache.has(f.hash)) return textCache.get(f.hash);
+  const bytes = await Ledger.fileBytes(f);
+  const t = bytes[0]===0x50 && bytes[1]===0x4b ? (await Ledger.unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
+  textCache.set(f.hash, t); return t;
+}
+// every contest with standings, newest first
+function contests(){
+  const L = Ledger.load(), out = [];
+  for(const [key, r] of Object.entries(L.slates)) for(const c of Object.values(r.contests||{})) if(c.result) out.push({key, r, c, ck: key+'|'+c.id});
+  out.sort((a,b)=>a.r.date<b.r.date ? 1 : a.r.date>b.r.date ? -1 : (b.c.entries||[]).length-(a.c.entries||[]).length);
+  return out;
+}
+const cLabel = x => `${dayLabel(x.r.date)} · ${x.r.site||''} ${x.r.sport||''} ${x.r.label||''} · ${x.c.name||x.c.id}`+(x.c.extra ? ' (not entered)' : '');
+// prepared contest (+ slate pool, sets) for scouting; the biggest work, cached for the page's life
+let lastKeep = [];
+async function prepared(x){
+  if(prepCache.has(x.ck)) return prepCache.get(x.ck);
+  const r = x.r;
+  const C = BC.prepareContest(await text(x.c.result), x.c.result.name, x.c);
+  let slate = null, why = '';
+  if(!r.files || !r.files.pool) why = 'No Sim Savant pool saved on this slate, so there is no Sim Savant check.';
+  else if(!r.files.entries) why = 'No entries file saved on this slate (it names the pool\'s player IDs), so there is no Sim Savant check.';
+  else { const sk = 's|'+r.files.pool.hash+'|'+r.files.entries.hash;
+    if(!prepCache.has(sk)) prepCache.set(sk, BC.prepareSlate({poolText: await text(r.files.pool), poolName: r.files.pool.name, entText: await text(r.files.entries), projText:'', sport: r.sport}));
+    slate = prepCache.get(sk); if(slate.skip){ why = 'Pool not usable: '+slate.skip+'.'; slate = null; } }
+  const P = S.prepare(C, slate);
+  const sets = [];
+  if(P.idx) for(const [k] of Ledger.SETS){ const f = r.files && r.files[k]; if(!f) continue;
+    try{ const set = PC.parseEntries(await text(f)); const ks = S.setKeys(set, slate, C.std); if(ks.length) sets.push({kind: k, label: SETNAME[k]||k, prof: S.setProfile(ks, P.idx, P.top)}); }catch(e){} }
+  const out = {x, C, P, sets, why};
+  prepCache.set(x.ck, out);
+  // keep at most 4 big contests in memory
+  lastKeep = lastKeep.filter(k=>k!==x.ck); lastKeep.push(x.ck);
+  while(lastKeep.length > 4){ prepCache.delete(lastKeep.shift()); }
+  return out;
+}
+
+// ---------- state ----------
+const ST = Object.assign({ck:'', user:'', minN: 20}, LS.get('scoutView', {}));
+const save = () => LS.set('scoutView', ST);
+const q = new URLSearchParams(location.search);
+if(q.get('c')) ST.ck = q.get('k') ? q.get('k')+'|'+q.get('c') : (contests().find(x=>x.c.id===q.get('c'))||{}).ck || ST.ck;
+if(q.get('u')) ST.user = q.get('u');
+let CUR = null, busy = false;
+
+function fillContests(){
+  const list = contests(), sel = $('contest');
+  if(!list.length){ sel.innerHTML = '<option value="">No contests with standings in your ledger yet</option>'; $('go').disabled = true; return; }
+  if(!list.some(x=>x.ck===ST.ck)) ST.ck = list[0].ck;
+  sel.innerHTML = list.map(x=>`<option value="${esc(x.ck)}"${x.ck===ST.ck?' selected':''}>${esc(cLabel(x))}</option>`).join('');
+  $('go').disabled = false;
+}
+function prog(on, frac){ $('prog').hidden = !on; $('prog').firstChild.style.width = Math.round((frac||0)*100)+'%'; }
+
+async function loadContest(){
+  const x = contests().find(y=>y.ck===ST.ck); if(!x) return null;
+  if(CUR && CUR.x.ck===x.ck) return CUR;
+  $('cnote').textContent = 'Reading the standings…'; prog(true, .3); await tick();
+  try{ CUR = await prepared(x); }catch(e){ $('cnote').textContent = 'Couldn\'t read this contest: '+(e.message||e); prog(false); return null; }
+  prog(false);
+  const P = CUR.P;
+  $('users').innerHTML = S.userList(P).slice(0, 3000).map(u=>`<option value="${esc(u.name)}">${u.n>1 ? u.n+' entries' : ''}</option>`).join('');
+  $('cnote').innerHTML = `${P.N.toLocaleString()} entries from ${P.fieldUsers.toLocaleString()} players.`
+    + (P.field ? ` Field: ${pc(P.field.inPoolPct)} of entries are in your Sim Savant pool, ${pc(P.field.top300)} in its top ${P.top}.` : ' '+esc(CUR.why))
+    + (CUR.sets.length ? ` Saved Sim Savant sets: ${CUR.sets.map(s=>esc(s.label)).join(', ')}.` : '');
+  renderLikely();
+  return CUR;
+}
+
+// ---------- user ----------
+function bars(v, f){ const w = x => Math.max(1, Math.round(Math.min(1, x||0)*70)); return `<span class="bar" style="width:${w(v)}px"></span>${pc(v)} <span class="muted tiny">field ${pc(f)}</span>`; }
+function renderUser(a){
+  const el = $('res'); el.hidden = false;
+  if(!a){ el.innerHTML = `<h3>${esc(ST.user)}</h3><div class="empty">Not in this contest. Pick a name from the list (it fills as you type).</div>`; return; }
+  const P = CUR.P, cost = a.free ? 0 : a.fee*a.n, net = a.pay - cost;
+  const v = a.verdict, title = {likely:'Looks like Sim Savant', some:'Partly Sim Savant-like', no:'Doesn\'t look like Sim Savant', few:'Too few entries to tell', nopool:'No Sim Savant check'}[v.code];
+  const style = a.style ? `<div class="small" style="margin-top:4px">Closest to your saved set: <b>${esc(a.style.label)}</b> (that set: ${pc(a.style.prof.top100)} in the top 100, median rank ${a.style.prof.q ? a.style.prof.q.med.toLocaleString() : '—'}; this player: ${pc(a.prof.top100)}, median ${a.prof.q ? a.prof.q.med.toLocaleString() : '—'}).</div>` : '';
+  const tiles = [
+    [a.n, a.n===1?'entry':'entries'], [a.best ? ord(a.best) : '—', 'best finish'], [a.top1, 'top 1%'], [a.cashed, 'cashed'],
+    [a.free ? usd0(a.pay) : `<span class="${cls(net)}">${signed(net)}</span>`, a.free ? 'est. won (free)' : 'est. net'],
+    [pc(a.dup.soloPct), 'lineups nobody else had'], [a.dup.medCopies, 'median copies in field'],
+  ].concat(a.prof ? [[pc(a.prof.inPoolPct), 'in your pool'], [pc(a.prof.top300), 'in pool top '+CUR.P.top]] : []);
+  const capRows = a.captains.slice(0, 12).map(c=>`<tr><td>${esc(c.name)}</td><td>${bars(c.pct, c.field)}</td></tr>`).join('');
+  const plRows = a.players.slice(0, 30).map(p=>`<tr><td>${esc(p.name)}</td><td>${bars(p.pct, p.field)}</td></tr>`).join('');
+  const lus = [...a.entries].sort((x,y)=>(x.rank||1e9)-(y.rank||1e9)).map(e=>{ const g = P.A.groups.get(e.key), pr = P.idx ? P.idx.get(e.key) : undefined;
+    return `<tr><td class="n">${e.rank ? e.rank.toLocaleString() : '—'}</td><td class="n">${e.points==null ? '—' : e.points}</td><td class="n">${pr ? pr.toLocaleString() : P.idx ? '<span class="muted">not in pool</span>' : '—'}</td><td class="n">${g ? g.count : 1}</td><td>${esc(e.slots.map(s=>(DupeCore.roleClass(s.role)==='FLEX' ? '' : s.role+' ')+s.name).join(', '))}</td></tr>`; }).join('');
+  el.innerHTML = `<div class="row" style="justify-content:space-between"><h3>${esc(a.name)}</h3><button class="sm" id="acrossBtn">Find in all my contests</button></div>`
+    + `<div class="verdict ${v.code}"><b>${title}</b>${esc(v.text)}${style}</div>`
+    + `<div class="tiles">${tiles.map(([b, s])=>`<div class="tile"><b>${b}</b><span>${s}</span></div>`).join('')}</div>`
+    + (capRows ? `<details open><summary>Captains (${a.captains.length})</summary><div class="tw"><table><tbody>${capRows}</tbody></table></div></details>` : '')
+    + `<details${capRows ? '' : ' open'}><summary>Player exposure</summary><div class="tw"><table><tbody>${plRows}</tbody></table></div></details>`
+    + `<details><summary>Lineups (${a.n})</summary><div class="tw"><table><thead><tr><th class="n">Rank</th><th class="n">Pts</th><th class="n">Pool rank</th><th class="n">Copies</th><th>Lineup</th></tr></thead><tbody>${lus}</tbody></table></div></details>`;
+}
+async function lookUp(){
+  if(busy) return; busy = true;
+  try{
+    ST.ck = $('contest').value; ST.user = $('user').value.trim(); save();
+    if(!await loadContest()) return;
+    $('across').hidden = true;
+    if(!ST.user){ $('res').hidden = true; return; }
+    renderUser(S.analyzeUser(CUR.P, ST.user, CUR.sets));
+    history.replaceState(null, '', '?'+new URLSearchParams({k: CUR.x.key, c: CUR.x.c.id, u: ST.user}));
+  }finally{ busy = false; }
+}
+
+// ---------- same player in every saved contest ----------
+async function across(){
+  if(busy) return; busy = true;
+  const user = ST.user, list = contests(), el = $('across'), rows = [];
+  el.hidden = false; el.innerHTML = `<h3>${esc(user)} in all your contests</h3><div class="small muted" id="acrossNote">Reading ${list.length} contests…</div>`;
+  try{
+    for(let i=0;i<list.length;i++){
+      prog(true, i/list.length); $('acrossNote').textContent = `Reading contest ${i+1} of ${list.length}…`; await tick();
+      let p; try{ p = await prepared(list[i]); }catch(e){ continue; }
+      const a = S.analyzeUser(p.P, user, p.sets); if(!a) continue;
+      rows.push({x: list[i], a});
+    }
+  }finally{ prog(false); busy = false; }
+  if(!rows.length){ el.innerHTML = `<h3>${esc(user)} in all your contests</h3><div class="empty">Not found in any other saved standings.</div>`; return; }
+  const tot = rows.reduce((t, {a})=>({n: t.n+a.n, cost: t.cost+(a.free?0:a.fee*a.n), pay: t.pay+a.pay, likely: t.likely+(a.verdict.code==='likely'?1:0), chk: t.chk+(a.prof && a.n>=S.MIN_N?1:0)}), {n:0, cost:0, pay:0, likely:0, chk:0});
+  const body = rows.map(({x, a})=>`<tr><td><button class="sm" data-ck="${esc(x.ck)}" style="padding:1px 6px">${esc(dayLabel(x.r.date))}</button> ${esc(x.r.site||'')} ${esc(x.r.sport||'')} ${esc(x.r.label||'')}<span class="tiny">${esc(x.c.name||'')}</span></td><td class="n">${a.n}</td><td class="n">${a.best ? ord(a.best) : '—'}</td><td class="n"><span class="${cls(a.pay-(a.free?0:a.fee*a.n))}">${signed(a.pay-(a.free?0:a.fee*a.n))}</span></td><td class="n">${a.prof ? pc(a.prof.top300) : '—'}</td><td>${a.verdict.code==='likely' ? '<span class="likely-c">Sim Savant-like</span>' : a.verdict.code==='some' ? 'Partly' : a.verdict.code==='no' ? 'No' : a.verdict.code==='few' ? '<span class="muted">few entries</span>' : '<span class="muted">no pool</span>'}${a.style ? ' <span class="tiny">closest '+esc(a.style.label)+'</span>' : ''}</td></tr>`).join('');
+  el.innerHTML = `<h3>${esc(user)} in all your contests</h3>`
+    + `<div class="small">${rows.length} contest${rows.length===1?'':'s'}, ${tot.n} entries, est. net <span class="${cls(tot.pay-tot.cost)}">${signed(tot.pay-tot.cost)}</span>. Sim Savant-like in ${tot.likely} of ${tot.chk} contests we could check.</div>`
+    + `<div class="tw"><table><thead><tr><th>Contest</th><th class="n">Entries</th><th class="n">Best</th><th class="n">Est. net</th><th class="n" title="Share of their lineups in the top 3% of your pool (top 300 of 10,000)">Pool top</th><th>Looks like</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+// ---------- likely Sim Savant users ----------
+const wilson = (p, n) => { const z = 1.64, d = 1 + z*z/n; return (p + z*z/(2*n) - z*Math.sqrt(p*(1-p)/n + z*z/(4*n*n)))/d; };
+function renderLikely(){
+  const el = $('likely'), P = CUR && CUR.P;
+  if(!P || !P.idx){ el.hidden = true; return; }
+  const all = S.likelyUsers(P, ST.minN).map(u=>({...u, score: wilson(u.top300, u.n)})).sort((a,b)=>b.score-a.score);
+  const base = P.field.top300, hits = all.filter(u=>u.top300 >= S.LIKELY && u.top300 >= 3*base);
+  el.hidden = false;
+  el.innerHTML = `<div class="row" style="justify-content:space-between"><h3>Likely Sim Savant players in this contest</h3>`
+    + `<label class="small">Min entries <select id="minN">${[5,20,50,150].map(n=>`<option${n===ST.minN?' selected':''}>${n}</option>`).join('')}</select></label></div>`
+    + `<div class="small muted" style="margin-top:4px">${hits.length} of ${all.length} players with ${ST.minN}+ entries have half or more of their lineups in your pool's top ${P.top} (field ${pc(base)}). Sorted by how sure that is.</div>`
+    + (all.length ? `<div class="tw"><table><thead><tr><th>Player</th><th class="n">Entries</th><th class="n">Top ${P.top}</th><th class="n">In pool</th></tr></thead><tbody>`
+      + all.slice(0, 40).map(u=>`<tr><td class="u"><button data-user="${esc(u.name)}">${esc(u.name)}</button></td><td class="n">${u.n}</td><td class="n${u.top300>=S.LIKELY && u.top300>=3*base ? ' likely-c' : ''}">${pc(u.top300)}</td><td class="n">${pc(u.inPool)}</td></tr>`).join('')
+      + '</tbody></table></div>' : '<div class="empty">Nobody with that many entries.</div>');
+}
+
+// ---------- events ----------
+$('go').onclick = lookUp;
+$('user').onkeydown = e=>{ if(e.key==='Enter') lookUp(); };
+$('contest').onchange = async ()=>{ ST.ck = $('contest').value; save(); $('res').hidden = true; $('across').hidden = true; if(!busy){ busy = true; try{ await loadContest(); }finally{ busy = false; } } };
+document.addEventListener('click', async e=>{
+  const u = e.target.closest('[data-user]'); if(u){ $('user').value = u.dataset.user; lookUp(); $('res').scrollIntoView({behavior:'smooth', block:'start'}); return; }
+  const c = e.target.closest('[data-ck]'); if(c){ $('contest').value = c.dataset.ck; await lookUp(); window.scrollTo({top:0, behavior:'smooth'}); return; }
+  if(e.target.closest('#acrossBtn')) across();
+});
+document.addEventListener('change', e=>{ if(e.target.id==='minN'){ ST.minN = +e.target.value; save(); renderLikely(); } });
+window.addEventListener('ledger-synced', fillContests);
+
+fillContests();
+$('user').value = ST.user;
+(async()=>{ busy = true; try{ await loadContest(); }finally{ busy = false; } if(ST.user && q.get('u')) lookUp(); })();
+</script>
+</body>
+</html>
