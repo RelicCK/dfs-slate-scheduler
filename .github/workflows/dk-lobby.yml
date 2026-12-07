@@ -1,0 +1,37 @@
+# Saves DraftKings' public contest lobby (no login) every 2 hours to the contest-data branch, so the contest ledger
+# knows the contests of each slate after they lock. See scripts/dk_lobby.py.
+name: DK contest lobby
+on:
+  schedule:
+    - cron: '23 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-093lrk]
+    paths: [scripts/dk_lobby.py, .github/workflows/dk-lobby.yml]
+permissions:
+  contents: write
+concurrency:
+  group: dk-lobby
+  cancel-in-progress: false
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out contest-data
+        run: |
+          if git ls-remote --exit-code origin contest-data >/dev/null; then
+            git clone -q --depth 1 --branch contest-data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" /tmp/data
+          else
+            mkdir /tmp/data && cd /tmp/data && git init -q -b contest-data && git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          fi
+      - run: python3 scripts/dk_lobby.py /tmp/data
+      - name: Save
+        run: |
+          cd /tmp/data
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -qm "DK lobby $(date -u +%FT%TZ)"
+          git push -q origin HEAD:contest-data
