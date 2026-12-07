@@ -11,6 +11,12 @@
    FanDuel entries files become slates too and are asked for the same way (results, pool, projections, sets);
    each FD contest has a tap-to-open results link (fanduel.com/games/<slate>/contests/<slate>-<contest>/scoring).
 
+   Extra contests (DraftKings): a GitHub job (scripts/dk_lobby.py) saves DK's public contest lobby every 2 hours to the
+   contest-data branch, since contests leave the lobby at lock. From the day after a DK slate, the ledger finds the
+   slate's draft group there by one of your contest IDs and adds up to EXTRA_N contests you didn't enter (extra: {...},
+   no entries) for more backtest data; their standings download is still your own tap (it needs your DK login) and
+   DK keeps it for 10 days after the contest, so they're asked for until then (EXTRA_DAYS).
+
    Storage: the index (small) lives in localStorage "ledger"; file bytes wait in IndexedDB "dfsLedger" until
    they're uploaded. With Dupe Checker History sync set up (localStorage "dupeSync": a private repo + token),
    the ledger syncs through the same repo:
@@ -23,6 +29,8 @@
 'use strict';
 const KEY = 'ledger', API = 'https://api.github.com', INDEX = 'ledger/index.json.gz', FORMAT = 'dfs-contest-ledger', VERSION = 1;
 const DUE_DAYS = 21; // stop asking for results after three weeks
+const EXTRA_N = 5, EXTRA_DAYS = 9; // contests you didn't enter added per DK slate; asked for while DK keeps their standings
+const LOBBY = 'https://raw.githubusercontent.com/RelicCK/dfs-slate-scheduler/contest-data/dk/';
 const hasDOM = typeof document !== 'undefined';
 const LS = {get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ v==null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }};
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -220,11 +228,12 @@ function dueList(L, today){
     const cs = Object.values(r.contests||{});
     // saved without an entries file: the contests aren't known, but the results still are wanted
     // (contests added from standings files keep it open until you say you're done with it)
-    const noContests = (!cs.length || cs.every(c=>c.fromStandings)) && !r.skipAll;
-    const open = noContests ? [] : cs.filter(c=>!c.result && !c.skip && c.id!=='unknown');
+    const own = cs.filter(c=>!c.extra), extraOpen = r.date >= addDays(today, -EXTRA_DAYS);
+    const noContests = (!own.length || own.every(c=>c.fromStandings)) && !r.skipAll;
+    const open = (noContests ? cs.filter(c=>c.extra) : cs).filter(c=>!c.result && !c.skip && c.id!=='unknown' && (!c.extra || extraOpen));
     // the sets for its slate type (askSets), until they're added or you skip them
     const setsMissing = r.skipAll || r.setsSkip ? [] : askSets(r).filter(k=>!(r.files||{})[k]);
-    if(noContests || open.length || setsMissing.length) out.push({key, rec:r, open, noContests, added: noContests ? cs : [], setsMissing});
+    if(noContests || open.length || setsMissing.length) out.push({key, rec:r, open, noContests, added: noContests ? own : [], setsMissing});
   }
   return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
 }
@@ -296,6 +305,7 @@ async function recordSlate(o){
     const next = {};
     for(const [id, c] of Object.entries(contests)){ const p = r.contests[id]; const same = p && p.name===c.name && p.fee===c.fee && p.entries.join()===c.entries.join();
       next[id] = same ? p : {...c, result: p ? p.result||null : null, skip: p ? p.skip||0 : 0, at: now}; if(!same) changed = true; }
+    for(const [id, c] of Object.entries(r.contests)) if(c.extra && !next[id]) next[id] = c; // contests you didn't enter stay
     if(Object.keys(r.contests).some(id=>!next[id])) changed = true;
     r.contests = next;
   }
@@ -341,13 +351,13 @@ async function addResult(file, target){
     if(pm!==null && pm < 0.5) throw new Error(`${file.name} doesn't look like this slate: most of its players aren't in the slate's projections.`);
     hit = await newContest(target.key); }
   else if(target){ const r = L.slates[target.key], c = r && r.contests[target.cid]; if(!c) throw new Error('That slate is gone from the ledger.');
-    if(ids.size && !overlap(c)) throw new Error(`None of your ${c.entries.length} entries in ${c.name||'this contest'} are in ${file.name}. Is it the right contest?`);
+    if(ids.size && c.entries.length && !overlap(c)) throw new Error(`None of your ${c.entries.length} entries in ${c.name||'this contest'} are in ${file.name}. Is it the right contest?`);
     hit = {key: target.key, cid: target.cid}; }
   else {
     const all = [];
     for(const [k, r] of Object.entries(L.slates)) for(const c of Object.values(r.contests||{})) all.push({key:k, cid:c.id, c});
     const byName = nm && all.find(x=>x.cid===nm[1]);
-    if(byName && (!ids.size || overlap(byName.c))) hit = byName;
+    if(byName && (!ids.size || !byName.c.entries.length || overlap(byName.c))) hit = byName;
     else { let best = null, bn = 0; for(const x of all){ const n = overlap(x.c); if(n>bn){ bn=n; best=x; } } hit = best; }
     if(!hit){ // a due slate with no contests whose projections hold this file's players
       let bk = null, bs = 0.5;
@@ -487,8 +497,60 @@ function importEntries(){
   })().catch(e=>{ console.warn('ledger import:', e.message); return 0; }).finally(()=>{ importing = null; });
   return importing;
 }
+/* ---------- extra contests (DraftKings contests you didn't enter, from the saved public lobby) ----------
+   Picks up to n contests from the slate's draft group: the biggest GPP (up to 150,000 entries, so the standings file
+   stays a few MB), the large GPP nearest your entry fee, the two small multi-entry contests nearest your fee, and
+   the single-entry contest nearest your fee. Guaranteed contests only (others may not have run). group = {c:
+   {id: [name, fee, size, entered, maxPerUser, prize, guaranteed]}}; mine = your contest IDs; fees = your fees. */
+const feeNum = f => { const x = parseFloat(String(f||'').replace(/[^0-9.]/g,'')); return isFinite(x) ? x : 0; };
+function pickExtras(group, mine, fees, n=EXTRA_N){
+  const have = new Set((mine||[]).map(String));
+  const all = Object.entries((group && group.c) || {}).map(([id, a])=>({id, name: a[0], fee: +a[1]||0, size: +a[2]||0, max: +a[4]||1, prize: +a[5]||0, guar: !!a[6]}))
+    .filter(c=>!have.has(c.id) && c.guar && c.fee > 0 && c.size >= 20 && c.size <= 150000);
+  const fs = (fees||[]).map(feeNum).filter(x=>x>0).sort((a,b)=>a-b), my = fs.length ? fs[Math.floor(fs.length/2)] : 5;
+  const near = (a, b) => Math.abs(Math.log(a.fee/my)) - Math.abs(Math.log(b.fee/my)) || b.size - a.size || (a.id < b.id ? -1 : 1);
+  const se = all.filter(c=>c.max===1), small = all.filter(c=>c.max>1 && c.size<5000), large = all.filter(c=>c.max>1 && c.size>=5000);
+  const out = [], take = c => { if(c && !out.includes(c) && out.length < n) out.push(c); };
+  take([...large].sort((a,b)=>b.size-a.size || b.prize-a.prize)[0]);
+  take([...large].sort(near).find(c=>!out.includes(c)));
+  const sm = [...small].sort(near); take(sm[0]); take(sm[1]);
+  take([...se].sort(near)[0]);
+  for(const c of [...large, ...small].sort(near)) take(c); // fewer kinds on this slate: fill up near your fee
+  return out;
+}
+const lobbyDays = new Map();
+function lobbyDay(day){
+  if(!lobbyDays.has(day)) lobbyDays.set(day, fetch(LOBBY+day+'.json', {cache:'no-cache'}).then(r=>r.ok ? r.json() : r.status===404 ? {dg:{}} : null).catch(()=>null));
+  return lobbyDays.get(day);
+}
+let extrasRun = null;
+function addExtras(today){
+  if(extrasRun || typeof fetch!=='function') return extrasRun || Promise.resolve(0);
+  extrasRun = (async ()=>{
+    today = today || etDate(); let n = 0;
+    const todo = Object.entries(load().slates).filter(([, r])=>r.site==='DK' && !r.extrasAt && !r.skipAll && r.date < today && r.date >= addDays(today, -EXTRA_DAYS)
+      && Object.values(r.contests||{}).some(c=>!c.extra && /^\d+$/.test(c.id)));
+    for(const [key, r] of todo){
+      const mine = Object.values(r.contests).filter(c=>!c.extra).map(c=>c.id);
+      let group = null, missing = false;
+      for(const day of [r.date, addDays(r.date, -1), addDays(r.date, 1)]){ const d = await lobbyDay(day); if(!d){ missing = true; continue; }
+        group = Object.values(d.dg||{}).find(g=>mine.some(id=>g.c && g.c[id])); if(group) break; }
+      if(!group && missing) continue; // couldn't read the saved lobby: try again later
+      const picks = group ? pickExtras(group, mine, Object.values(r.contests).filter(c=>!c.extra).map(c=>c.fee)) : [];
+      const L = load(), cur = L.slates[key]; if(!cur || cur.extrasAt) continue;
+      const now = Date.now(), contests = {...cur.contests};
+      for(const c of picks) if(!contests[c.id]) contests[c.id] = {id: c.id, name: c.name, fee: '$'+c.fee, entries: [], result: null, skip: 0, at: now, extra: {size: c.size, max: c.max, prize: c.prize}};
+      L.slates[key] = {...cur, contests, extrasAt: now, updatedAt: now}; save(L); n += picks.length;
+    }
+    return n;
+  })().catch(e=>{ console.warn('ledger extras:', e.message); return 0; }).finally(()=>{ extrasRun = null; });
+  return extrasRun;
+}
+function skipExtras(key){ const L = load(), r = L.slates[key]; if(!r) return; const now = Date.now(), contests = {...r.contests};
+  for(const [id, c] of Object.entries(contests)) if(c.extra && !c.result && !c.skip) contests[id] = {...c, skip: now};
+  L.slates[key] = {...r, contests, updatedAt: now}; save(L); }
 /* On pages with the Picker core (Slate Locks, Picker): match Picker slates to their entries files, then add the rest. */
-function catchUp(){ return backfill().then(()=>importEntries()).then(n=>relabelFD().then(m=>{ if(n || m) paint(); return n; })); }
+function catchUp(){ return backfill().then(()=>importEntries()).then(n=>addExtras().then(x=>relabelFD().then(m=>{ if(n || m || x) paint(); return n; }))); }
 /* A slate that wasn't saved from the Picker, started by hand (from its standings files). */
 function createSlate({date, sport, label, site}){
   date = /^\d{4}-\d{2}-\d{2}$/.test(date||'') ? date : addDays(etDate(), -1);
@@ -701,7 +763,8 @@ function contestRow(key, c, due){
   const st = c.result ? `<span class="good">✓ ${esc(kb(c.result.size))}</span> <a href="#" data-dl="${esc(key)}|r|${esc(c.id)}">download</a>`
     : c.skip ? `<span class="muted">skipped</span> <a href="#" data-unskip="${esc(key)}|${esc(c.id)}">undo</a>` : '';
   const acts = c.result || c.skip ? '' : `<button class="sm${due?' primary':''}" data-add="${esc(key)}|${esc(c.id)}">Add results</button>${/^\d+$/.test(c.id) ? ` <a class="small" href="${dkLink(c.id)}" target="_blank" rel="noopener">Get from DK</a>` : fdParts(c.id) ? ` <a class="small" href="${fdLink(c.id)}" target="_blank" rel="noopener" data-fdopen="${esc(key)}|${esc(c.id)}">${c.opened ? 'Open on FanDuel ✓' : 'Open on FanDuel'}</a>` : ''} <button class="sm" data-skip="${esc(key)}|${esc(c.id)}">Skip</button>`;
-  return `<div class="lgc"><div class="lgn"><span>${esc(c.name || 'Contest '+c.id)}</span> <span class="muted tiny">${esc(c.fee)}${c.fee?' · ':''}${c.entries.length} ${c.entries.length===1?'entry':'entries'}</span></div><div class="row">${st}${acts}</div></div>`;
+  const who = c.extra ? `not entered · ${(c.extra.size||0).toLocaleString()} spots${c.extra.max===1 ? ' · single entry' : c.extra.max ? ' · max '+c.extra.max : ''}` : `${c.entries.length} ${c.entries.length===1?'entry':'entries'}`;
+  return `<div class="lgc"><div class="lgn"><span>${esc(c.name || 'Contest '+c.id)}</span> <span class="muted tiny">${esc(c.fee)}${c.fee?' · ':''}${esc(who)}</span></div><div class="row">${st}${acts}</div></div>`;
 }
 function openedContest(key, cid){ const L = load(), r = L.slates[key]; if(!r || !r.contests[cid] || r.contests[cid].opened) return;
   r.contests[cid] = {...r.contests[cid], opened: Date.now()}; r.updatedAt = Date.now(); save(L); }
@@ -753,7 +816,10 @@ function paint(){
       if(d.noContests) h += `<div class="note" style="margin:2px 0 4px">This slate was saved without its entries file, so its contests aren't known${backfilling ? ' (looking for the entries file…)' : ''}. Add each contest's standings here; your entries are found by your DraftKings name (${esc(myName())}).</div>
         ${d.added.map(x=>contestRow(d.key, x, false)).join('')}
         <div class="row"><button class="sm primary" data-add="${esc(d.key)}|">Add ${d.added.length?'another contest':'results'}</button><button class="sm" data-skipall="${esc(d.key)}">${d.added.length?'Done with this slate':'Skip this slate'}</button></div>`;
-      else h += d.open.map(x=>contestRow(d.key, x, true)).join('');
+      else h += d.open.filter(x=>!x.extra).map(x=>contestRow(d.key, x, true)).join('');
+      const ex = d.open.filter(x=>x.extra);
+      if(ex.length) h += `<div class="small" style="margin-top:6px">More contests for backtests <span class="muted tiny">(you didn't enter these; DK keeps their standings until ${esc(dayLabel(addDays(d.rec.date, EXTRA_DAYS+1)))})</span></div>
+        ${ex.map(x=>contestRow(d.key, x, false)).join('')}<div class="row"><button class="sm" data-skipextra="${esc(d.key)}">Skip these</button></div>`;
       h += `<div class="small" style="margin-top:6px">Slate files <span class="muted tiny">(Sim Savant pool and projections, ${d.rec.site==='FD'?'FD':'DK'} entries)</span></div>${filesRow(d.key, d.rec, false)}`;
       if(d.setsMissing.length) h += setsRow(d.key, d.rec, true);
       h += `</div>`;
@@ -782,6 +848,7 @@ function paint(){
     i.onchange = async ()=>{ const f = i.files[0]; if(!f) return; say('Reading '+f.name+'…'); try{ const r = await addResult(f, {key, cid}); say(r.msg, !r.ok); }catch(e){ say(e.message, true); } };
     i.click(); });
   box.querySelectorAll('[data-fdopen]').forEach(a=>a.addEventListener('click', ()=>{ const p = split(a.dataset.fdopen); setTimeout(()=>openedContest(keyOf(p), p[p.length-1]), 300); }));
+  box.querySelectorAll('[data-skipextra]').forEach(b=>b.onclick = ()=>skipExtras(b.dataset.skipextra));
   box.querySelectorAll('[data-skipall]').forEach(b=>b.onclick = ()=>skipSlate(b.dataset.skipall));
   box.querySelectorAll('[data-skip]').forEach(b=>b.onclick = ()=>{ const p = split(b.dataset.skip); skipContest(keyOf(p), p[p.length-1], true); });
   box.querySelectorAll('[data-unskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const p = split(a.dataset.unskip); skipContest(keyOf(p), p[p.length-1], false); });
@@ -827,7 +894,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {pickExtras, addExtras, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

@@ -29,4 +29,22 @@ t('FanDuel set file: filled entry IDs only', [...(L.setEntryIds(fdSet)||[])].joi
 const dkSet = ['Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX', '111,NBA,198130094,$5,12345678,22345678', '112,NBA,198130094,$5,,'].join('\n');
 t('DraftKings set file: filled entry IDs only', [...(L.setEntryIds(dkSet)||[])].join()==='111');
 t('set file contest IDs', L.setContestIds(dkSet).get('112')==='198130094' && L.setContestIds(fdSet).get('3776014644')==='137235-281776589');
+
+// extra contests from the saved DK lobby
+const grp = {c:{
+  '1':['Milly', 20, 400000, 0, 150, 1e6, 1], '2':['Big GPP', 20, 120000, 0, 150, 2e5, 1], '3':['$5 GPP', 5, 40000, 0, 150, 1e5, 1],
+  '4':['$3 small', 3, 1200, 0, 20, 3000, 1], '5':['$5 small', 5, 800, 0, 20, 3000, 1], '6':['$100 small', 100, 300, 0, 3, 2e4, 1],
+  '7':['$4 SE', 4, 2000, 0, 1, 6000, 1], '8':['$25 SE', 25, 500, 0, 1, 1e4, 1], '9':['not guaranteed', 5, 900, 0, 20, 3000, 0], '10':['mine', 5, 4000, 0, 20, 1e4, 1]}};
+let px = L.pickExtras(grp, ['10'], ['$5','$5','$3']);
+t('extras: biggest under 150k, large near fee, two small near fee, SE near fee', px.map(c=>c.id).join()==='2,3,5,4,7', px.map(c=>c.id));
+t('extras: skip yours and non-guaranteed', !px.some(c=>c.id==='10' || c.id==='9' || c.id==='1'));
+t('extras: no lobby group gives none', L.pickExtras(null, [], []).length===0);
+t('extras: n caps the count', L.pickExtras(grp, ['10'], ['$5'], 2).length===2);
+{ const today = '2026-12-07', rec = {site:'DK', date:'2026-12-06', contests:{
+    '10':{id:'10', entries:['e1'], result:{hash:'x'}, skip:0}, '3':{id:'3', name:'$5 GPP', entries:[], result:null, skip:0, extra:{size:40000}}}};
+  let d = L.dueList({slates:{k:rec}}, today);
+  t('extras keep the slate due while DK has the standings', d.length===1 && d[0].open.length===1 && d[0].open[0].id==='3' && !d[0].noContests, d);
+  d = L.dueList({slates:{k:{...rec, date:'2026-11-25'}}}, today);
+  t('extras stop being asked for after the DK window', d.length===0 || !d[0].open.some(c=>c.extra), d);
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

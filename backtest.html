@@ -140,7 +140,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row" style="margin-top:10px"><button class="primary" id="run">Run backtest</button><button class="sm" id="reset">Picker defaults</button><button class="sm" id="clearRuns" hidden>Clear runs</button></div>
     <div class="prog" id="prog" hidden><i></i></div>
     <div class="msg" id="msg"></div>
-    <div class="note">Each run adds a column, so you can change a rule and run again to compare. Your lineups are your real entries in the standings. Picker lineups are scored from the standings' player points and each one takes the place of one of your entries. Payouts are estimates (the Dupe Checker model: 13% rake, 20% paid), the same for both. The field rule needs the projections file; slates without one run with it off.</div>
+    <div class="note">Each run adds a column, so you can change a rule and run again to compare. Your lineups are your real entries in the standings. Picker lineups are scored from the standings' player points and each one takes the place of one of your entries. Payouts are estimates (the Dupe Checker model: 13% rake, 20% paid), the same for both. The field rule needs the projections file; slates without one run with it off. Contests you didn't enter (the extra DK contests the ledger asks for) only count in Contest max entries mode, as there are no entries of yours to replace.</div>
   </section>
 
   <section class="card">
@@ -277,7 +277,7 @@ $('run').onclick = async ()=>{
         for(const x of out){
           if(x.missing) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: ${x.missing} Picker player slot${x.missing===1?'':'s'} had no points in the standings (counted as 0).`);
           if(x.picker.n < x.want) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: the rules only fit ${x.picker.n} of ${x.want} lineups.`);
-          if(!x.played.n) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: none of your entry IDs are in the standings.`);
+          if(!x.played.n && x.C.entries) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: none of your entry IDs are in the standings.`);
           const row = {rk, key: key+'|'+x.C.id, date: r.date, label: r.label, site: r.site, sport: s.sport || r.sport || '?', format: x.C.format, contest: x.C.name || 'Contest '+x.C.id, cid: x.C.id,
             field: x.C.std.entries.length, fee: x.C.free ? 0 : x.C.fee, played: x.played, picker: x.picker};
           for(const [k, set] of sets){ const sc = BC.scoreSet(set, x.C, s); if(sc){ row[k] = sc; if(sc.missing) notes.push(`${r.date} ${r.label}, ${x.C.name||x.C.id}: ${sc.missing} ${SETCOL[k].short} player slot${sc.missing===1?'':'s'} had no points in the standings (counted as 0).`); } }
