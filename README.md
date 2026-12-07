@@ -58,3 +58,12 @@ Reruns the Lineup Picker on every slate in the contest ledger that has its pool 
 - Sim Savant sets in the search: the sets saved on each slate are candidates too. "Sim Savant sets vs the rules" ranks them with every rule setting on the contests that have all saved sets (with its own leave-one-slate-out over rules and sets), and shows each set on its own contests against the best rules, the defaults and you.
 - Contest size: the search results (rules and sets) can be limited to single entry (max 1 entry per user), small multi-entry (under 5,000 entries) or large GPP (5,000+), and a "By contest size" table shows each group's best rules, the defaults, you and its own leave-one-slate-out result.
 - With sync on, files come from the sync repo. `js/backtest-core.js` (no DOM); `node tests/backtest-tests.js` runs the checks.
+
+## Contests (`contests.html`)
+
+Every contest in the contest ledger as a month calendar and a list.
+
+- Calendar: per day, entry fees and either the contest result (winnings minus fees from the saved standings) or the real bankroll change from the Bankroll tab (toggle). Tap a day to list just that day.
+- List: by day, one row per slate (site, sport, showdown/classic), filters for site, sport, slate type and text, plus an option to show the extra DK contests you didn't enter. Tap a slate for its contests: fee, entries, field, best rank, top 1% (top 0.1%), cashed, result, with a link to the contest on DK/FD.
+- Results: your entry IDs looked up in the finished standings. FanDuel files carry real winnings; DraftKings winnings are estimates from the Dupe Checker payout model, marked "est.". Each contest is read once and kept in localStorage `contestSums`.
+- `js/contests-core.js`: calculations (no DOM). `node tests/contests-tests.js` runs the checks.
