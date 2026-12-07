@@ -119,6 +119,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <input type="file" id="fProj" accept=".csv,text/csv" hidden><input type="file" id="fPool" accept=".csv,text/csv" hidden><input type="file" id="fEnt" accept=".csv,text/csv" hidden>
     <div class="note" id="sportNote" style="margin-top:6px"></div>
     <label class="se"><input type="checkbox" id="oSE"><span><b>Single entry only</b> <span class="muted">Fill only your single-entry contests. Every other entry stays exactly as it is in the entries file (for example your Sim Savant coverage lineups in the GPPs).</span></span></label>
+    <label class="se"><input type="checkbox" id="oKA"><span><b>Keep my lineups in every multi-entry contest</b> <span class="muted">Your GPPs keep the lineups already in the entries file (for example the Sim Savant Weighted Top 1% Concentrated set you assigned before exporting it). The Picker only picks your single-entry contests, with the single entry rules, all in one upload file. <span id="kaDef"></span></span></span></label>
     <label class="se"><input type="checkbox" id="oKS"><span><b>Keep small multi-entry contests</b> <span class="muted">Multi-entry contests under 5,000 entries keep the lineups already in them (your Sim Savant Coverage). The Picker fills the large GPPs and the single-entry contests, all in one upload file. Size comes from the contest's prize pool and fee; flip any contest in the list below the files. <span id="ksDef"></span></span></span></label>
     <div class="opts">
       <label class="f">Lineups<input type="number" id="oN" min="1" step="1" placeholder="entries"></label>
@@ -185,6 +186,13 @@ S.se = (()=>{ try{ return localStorage.getItem('pickerSE')==='1'; }catch(e){ ret
 const KEEP_SMALL_DEF = {};
 const keepSmall = sp => { try{ const o = JSON.parse(localStorage.getItem('pickerKeepSmall')||'{}'); return o[sp]!=null ? !!o[sp] : !!KEEP_SMALL_DEF[sp]; }catch(e){ return !!KEEP_SMALL_DEF[sp]; } };
 const setKeepSmall = (sp, on) => { try{ const o = JSON.parse(localStorage.getItem('pickerKeepSmall')||'{}'); if(on===!!KEEP_SMALL_DEF[sp]) delete o[sp]; else o[sp] = on; localStorage.setItem('pickerKeepSmall', JSON.stringify(o)); }catch(e){} };
+// Keep every multi-entry contest's lineups (e.g. Sim Savant Weighted Top 1% Concentrated) and pick only single-entry
+// contests, per sport and format. On by default for NFL showdown (person's Dec 7, 2026 plan, from the NFL showdown backtest:
+// Weighted sets slightly ahead of the Picker in multi-entry, Picker SE rules better in single entry).
+const KEEP_MULTI_DEF = {'NFL showdown': true};
+const kaKey = () => S.sport ? S.sport+(S.pool && S.pool.capIdx!==0 ? ' classic' : ' showdown') : '';
+const keepMulti = k => { try{ const o = JSON.parse(localStorage.getItem('pickerKeepMulti')||'{}'); return o[k]!=null ? !!o[k] : !!KEEP_MULTI_DEF[k]; }catch(e){ return !!KEEP_MULTI_DEF[k]; } };
+const setKeepMulti = (k, on) => { try{ const o = JSON.parse(localStorage.getItem('pickerKeepMulti')||'{}'); if(on===!!KEEP_MULTI_DEF[k]) delete o[k]; else o[k] = on; localStorage.setItem('pickerKeepMulti', JSON.stringify(o)); }catch(e){} };
 // contests you marked small or large by hand (contest ID -> 'small' | 'large'), newest 300 kept
 const sizeOver = () => { try{ return JSON.parse(localStorage.getItem('pickerContestSize')||'{}'); }catch(e){ return {}; } };
 function setSizeOver(cid, g){ try{ const o = sizeOver(); delete o[cid]; if(g) o[cid] = g; const ks = Object.keys(o); while(ks.length>300) delete o[ks.shift()]; localStorage.setItem('pickerContestSize', JSON.stringify(o)); }catch(e){} }
@@ -252,7 +260,7 @@ function setFile(kind, name, text){
 }
 // contest ledger: save the slate (files, contests, entry IDs) once the pool comes with projections or entries
 let ledgerT = null;
-function rulesNow(){ const o = {sport:S.sport||''}; if(S.se) o.se = true; if(!S.se && keepSmall(S.sport||'')) o.keepSmall = true; for(const k in DEF) o[k] = $(k).value; return o; }
+function rulesNow(){ const o = {sport:S.sport||''}; if(S.se) o.se = true; if(!S.se && keepMulti(kaKey())) o.keepMulti = true; else if(!S.se && keepSmall(S.sport||'')) o.keepSmall = true; for(const k in DEF) o[k] = $(k).value; return o; }
 function queueLedger(){
   if(!window.Ledger || !S.pool || !(S.projText || S.ent)) return;
   clearTimeout(ledgerT);
@@ -322,6 +330,7 @@ $('out').addEventListener('change', e=>{ const t=e.target; if(!t.classList.conta
   if(L.cpt==null && L.total==null) delete S.limits[k];
   saveLimits(); run(); });
 $('oSE').onchange = ()=>{ S.se = $('oSE').checked; try{ localStorage.setItem('pickerSE', S.se?'1':'0'); }catch(e){} loadRules(rulesId(S.sport, S.pool && S.pool.capIdx!==0)); $('msg').textContent=''; run(); };
+$('oKA').onchange = ()=>{ setKeepMulti(kaKey(), $('oKA').checked); $('msg').textContent=''; run(); };
 $('oKS').onchange = ()=>{ setKeepSmall(S.sport||'', $('oKS').checked); $('msg').textContent=''; run(); };
 $('out').addEventListener('click', e=>{ const b = e.target.closest('button.gsz'); if(!b) return; e.preventDefault();
   const cid = b.dataset.cid, est = b.dataset.est==='' ? null : Number(b.dataset.est), auto = est!=null && est < PC.SMALL_FIELD ? 'small' : 'large';
@@ -350,9 +359,12 @@ function run(){
   if(!S.pool){ out.innerHTML=''; $('sportNote').textContent=''; $('status').textContent = 'Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.'; return; }
   const seN = S.ent ? S.ent.entries.filter(PC.isSingleEntry).length : 0;
   // small multi-entry contests keep their lineups (Sim Savant Coverage) when the sport says so
-  const over = sizeOver(), ks = keepSmall(S.sport||''); $('oKS').checked = ks; $('oKS').disabled = S.se;
+  const over = sizeOver(), kk = kaKey(), ka = !!kk && keepMulti(kk), ks = !ka && keepSmall(S.sport||'');
+  $('oKA').checked = ka; $('oKA').disabled = S.se; $('oKS').checked = ks; $('oKS').disabled = S.se || ka;
+  $('kaDef').textContent = kk ? '('+kk+': '+(KEEP_MULTI_DEF[kk] ? 'on' : 'off')+' by default'+(kk==='NFL showdown' ? ', your Dec 7 plan: Weighted Concentrated in the GPPs, the Picker in single entry' : '')+'.)' : '';
   $('ksDef').textContent = S.sport ? '('+S.sport+': '+(KEEP_SMALL_DEF[S.sport] ? 'on' : 'off')+' by default'+(S.sport==='NFL' ? ': the new NFL rules beat Coverage in small contests in the Dec 3 backtest' : '')+'.)' : '';
-  const kept = e => ks && !S.se && PC.contestGroup(e, over)==='small';
+  const kept = e => !S.se && (ka ? !PC.isSingleEntry(e) : ks && PC.contestGroup(e, over)==='small');
+  const keptWhere = ka ? 'multi-entry contests' : 'small contests';
   const keepN = S.ent ? S.ent.entries.filter(kept).length : 0;
   const allN = S.ent ? S.ent.entries.length - keepN : 0;
   if(S.ent && !$('oN').dataset.user) $('oN').value = (S.se ? seN : allN) || '';
@@ -386,8 +398,9 @@ function run(){
   const seOpt = (o, v) => Object.assign(o, {capPct:100, capN: Number(v && v.oSC)>0 ? Number(v.oSC) : null, playerPct:100, fieldPlus:null, fieldMult:null, cptField:null, avoidUniques:1,
     limits: Object.fromEntries(Object.entries(S.limits||{}).filter(([,L])=>Number(L.cpt)===0 || Number(L.total)===0))});
   const opt = optOf(vNow, S.mix ? multiN : n); opt.avoid = keptL; if(S.se || S.seOnlyLeft) seOpt(opt, vNow);
-  if(S.keep && keptL.length < keepN) warns.push((keepN-keptL.length)+' of '+keepN+' entries in small contests have no lineup in this entries file yet, so the Picker can\'t check its lineups against them. Export the entries file from DraftKings after Sim Savant has put your Coverage lineups in, and add it here.');
-  if((opt._field || (S.mix && optOf(S.mix.v, 1)._field)) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
+  if(S.keep && keptL.length < keepN) warns.push((keepN-keptL.length)+' of '+keepN+' entries in '+keptWhere+' have no lineup in this entries file yet, so they stay blank and the Picker can\'t check its lineups against them. Export the entries file from DraftKings after Sim Savant has put your lineups in, and add it here.');
+  if(S.keep && S.ent && !allN) warns.push('Every contest in this entries file is multi-entry and kept as is, so there is nothing for the Picker to fill. Untick Keep my lineups in every multi-entry contest to have the Picker pick them.');
+  if(((opt._field && !S.se && !S.seOnlyLeft) || (S.mix && optOf(S.mix.v, 1)._field)) && !own) warns.push('The field rules need the Sim Savant projections file. They are off until you add it.');
   if((opt._prod || (S.mix && optOf(S.mix.v, 1)._prod)) && !own) warns.push('Max product own needs the Sim Savant projections file (each player\'s ownership). It is off until you add it.');
   const res = PC.pick(S.pool, S.ent, opt), sm = PC.summarize(S.pool, S.ent, res); S.res = res;
   if(S.mix){ const o2 = seOpt(optOf(S.mix.v, seN), S.mix.v); o2.avoid = keptL.concat(res.picks.map(r=>r.ids)); S.mix.res = PC.pick(S.pool, S.ent, o2); S.mix.sm = PC.summarize(S.pool, S.ent, S.mix.res);
@@ -403,9 +416,10 @@ function run(){
   const showdown = S.pool.capIdx===0;
   const bt = !S.se && S.sport && fromBacktest(S.rulesSport||S.sport), rid = S.rulesSport||S.sport;
   $('sportNote').textContent = S.se ? (S.sport ? S.sport+' ' : '')+'single entry rules (saved separately from your other rules)'+(S.sport==='NFL' ? ': Uniqueness floor 60 by default, from the NFL ledger backtest.' : S.sport==='NBA' ? ': captain cap 75%, Uniqueness floor and field rule off by default.' : S.sport ? ': same defaults as '+S.sport+'.' : '.') : !S.sport ? '' : bt ? rid+' rules: the settings you applied from the Backtest tab on '+new Date(bt.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'.' : rid+(SPORT_DEF[rid] ? ' rules (its own saved settings): ' : ' rules: ')+(rid==='NBA classic' ? 'player cap 20%, 3 uniques, no Uniqueness floor, 4x field, sum ownership in the lowest 50% of the pool, product ownership in the lowest 75%, min salary $49,000 (DK scale) by default, from the NBA classic ledger backtest (Dec 4, 5 slates). NBA showdown keeps its own rules.' : S.sport==='NBA' ? 'captain cap 25%, player cap 80%, Uniqueness floor 40 and 4x field by default, from the NBA ledger backtest.' : S.sport==='NFL' ? 'captain cap 25%, player cap 100%, 2 uniques, no Uniqueness floor and 4x field by default, from the NFL ledger backtest (Dec 3).' : 'the defaults below.');
-  $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+(S.keep ? keepN+' small-contest entries kept · ' : '')+(S.mix ? res.picks.length+' multi-entry + '+S.mix.res.picks.length+' single-entry lineups picked' : res.picks.length+' lineups picked')+' · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
+  $('status').textContent = (S.sport ? S.sport+' · ' : '')+(S.se ? 'single entry only · ' : '')+(S.keep ? keepN+' entries kept in '+keptWhere+' · ' : '')+(S.mix ? res.picks.length+' multi-entry + '+S.mix.res.picks.length+' single-entry lineups picked' : res.picks.length+' lineups picked')+' · avg Top 1% '+fmt(sm.avgTop1)+' · '+sm.nearTwins+' near-twins';
   if(S.se) $('sportNote').textContent += ' Captain cap, player cap and the field rule don\'t apply to single-entry lineups (each is its own contest); "SE max per captain" (off by default) spreads their captains.';
   const mixRule = v => 'best by '+({top1:'Top 1%', top01:'Top 0.1%', roi:'ROI'}[v.oSort]||'Top 1%')+', '+v.oU+' uniques, Uniqueness floor '+(v.oF||0)+(msOf(v) ? ', min '+msTxt(v) : '')+(Number(v.oSC)>0 && showdown ? ', at most '+v.oSC+' per captain' : '')+'; no other exposure caps or field rule, never an exact copy of another entry';
+  if(S.seOnlyLeft) $('sportNote').textContent = 'Every multi-entry contest is kept as is, so only your '+seN+' single-entry entr'+(seN===1?'y gets':'ies get')+' picked, with the '+(S.sport||'')+' single entry rules ('+mixRule(vNow)+'). The boxes below are your multi-entry rules and aren\'t used here; tick Single entry only to see or change the single entry rules.';
   const mixCard = S.mix ? `<section class="card"><h3>Single-entry contests <span class="muted tiny" style="font-weight:400">${S.mix.res.picks.length} of ${seN} lineups, picked separately</span></h3>
       <div class="small">Your ${seN} single-entry entr${seN===1?'y gets':'ies get'} lineups picked with the ${esc(S.sport||'')} single entry rules (${esc(mixRule(S.mix.v))}); the ${multiN} other entries get the ${res.picks.length} lineups below. Both go in one upload file. Tick Single entry only to change the single entry rules, or to fill only those contests.</div>
       <div class="tw" style="margin-top:6px"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n" title="Place in the pool by Top 1%">Pool rank</th></tr></thead><tbody>${S.mix.res.picks.map((r,i)=>{ const nm = S.mix.sm.names[i]; return `<tr><td class="n">${i+1}</td><td>${showdown ? '<b>'+esc(nm[0])+'</b> · '+nm.slice(1).map(esc).join(', ') : nm.map(esc).join(', ')}</td><td class="n">${fmt(r.top1)}%</td><td class="n">${fmt(r.proj,1)}</td><td class="n">${isNaN(r.uniq)?'–':r.uniq.toFixed(0)}</td><td class="n">${r.rank.toLocaleString()}</td></tr>`; }).join('')}</tbody></table></div><div class="note">Pool rank = the lineup's place in the pool by Top 1% (1 = best).</div></section>` : '';
@@ -413,11 +427,11 @@ function run(){
   if(S.ent && !S.se){
     const cs = new Map(); for(const e of S.ent.entries){ let c = cs.get(e.contestId); if(!c) cs.set(e.contestId, c = {e, n:0}); c.n++; }
     const list = [...cs.values()].map(c=>({...c, g: PC.contestGroup(c.e, over), est: PC.contestSize(c.e), man: over[c.e.contestId]})).sort((a,b)=>(b.est??-1)-(a.est??-1));
-    const gets = c => c.g==='se' ? (S.mix || S.seOnlyLeft ? 'Picker, single entry rules' : 'Picker') : c.g==='small' && ks ? '<span class="keep">Kept as is</span>' : 'Picker';
+    const gets = c => c.g==='se' ? (S.mix || S.seOnlyLeft ? 'Picker, single entry rules' : 'Picker') : (ka || c.g==='small' && ks) ? '<span class="keep">Kept as is</span>' : 'Picker';
     const k = (fn, x) => list.filter(fn).reduce((a,c)=>a+c.n, 0);
-    ctCard = `<section class="card"><details${ks && keepN ? ' open' : ''}><summary><b>Your contests</b> <span class="muted tiny">${list.length} contest${list.length===1?'':'s'}${ks ? ' · '+keepN+' entr'+(keepN===1?'y':'ies')+' kept in small contests' : ''}</span></summary>
+    ctCard = `<section class="card"><details${(ks || ka) && keepN ? ' open' : ''}><summary><b>Your contests</b> <span class="muted tiny">${list.length} contest${list.length===1?'':'s'}${ks || ka ? ' · '+keepN+' entr'+(keepN===1?'y':'ies')+' kept in '+keptWhere : ''}</span></summary>
       <div class="tw" style="margin-top:8px"><table><thead><tr><th>Contest</th><th class="n">Fee</th><th class="n">Est. entries</th><th class="n">Yours</th><th>Size</th><th>Gets</th></tr></thead><tbody>${list.map(c=>`<tr><td>${esc(c.e.contest||c.e.contestId)}</td><td class="n">${esc(c.e.fee)}</td><td class="n">${c.est==null?'?':c.est.toLocaleString()}</td><td class="n">${c.n}</td><td>${c.g==='se' ? 'Single entry' : `<button class="gsz ${c.g}" data-cid="${esc(c.e.contestId)}" data-est="${c.est==null?'':c.est}" data-g="${c.g}" title="Tap to mark it ${c.g==='small'?'large':'small'}">${c.g==='small'?'Small':'Large'}${c.man?' (yours)':''}</button>`}</td><td>${gets(c)}</td></tr>`).join('')}</tbody></table></div>
-      <div class="note">Est. entries = prize pool in the contest name ÷ (fee × 0.85), about what a full DraftKings contest holds (KC @ BUF $50K at $5: 11,765 estimated, 11,890 actual). Under ${PC.SMALL_FIELD.toLocaleString()} = small. A contest with no amount in its name counts as large. Tap Small / Large to flip a contest; it is remembered on this device. ${ks ? 'Kept entries go in the upload file exactly as they are in the entries file, or are left out if blank there, so DraftKings keeps whatever lineup they have. Export the entries file from DraftKings after Sim Savant has put your Coverage lineups in: the Picker then keeps every lineup it picks at least your uniques apart from them, so nothing is duplicated.' : 'Tick Keep small multi-entry contests to leave the small ones as they are.'}</div></details></section>`;
+      <div class="note">Est. entries = prize pool in the contest name ÷ (fee × 0.85), about what a full DraftKings contest holds (KC @ BUF $50K at $5: 11,765 estimated, 11,890 actual). Under ${PC.SMALL_FIELD.toLocaleString()} = small. A contest with no amount in its name counts as large. Tap Small / Large to flip a contest; it is remembered on this device. ${ks || ka ? 'Kept entries go in the upload file exactly as they are in the entries file, or are left out if blank there, so DraftKings keeps whatever lineup they have. Export the entries file from DraftKings after Sim Savant has put your lineups in: the Picker then never copies one of them exactly in a single-entry contest'+(ka ? '' : ' and keeps its multi-entry picks at least your uniques apart from them')+', so nothing is duplicated.' : 'Tick Keep small multi-entry contests to leave the small ones as they are.'}</div></details></section>`;
   }
   const pc = v => isNaN(v) ? '–' : v.toFixed(0)+'%';
   const fOf = e => own && own(e.key);
@@ -460,9 +474,9 @@ function run(){
     ${mixCard}
     <section class="card"><h3>${S.mix ? 'Multi-entry lineups' : 'Picked lineups'} <span class="muted tiny" style="font-weight:400">in priority order${showdown?', captain in bold':''}</span></h3>
       <div class="tw"><table><thead><tr><th class="n">#</th><th>Lineup</th><th class="n">Top 1%</th><th class="n">Proj</th><th class="n">Uniq</th><th class="n">Salary</th><th class="n" title="Place in the pool by Top 1%">Pool rank</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}.${keptL.length ? ' '+res.avoided.toLocaleString()+' pool lineups skipped for being too close to one of your '+keptL.length+' kept small-contest lineups (same uniques rule).' : ''} ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor${res.ownSum!=null || res.ownProd!=null ? ', min salary and ownership caps ('+[res.ownSum!=null ? 'sum own at most '+fmt(res.ownSumCut,1)+'%, the '+res.ownSum+'th percentile' : '', res.ownProd!=null ? 'product own at most the '+res.ownProd+'th percentile' : ''].filter(Boolean).join('; ')+')' : ''}.</div>
+      <div class="note">Rank is the lineup's place in the pool by Top 1%. Players matched by ${esc(res.identity)}.${keptL.length ? ' '+res.avoided.toLocaleString()+' pool lineups skipped for being too close to one of your '+keptL.length+' kept lineups (same uniques rule).' : ''} ${S.pool.rows.length.toLocaleString()} pool lineups, ${res.considered.toLocaleString()} after the Uniqueness floor${res.ownSum!=null || res.ownProd!=null ? ', min salary and ownership caps ('+[res.ownSum!=null ? 'sum own at most '+fmt(res.ownSumCut,1)+'%, the '+res.ownSum+'th percentile' : '', res.ownProd!=null ? 'product own at most the '+res.ownProd+'th percentile' : ''].filter(Boolean).join('; ')+')' : ''}.</div>
     </section>`;
-  $('dl').disabled = !(S.ent && S.ent.entries.length && res.picks.length && (!S.se || seN)); $('dl').textContent = 'Download '+(S.ent && S.ent.site==='FD' ? 'FanDuel' : 'DraftKings')+' upload CSV';
+  $('dl').disabled = !(S.ent && S.ent.entries.length && res.picks.length && (!S.se || seN) && (!S.keep || allN)); $('dl').textContent = 'Download '+(S.ent && S.ent.site==='FD' ? 'FanDuel' : 'DraftKings')+' upload CSV';
 }
 $('dl').onclick = ()=>{
   if(!S.res || !S.ent) return;
@@ -472,7 +486,7 @@ $('dl').onclick = ()=>{
   if(window.Ledger && S.ledgerKey) Ledger.attachFile(S.ledgerKey, 'upload', a.download, up.csv, rulesNow()).catch(e=>console.error(e)); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   const site = S.ent.site==='FD' ? 'FanDuel' : 'DraftKings', how = S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.';
   if(S.se){ $('msg').innerHTML = '<span class="'+(up.filled<up.toFill?'warn':'good')+'">Filled '+up.filled+' of '+up.toFill+' single-entry entries with the Picker. '+(up.kept ? up.kept+' other entr'+(up.kept===1?'y is':'ies are')+' in the file exactly as they were. ' : '')+(up.blank ? up.blank+' other entr'+(up.blank===1?'y was':'ies were')+' blank, so '+(up.blank===1?'it is':'they are')+' left out and keep whatever lineup '+(up.blank===1?'it has':'they have')+' on '+site+'. ' : '')+how+'</span>'; return; }
-  if(S.keep){ $('msg').innerHTML = '<span class="'+(up.filled<up.toFill?'warn':'good')+'">Filled '+up.filled+' of '+up.toFill+' entries with the Picker'+(S.mix ? ' ('+Math.min(up.filled, S.mix.res.picks.length)+' single-entry with the single entry rules)' : '')+'. Small multi-entry contests: '+(up.kept ? up.kept+' entr'+(up.kept===1?'y is':'ies are')+' in the file exactly as '+(up.kept===1?'it was':'they were')+'. ' : '')+(up.blank ? up.blank+' blank entr'+(up.blank===1?'y is':'ies are')+' left out and keep whatever lineup '+(up.blank===1?'it has':'they have')+' on '+site+'. ' : '')+how+'</span>'; return; }
+  if(S.keep){ $('msg').innerHTML = '<span class="'+(up.filled<up.toFill?'warn':'good')+'">Filled '+up.filled+' of '+up.toFill+' entries with the Picker'+(S.mix ? ' ('+Math.min(up.filled, S.mix.res.picks.length)+' single-entry with the single entry rules)' : '')+'. '+(keepMulti(kaKey()) ? 'Multi-entry' : 'Small multi-entry')+' contests: '+(up.kept ? up.kept+' entr'+(up.kept===1?'y is':'ies are')+' in the file exactly as '+(up.kept===1?'it was':'they were')+'. ' : '')+(up.blank ? up.blank+' blank entr'+(up.blank===1?'y is':'ies are')+' left out and keep whatever lineup '+(up.blank===1?'it has':'they have')+' on '+site+'. ' : '')+how+'</span>'; return; }
   $('msg').innerHTML = up.filled < up.entries ? '<span class="warn">Filled '+up.filled+' of '+up.entries+' entries. The rest are left out of the file and keep their current lineups.</span>' : '<span class="good">Filled all '+up.filled+' entries'+(S.mix ? ' ('+S.mix.res.picks.length+' single-entry with the single entry rules)' : '')+'. '+(S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.')+' Contests where you have fewer entries get the top lineups first.</span>';
 };
 run();
