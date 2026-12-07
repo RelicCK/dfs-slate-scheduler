@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contests</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540;--bad:#c4320a}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c;--bad:#ff8a65}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:600px){.apptabs a{font-size:14px;padding:5px 6px}}
+@media (max-width:480px){.apptabs{max-width:100%;overflow-x:auto;scrollbar-width:none;gap:0}.apptabs a{font-size:11px;padding:5px 3px}}
+@media (max-width:385px){.apptabs a{font-size:10.5px;padding:4px 2px}}
+@media (min-width:1000px){main{max-width:none;padding:14px 24px 60px}.hdr{margin:-14px -24px 12px;padding:12px 24px 8px}main>:not(.hdr){max-width:1100px}}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.sm{padding:4px 9px;font-size:13px}
+button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+select,input[type=search]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:99px;color:#fff;vertical-align:1px}
+.pill.DK{background:var(--dk)}.pill.FD{background:var(--fd)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:none;border-radius:0;padding:4px 9px;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;margin:10px 0 2px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-width:0}
+.tile b{display:block;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+/* calendar */
+.calhd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.calhd .mn{display:flex;align-items:center;gap:6px}
+.calhd .mn b{font-size:16px;min-width:130px;text-align:center}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:10px}
+.cal .wd{font-size:11px;color:var(--muted);text-align:center;padding-bottom:2px}
+.cal .d{border:1px solid var(--line);border-radius:8px;min-height:66px;padding:4px 5px;font-size:12px;cursor:pointer;background:var(--card);display:flex;flex-direction:column;gap:1px;min-width:0;overflow:hidden;font-variant-numeric:tabular-nums}
+.cal .d.out{visibility:hidden}
+.cal .d.none{cursor:default;color:var(--muted);background:transparent}
+.cal .d.today{border-color:var(--accent)}
+.cal .d.sel{outline:2px solid var(--accent);outline-offset:-1px;background:var(--soft)}
+.cal .d .n{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:2px}
+.cal .d .v{font-weight:700;font-size:13px;white-space:nowrap}
+.cal .d .f{color:var(--muted);white-space:nowrap;font-size:11.5px}
+.cal .d .dots i{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:2px}
+.cal .d.up{background:color-mix(in srgb,var(--good) 9%,var(--card))}
+.cal .d.dn{background:color-mix(in srgb,var(--bad) 8%,var(--card))}
+.cal .d.sel.up,.cal .d.sel.dn{background:var(--soft)}
+.dots .DK{background:var(--dk)}.dots .FD{background:var(--fd)}
+@media (max-width:480px){.cal{gap:3px}.cal .d{min-height:58px;padding:3px}.cal .d .v{font-size:11.5px}.cal .d .f{font-size:10.5px}}
+/* list */
+.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.filters input[type=search]{flex:1 1 140px}
+.scope{display:inline-flex;align-items:center;gap:6px;font-size:13px;background:var(--soft);border-radius:999px;padding:2px 4px 2px 10px}
+.scope button{border:none;background:transparent;padding:0 6px;font-size:14px;color:var(--muted)}
+.day{margin-top:14px}
+.day>.dh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:600;padding:0 2px 4px;border-bottom:1px solid var(--line)}
+.sl{border-bottom:1px solid var(--line);padding:8px 2px}
+.sl>.top{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:nowrap}
+.sl .nm{min-width:0;flex:1}
+.sl .nm b{font-size:14px}
+.sl .rt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}
+.sl .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.sl .chev{display:inline-block;transition:transform .15s;color:var(--muted);font-size:12px;width:12px}
+.sl.open .chev{transform:rotate(90deg)}
+.tw{overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;border-top:none;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td a{color:var(--accent);text-decoration:none}
+.note{font-size:12px;color:var(--muted);margin-top:10px}
+.empty{padding:16px 4px;color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html" class="on" aria-current="page">Contests</a></nav>
+<script>/* Bankroll tab pulses until yesterday's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
+markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
+    </div>
+    <div class="small muted statusline" id="status">Every contest in your contest ledger, by day.</div>
+  </header>
+
+  <section class="card">
+    <div class="calhd">
+      <div class="mn"><button class="sm" id="prev" aria-label="Previous month">‹</button><b id="month"></b><button class="sm" id="next" aria-label="Next month">›</button></div>
+      <div class="row"><span class="small muted">Days show</span><span class="seg" id="view"><button data-v="net">Contest results</button><button data-v="bank">Bankroll change</button></span></div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div class="cal" id="cal"></div>
+    <div class="note" id="calNote"></div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><h3 id="listTitle">Contests</h3><span id="scope"></span></div>
+    <div class="filters">
+      <select id="fSite" aria-label="Site"><option value="">DK + FD</option><option value="DK">DraftKings</option><option value="FD">FanDuel</option></select>
+      <select id="fSport" aria-label="Sport"></select>
+      <select id="fFormat" aria-label="Slate type"><option value="">Showdown + Classic</option><option value="showdown">Showdown</option><option value="classic">Classic</option></select>
+      <input type="search" id="fQ" placeholder="Search slate or contest" aria-label="Search">
+      <label class="small"><input type="checkbox" id="fExtra"> Contests I didn't enter</label>
+    </div>
+    <div id="list"></div>
+    <div class="note">Results are read from the finished standings saved in your contest ledger (added on the Picker the day after). Your entries are found by entry ID: real rank, field size, top 1% and top 0.1% by rank. Winnings: FanDuel results files carry the real prizes; DraftKings standings don't, so DK winnings are estimates from the Dupe Checker payout model (13% rake, 20% of the field paid, 1st gets 30%, min cash 1.5x fee), marked "est.". Bankroll change is the real daily change in your DK + FD balances from the Bankroll tab (it includes deposits and withdrawals). Results are worked out once per contest and kept on this device.</div>
+  </section>
+</main>
+
+<script src="js/dupe-core.js?v=24"></script>
+<script src="js/ledger.js?v=17"></script>
+<script src="js/contests-core.js?v=1"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), K = window.ContestsCore;
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {get(k,d){ try{ const v = localStorage.getItem(k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }};
+const etDate = (d=new Date()) => new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
+const TODAY = etDate();
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const dayLabel = ymd => new Date(ymd+'T12:00Z').toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric', timeZone:'UTC'});
+const usd = v => (v<0?'−':'')+'$'+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits: Math.abs(v)%1 ? 2 : 0, maximumFractionDigits:2});
+const usd0 = v => (v<0?'−':'')+'$'+Math.round(Math.abs(v)).toLocaleString('en-US');
+const signed = v => (v>0?'+':v<0?'−':'')+'$'+Math.round(Math.abs(v)).toLocaleString('en-US');
+const short = v => { const a = Math.abs(v), s = v>0 ? '+' : v<0 ? '−' : ''; return s+'$'+(a>=10000 ? Math.round(a/1000)+'K' : a>=1000 ? (a/1000).toFixed(1).replace(/\.0$/,'')+'K' : Math.round(a)); };
+const cls = v => v>0 ? 'pos' : v<0 ? 'neg' : '';
+const pct = v => v==null ? '—' : (v>0?'+':'')+Math.round(v*100)+'%';
+const ord = n => { const s = ['th','st','nd','rd'], v = n%100; return n.toLocaleString('en-US')+(s[(v-20)%10]||s[v]||s[0]); };
+const dkLink = id => 'https://www.draftkings.com/contest/gamecenter/'+id;
+
+// ---------- state (saved per device) ----------
+const ST = Object.assign({month:'', day:'', site:'', sport:'', format:'', q:'', extras:false, view:'net'}, LS.get('contestsView', {}));
+ST.q = ''; ST.day = '';
+const save = () => LS.set('contestsView', {month: ST.month, site: ST.site, sport: ST.sport, format: ST.format, extras: ST.extras, view: ST.view});
+let sums = LS.get('contestSums', {});
+const failed = new Map(); // sumKey -> message (this visit only)
+const open = new Set();
+
+function allRows(){ return K.slateRows(Ledger.load(), sums, ST.extras); }
+function monthRange(m){ const [y, mo] = m.split('-').map(Number), last = new Date(Date.UTC(y, mo, 0)).getUTCDate(); return {from: m+'-01', to: m+'-'+String(last).padStart(2,'0')}; }
+function shiftMonth(m, n){ const [y, mo] = m.split('-').map(Number), d = new Date(Date.UTC(y, mo-1+n, 1)); return d.toISOString().slice(0,7); }
+
+// ---------- render ----------
+function render(){
+  const rows = allRows(), f = {site: ST.site, sport: ST.sport, format: ST.format, q: ST.q};
+  if(!ST.month) ST.month = (rows[0] && rows[0].date.slice(0,7)) || TODAY.slice(0,7);
+  // sport menu from the ledger
+  const sports = [...new Set(rows.map(r=>r.sport).filter(Boolean))].sort();
+  $('fSport').innerHTML = '<option value="">All sports</option>'+sports.map(s=>`<option${s===ST.sport?' selected':''}>${esc(s)}</option>`).join('');
+  $('fSite').value = ST.site; $('fFormat').value = ST.format; $('fExtra').checked = ST.extras;
+  document.querySelectorAll('#view button').forEach(b=>b.classList.toggle('on', b.dataset.v===ST.view));
+  if(!rows.length){
+    $('month').textContent = ''; $('tiles').innerHTML = ''; $('cal').innerHTML = '';
+    $('list').innerHTML = `<div class="empty">Your contest ledger is empty on this device. Slates are saved when you add a DraftKings or FanDuel entries file on Slate Locks or load a pool on the Picker.${Ledger.syncCfg() ? '' : ' If you play on another device, turn on History sync in Dupe Checker, History, so its slates show up here.'}</div>`;
+    return;
+  }
+  const filtered = K.filterRows(rows, f);
+  renderCalendar(filtered);
+  renderList(filtered);
+  loadSoon();
+}
+
+function renderCalendar(filtered){
+  const m = ST.month, {from, to} = monthRange(m), [y, mo] = m.split('-').map(Number);
+  $('month').textContent = MONTHS[mo-1]+' '+y;
+  const inMonth = K.filterRows(filtered, {from, to}), days = K.byDay(inMonth), bank = K.bankDays(LS.get('bankroll', {}));
+  const T = K.addUp(inMonth);
+  let bankNet = 0, bankN = 0; for(const [d, b] of Object.entries(bank)) if(d>=from && d<=to){ bankNet += b.net; bankN++; }
+  const tile = (v, l, c) => `<div class="tile"><b class="${c||''}">${v}</b><span>${l}</span></div>`;
+  $('tiles').innerHTML = T.contests || bankN ? [
+    tile(T.contests.toLocaleString(), `contests, ${T.entries.toLocaleString()} entries`),
+    tile(usd0(T.fees), 'entry fees'),
+    T.read ? tile(signed(T.net), `${T.real ? '' : 'est. '}result, ${T.read}/${T.withRes + T.pending} read`, cls(T.net)) : '',
+    T.read ? tile(pct(T.roi), 'ROI'+(T.real ? '' : ' (est.)'), cls(T.roi)) : '',
+    T.read ? tile(T.top1+(T.top01 ? ` <small class="muted">(${T.top01})</small>` : ''), 'top 1% finishes'+(T.top01 ? ' (top 0.1%)' : '')) : '',
+    bankN ? tile(signed(bankNet), 'bankroll change', cls(bankNet)) : ''].join('') : '<div class="small muted">No contests this month'+(ST.site||ST.sport||ST.format||ST.q ? ' with these filters' : '')+'.</div>';
+  const first = new Date(Date.UTC(y, mo-1, 1)).getUTCDay(), last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  let h = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="wd">${d}</div>`).join('');
+  for(let i=0;i<first;i++) h += '<div class="d out"></div>';
+  for(let d=1; d<=last; d++){
+    const k = m+'-'+String(d).padStart(2,'0'), s = days[k], b = bank[k];
+    const val = ST.view==='bank' ? (b ? b.net : null) : (s && s.read ? s.net : null);
+    const c = ['d', k===TODAY ? 'today' : '', k===ST.day ? 'sel' : '', !s && !b ? 'none' : '', val>0 ? 'up' : val<0 ? 'dn' : ''].filter(Boolean).join(' ');
+    const tip = s ? `${dayLabel(k)}: ${s.slates} slate${s.slates===1?'':'s'}, ${s.contests} contest${s.contests===1?'':'s'}, ${usd0(s.fees)} in`+(s.read ? `, ${s.real?'':'est. '}${signed(s.net)}` : '')+(b ? `; bankroll ${signed(b.net)}${b.days>1 ? ' over '+b.days+' days' : ''}` : '') : b ? `${dayLabel(k)}: bankroll ${signed(b.net)}` : '';
+    const vTxt = val==null ? (ST.view==='net' && s && s.pending + s.withRes > s.read ? '<span class="muted" style="font-weight:400">…</span>' : '&nbsp;')
+      : `<span class="${cls(val)}">${short(val)}</span>${ST.view==='bank' && b.days>1 ? '<span class="muted" style="font-weight:400"> '+b.days+'d</span>' : ''}`;
+    h += `<div class="${c}" ${s||b ? `data-day="${k}" role="button" tabindex="0"` : ''} title="${esc(tip)}"><div class="n"><span>${d}</span><span class="dots">${s ? s.sites.map(x=>`<i class="${x}"></i>`).join('') : ''}</span></div>`
+      + (s || b ? `<div class="v">${vTxt}</div>` : '') + (s ? `<div class="f">${usd0(s.fees)} in</div>` : '') + '</div>';
+  }
+  $('cal').innerHTML = h;
+  $('calNote').textContent = ST.view==='bank' ? 'Bankroll change: each day you saved on the Bankroll tab minus the day saved before it ("2d" = covers a skipped day). Tap a day to list its contests.'
+    : 'Contest results: winnings minus fees for contests with finished standings (DraftKings winnings are estimates; "…" = standings not read yet or still missing). Tap a day to list its contests.';
+}
+
+function renderList(filtered){
+  const range = ST.day ? {from: ST.day, to: ST.day} : monthRange(ST.month);
+  const rows = K.filterRows(filtered, range);
+  const [y, mo] = ST.month.split('-').map(Number);
+  $('listTitle').textContent = ST.day ? dayLabel(ST.day) : 'Contests in '+MONTHS[mo-1];
+  $('scope').innerHTML = ST.day ? `<span class="scope">One day <button id="clearDay" aria-label="Show the whole month">✕</button></span>` : '';
+  if(!rows.length){ $('list').innerHTML = '<div class="empty">No contests here'+(ST.site||ST.sport||ST.format||ST.q ? ' with these filters' : '')+'.</div>'; return; }
+  const bank = K.bankDays(LS.get('bankroll', {}));
+  const byDate = new Map(); for(const r of rows){ if(!byDate.has(r.date)) byDate.set(r.date, []); byDate.get(r.date).push(r); }
+  let h = '';
+  for(const [d, rs] of byDate){
+    const T = K.addUp(rs), b = bank[d];
+    h += `<div class="day"><div class="dh"><span>${esc(dayLabel(d))}</span><span class="muted" style="font-weight:400">${usd0(T.fees)} in`
+      + (T.read ? `, <span class="${cls(T.net)}">${T.real?'':'est. '}${signed(T.net)}</span>` : '') + (b ? ` · bankroll <span class="${cls(b.net)}">${signed(b.net)}</span>${b.days>1 ? ' ('+b.days+' days)' : ''}` : '') + '</span></div>';
+    for(const r of rs) h += slateHtml(r);
+    h += '</div>';
+  }
+  $('list').innerHTML = h;
+}
+
+function slateHtml(r){
+  const isOpen = open.has(r.key), mine = r.contests.filter(c=>!c.extra);
+  const best = mine.filter(c=>c.sum && c.sum.best).sort((a,b)=>a.sum.best/a.sum.field - b.sum.best/b.sum.field)[0];
+  const waiting = mine.filter(c=>!c.result && !c.skip).length, toRead = mine.filter(c=>c.result && !c.sum && !failed.has(K.sumKey(c))).length;
+  const sub = [`${r.nContests} contest${r.nContests===1?'':'s'}`, `${r.entries} entr${r.entries===1?'y':'ies'}`,
+    best ? `best ${ord(best.sum.best)} of ${best.sum.field.toLocaleString()}` : '',
+    r.top1 ? `${r.top1} top 1%`+(r.top01 ? ` (${r.top01} top 0.1%)` : '') : '',
+    r.read && r.cashed ? `${r.cashed} cashed` : '',
+    toRead ? 'reading results…' : '', waiting ? `${waiting} waiting for standings` : '',
+    r.contests.length > mine.length ? `+${r.contests.length-mine.length} not entered` : ''].filter(Boolean).join(' · ');
+  const right = `${usd0(r.fees)}`+(r.read ? `<div class="${cls(r.net)}">${r.real?'':'<span class="muted tiny">est.</span> '}${signed(r.net)} <span class="tiny">${pct(r.roi)}</span></div>` : '');
+  return `<div class="sl${isOpen?' open':''}" data-key="${esc(r.key)}"><div class="top" data-tog="${esc(r.key)}" role="button" tabindex="0" aria-expanded="${isOpen}">`
+    + `<div class="nm"><span class="chev">▶</span> ${r.site ? `<span class="pill ${esc(r.site)}">${esc(r.site)}</span> ` : ''}<b>${esc(r.label)}</b> <span class="tag">${esc(r.sport||'?')}</span> <span class="tag">${r.format==='classic' ? 'Classic' : 'Showdown'}</span><div class="sub">${esc(sub)}</div></div>`
+    + `<div class="rt">${right}</div></div>` + (isOpen ? contestsHtml(r) : '') + '</div>';
+}
+
+function contestsHtml(r){
+  const link = c => /^\d+$/.test(c.id) ? dkLink(c.id) : /^\d+-\d+$/.test(c.id) ? Ledger.fdLink(c.id) : '';
+  const rows = r.contests.map(c=>{
+    const s = c.sum, l = link(c), err = failed.get(K.sumKey(c));
+    const name = (l ? `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(c.name)}</a>` : esc(c.name)) + (c.extra ? ' <span class="tag">not entered</span>' : '');
+    if(!s) return `<tr><td>${name}</td><td class="n">${c.fee ? usd(c.fee) : '—'}</td><td class="n">${c.n||'—'}</td><td colspan="5" class="muted">${err ? 'Couldn\'t read the standings: '+esc(err) : c.result ? 'Reading…' : c.skip ? 'Skipped (no standings)' : 'Waiting for standings (add them on the Picker)'}</td></tr>`;
+    const back = s.won!=null ? s.won : s.est, net = back - c.cost;
+    return `<tr><td>${name}</td><td class="n">${c.fee ? usd(c.fee) : '—'}</td><td class="n">${c.n||'—'}</td><td class="n">${s.field.toLocaleString()}</td>`
+      + `<td class="n">${c.n ? (s.best ? ord(s.best) : '—') + (s.found < c.n ? ` <span class="muted tiny" title="Entries not found in the standings">(${s.found}/${c.n})</span>` : '') : (s.winPts!=null ? 'win '+s.winPts : '—')}</td>`
+      + `<td class="n">${c.n ? s.top1+(s.top01 ? ` (${s.top01})` : '') : '—'}</td><td class="n">${c.n ? s.cashed : '—'}</td>`
+      + `<td class="n">${c.n ? `<span class="${cls(net)}">${s.won!=null ? '' : '<span class="muted tiny">est.</span> '}${signed(net)}</span>` : '—'}</td></tr>`;
+  }).join('');
+  return `<div class="tw"><table><thead><tr><th>Contest</th><th class="n">Fee</th><th class="n">Entries</th><th class="n">Field</th><th class="n">Best</th><th class="n" title="Top 1% finishes (top 0.1%)">Top 1%</th><th class="n">Cashed</th><th class="n">Result</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    + (r.games.length > 1 ? `<div class="tiny muted" style="margin-top:4px">${esc(r.games.join(', '))}</div>` : '');
+}
+
+// ---------- reading standings (one contest at a time, results kept on this device) ----------
+let loading = false, renderTimer = null;
+const rerender = () => { clearTimeout(renderTimer); renderTimer = setTimeout(render, 150); };
+function nextToRead(){
+  const range = ST.day ? {from: ST.day, to: ST.day} : monthRange(ST.month);
+  // the list in view first, then the rest of the month for the calendar
+  const scopes = [K.filterRows(allRows(), Object.assign({site: ST.site, sport: ST.sport, format: ST.format, q: ST.q}, range)), K.filterRows(allRows(), monthRange(ST.month))];
+  for(const rows of scopes) for(const r of rows) for(const c of r.contests){ const k = K.sumKey(c); if(c.result && !c.sum && !failed.has(k)) return {r, c, k}; }
+  return null;
+}
+async function textOf(f){
+  const bytes = await Ledger.fileBytes(f);
+  return bytes[0]===0x50 && bytes[1]===0x4b ? (await Ledger.unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
+}
+function loadSoon(){ if(!loading) setTimeout(loadAll, 50); }
+async function loadAll(){
+  if(loading) return; loading = true;
+  let n = 0;
+  try{
+    for(let job; (job = nextToRead()); ){
+      n++; $('status').textContent = `Reading finished standings: ${job.r.label}, ${job.c.name}…`;
+      try{
+        const sum = K.summarize(await textOf(job.c.result), job.c.result.name, job.c);
+        sums = LS.get('contestSums', {}); sums[job.k] = sum; LS.set('contestSums', sums);
+      }catch(e){ failed.set(job.k, e.message || String(e)); }
+      rerender();
+      await new Promise(res=>setTimeout(res, 0));
+    }
+  }finally{ loading = false; }
+  statusLine(n);
+}
+function statusLine(n){
+  const L = Ledger.load(), c = Ledger.syncCfg();
+  $('status').textContent = `${Object.keys(L.slates).length} slates in your contest ledger`+(c ? ', synced with your other devices.' : ' on this device (sync is off).')+(failed.size ? ` ${failed.size} standings file${failed.size===1?'':'s'} couldn't be read.` : '');
+}
+
+// ---------- events ----------
+$('prev').onclick = ()=>{ ST.month = shiftMonth(ST.month, -1); ST.day = ''; save(); render(); };
+$('next').onclick = ()=>{ ST.month = shiftMonth(ST.month, 1); ST.day = ''; save(); render(); };
+$('view').onclick = e=>{ const b = e.target.closest('button'); if(!b) return; ST.view = b.dataset.v; save(); render(); };
+$('fSite').onchange = e=>{ ST.site = e.target.value; save(); render(); };
+$('fSport').onchange = e=>{ ST.sport = e.target.value; save(); render(); };
+$('fFormat').onchange = e=>{ ST.format = e.target.value; save(); render(); };
+$('fExtra').onchange = e=>{ ST.extras = e.target.checked; save(); render(); };
+let qTimer = null; $('fQ').oninput = e=>{ clearTimeout(qTimer); qTimer = setTimeout(()=>{ ST.q = e.target.value; render(); }, 200); };
+const pickDay = el => { const d = el.dataset.day; ST.day = ST.day===d ? '' : d; render(); if(ST.day) $('listTitle').scrollIntoView({behavior:'smooth', block:'start'}); };
+$('cal').onclick = e=>{ const el = e.target.closest('[data-day]'); if(el) pickDay(el); };
+$('cal').onkeydown = e=>{ const el = e.target.closest('[data-day]'); if(el && (e.key==='Enter' || e.key===' ')){ e.preventDefault(); pickDay(el); } };
+document.addEventListener('click', e=>{ if(e.target.closest('#clearDay')){ ST.day = ''; render(); } });
+const toggle = el => { const k = el.dataset.tog; open.has(k) ? open.delete(k) : open.add(k); render(); };
+$('list').onclick = e=>{ if(e.target.closest('a')) return; const el = e.target.closest('[data-tog]'); if(el) toggle(el); };
+$('list').onkeydown = e=>{ const el = e.target.closest('[data-tog]'); if(el && (e.key==='Enter' || e.key===' ')){ e.preventDefault(); toggle(el); } };
+window.addEventListener('ledger-synced', ()=>{ render(); statusLine(); });
+window.addEventListener('ledger-change', rerender);
+window.addEventListener('storage', e=>{ if(e.key==='ledger' || e.key==='bankroll') rerender(); });
+
+render(); statusLine();
+</script>
+</body>
+</html>
