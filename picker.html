@@ -146,6 +146,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=36"></script>
 <script src="js/ledger.js?v=17"></script>
 <script src="js/entry-sync.js?v=2"></script>
+<script src="js/ss-start.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
@@ -471,6 +472,18 @@ $('dl').onclick = ()=>{
 };
 run();
 if(window.Ledger) Ledger.mount($('ledgerBox'));
+// opened from a "Start from Sim Savant" card on Slate Locks: load that slate's Sim Savant files (the entries file is found as usual)
+(async ()=>{
+  const key = new URLSearchParams(location.search).get('start'); if(!key || !window.SSStart) return;
+  history.replaceState(null, '', location.pathname);
+  try{
+    const proj = await SSStart.getFile(key+'|proj'), pool = await SSStart.getFile(key+'|pool');
+    if(proj) setFile('proj', proj.name, proj.text);
+    if(pool) setFile('pool', pool.name, pool.text);
+    else if(proj) $('msg').innerHTML = '<span class="warn">Loaded the projections. Add the Sim Savant lineup pool too.</span>';
+    if(!proj && !pool) $('msg').innerHTML = '<span class="warn">That slate\'s Sim Savant files aren\'t saved on this device anymore. Add them here.</span>';
+  }catch(e){ $('msg').innerHTML = '<span class="warn">Couldn\'t load the Sim Savant files: '+esc(e.message)+'</span>'; }
+})();
 </script>
 </body>
 </html>
