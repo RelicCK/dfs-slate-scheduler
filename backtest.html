@@ -255,6 +255,9 @@ async function setsOf(r){
   return out;
 }
 const SETCOL = Object.fromEntries((window.Ledger ? Ledger.SETS : []).map(([k, name, short])=>[k, {name, short: 'SS '+short}]));
+// "Top 1% only" (BacktestCore.PLAIN): the pool's top lineups by Top 1% with no diversification, shown next to the saved sets in Find best settings
+const PLAIN_KEY = 'top1only'; SETCOL[PLAIN_KEY] = {name: 'Top 1% only (no diversification)', short: 'Top 1% only'};
+const isPlain = S => S && S.rules && S.rules.set===PLAIN_KEY, ssOnly = list => list.filter(S=>!isPlain(S));
 
 // ---------- run ----------
 let busy = false;
@@ -537,6 +540,8 @@ $('find').onclick = async ()=>{
     }
     try{ localStorage.setItem('findMsPer', String(Math.max(0.5, (Date.now()-tStart)/combos.length/items.length))); }catch(e){}
     const def = BC.defaults(sport, fmt), defRows = scoreRows(items, {...def, se: BC.seDefaults(sport)}, mode), sets = setCandidates(items);
+    say('Scoring Top 1% only (no diversification)…', 0.97); await tick();
+    sets.push({rules: {set: PLAIN_KEY}, rows: scoreRows(items, BC.plainRules(), mode)});
     // min salary: each floor on top of the defaults and of the 10 best distinct settings (by the robust ranking)
     const defAgg = BC.slateAgg(defRows), seen = new Set(), base = [def];
     for(const R of results.map(R=>({R, st: BC.aggStats(BC.slateAgg(R.rows), defAgg)})).sort((a,b)=>BC.scoreOf(b.st,'robust')-BC.scoreOf(a.st,'robust'))){
@@ -609,7 +614,7 @@ function renderFind(){
   const setLine = ver.kind==='switch' ? `<div class="vset"><span>${label(V.sport, top.rules)}</span> ${useBtn(top.rules, true)}</div>` : `<div class="vset"><span>${label(V.sport, V.def)}</span></div>`;
   if(H.slates >= 2) body += `<li><b>Holdout check:</b> ranking by ${esc(methName(V.meth))} without each slate, then playing the winner on that slate, made <b class="${cls(H.roi)}">${pct(H.roi)}</b> vs <b class="${cls(H.def.roi)}">${pct(H.def.roi)}</b> for the defaults on the same slates, and beat them on ${H.beat} of ${H.of} slates. This is the honest estimate.</li>`;
   if(top) body += `<li><b>Top setting on all slates:</b> ${pct(top.st.roi)} ROI, ${pct(top.st.trim)} without its best contest, beat the defaults on ${top.st.slatesBeat} of ${top.st.slatesOf} slates, ${top.st.top1} top 1% finish${top.st.top1===1?'':'es'}, ${top.st.top01||0} top 0.1%.${top.st.jackpot>=0.5 && top.st.pay>top.st.cost ? ' <span class="warn">'+Math.round(top.st.jackpot*100)+'% of its payout came from one contest.</span>' : ''}${(ver.kind==='keep') && top.d ? ' Not enough to switch: '+(ver.gain!=null && ver.gain<=0.02 ? 'the holdout pick did not beat the defaults by 2+ points.' : 'it beat the defaults on under half the slates.') : ''}</li>`;
-  body += `<li><b>Defaults:</b> ${pct(V.dst.roi)} ROI (${pct(V.dst.trim)} without the best contest). <b>You:</b> ${pct(you.roi)} on ${you.contests} contest${you.contests===1?'':'s'}.</li>`;
+  body += `<li><b>Defaults:</b> ${pct(V.dst.roi)} ROI (${pct(V.dst.trim)} without the best contest). <b>You:</b> ${pct(you.roi)} on ${you.contests} contest${you.contests===1?'':'s'}.${(()=>{ const P = V.sets.find(isPlain); if(!P) return ''; const st = BC.aggStats(BC.slateAgg(P.rows), V.defAgg); return ` <b>Top 1% only</b> (no diversification): ${pct(st.roi)} ROI (${pct(st.trim)} without the best contest), beat the defaults on ${st.slatesBeat} of ${st.slatesOf} slates, ${st.top1} top 1%, ${st.top01||0} top 0.1%.`; })()}</li>`;
   const conf = ver.kind==='switch' ? `<span class="tag ${ver.conf==='High'?'good':ver.conf==='Medium'?'':'warn'}">${ver.conf} confidence</span> <span class="tiny muted">${esc(ver.whyConf)}</span>` : ver.kind==='few' ? `<span class="tag warn">Low confidence</span> <span class="tiny muted">${esc(ver.why)}</span>` : '';
   const verdict = `<div class="verdict ${ver.kind}"><div class="vh">${head}</div>${setLine}${conf?'<div style="margin-top:4px">'+conf+'</div>':''}<ul>${body}</ul></div>`;
   // 2. holdout table
@@ -765,27 +770,27 @@ function minSalTable(V){
 }
 /* Which saved sets go head to head: the Coverage sets the ledger asks for (the Diversified ones are optional and
    often missing, so requiring them would shrink the head to head to old slates). Falls back to every set if neither Coverage set is saved. */
-function h2hSets(V){ const core = V.fmt==='classic' ? ((window.Ledger && Ledger.CLASSIC_SETS) || ['ss_cov','ss_lowest','ss_low','ss_medium','ss_high','ss_highest']) : ((window.Ledger && Ledger.CORE_SETS) || ['ss_cov','ss_rec']), c = V.sets.filter(S=>core.includes(S.rules.set)); return c.length ? c : V.sets; }
+function h2hSets(V){ const core = V.fmt==='classic' ? ((window.Ledger && Ledger.CLASSIC_SETS) || ['ss_cov','ss_lowest','ss_low','ss_medium','ss_high','ss_highest']) : ((window.Ledger && Ledger.CORE_SETS) || ['ss_cov','ss_rec']), c = V.sets.filter(S=>core.includes(S.rules.set)); return c.length ? c : ssOnly(V.sets); }
 // how the head-to-head sets read in text: only the sets actually saved count
 function h2hWhat(V, hs){ const nm = k => ((SETCOL[k]||{}).short||k).replace(/^SS /,'');
   if(hs.length===1) return 'the '+nm(hs[0].rules.set)+' set';
-  if(hs.length===V.sets.length) return 'all '+hs.length+' saved sets';
+  if(hs.length===ssOnly(V.sets).length) return 'all '+hs.length+' saved sets';
   if(V.fmt!=='classic' && hs.length===2 && hs.every(S=>/^ss_(cov|rec)$/.test(S.rules.set))) return 'both Coverage sets';
   return 'the '+hs.length+' saved sets ('+hs.map(S=>nm(S.rules.set)).join(', ')+')'; }
 function commonKeys(list){ let common = null; for(const S of list){ const k = new Set(S.rows.map(x=>x.key)); common = common ? new Set([...common].filter(x=>k.has(x))) : k; } return common; }
 /* Each saved set on its own contests, with how many contests and slates it covers. */
 function ownTable(V){
   const ss = setStats(V); if(!ss.length) return '';
-  const r = s => `<tr><td><b>${esc(((SETCOL[s.set]||{}).short||s.set).replace(/^SS /,''))}</b> <span class="tiny">${esc(setName(s.set))}</span></td><td class="n">${s.st.contests}</td><td class="n">${s.slates}</td><td class="n"><b class="${cls(s.st.roi)}">${pct(s.st.roi)}</b></td><td class="n">${pct(s.st.trim)}</td><td class="n">${s.st.slatesBeat}/${s.st.slatesOf}</td><td class="n">${pct(s.def.roi)}</td><td class="n">${pct(s.you.roi)}</td></tr>`;
+  const r = s => `<tr><td><b>${esc(((SETCOL[s.set]||{}).short||s.set).replace(/^SS /,''))}</b> <span class="tiny">${esc(setName(s.set))}</span></td><td class="n">${s.st.contests}</td><td class="n">${s.slates}</td><td class="n"><b class="${cls(s.st.roi)}">${pct(s.st.roi)}</b></td><td class="n">${pct(s.st.trim)}</td><td class="n">${s.st.slatesBeat}/${s.st.slatesOf}</td><td class="n">${pct(s.def.roi)}</td><td class="n">${s.set===PLAIN_KEY ? '–' : pct(s.plain && s.plain.roi)}</td><td class="n">${pct(s.you.roi)}</td></tr>`;
   return `<div class="small" style="margin-top:12px"><b>Each set on its own contests</b></div>
-    <div class="tw" style="margin-top:4px"><table><thead><tr><th>Set</th><th class="n">Contests</th><th class="n">Slates</th><th class="n">ROI</th><th class="n">ROI w/o best</th><th class="n">Slates beat defaults</th><th class="n" title="Picker defaults on the same contests">Defaults</th><th class="n" title="Your entries on the same contests">You</th></tr></thead><tbody>${ss.map(r).join('')}</tbody></table></div>
-    <div class="note">Each set is compared with the defaults and you on only the contests it has, so a set saved on fewer slates isn't mixed with the rest. Fewer slates means a less reliable number.</div>`;
+    <div class="tw" style="margin-top:4px"><table><thead><tr><th>Set</th><th class="n">Contests</th><th class="n">Slates</th><th class="n">ROI</th><th class="n">ROI w/o best</th><th class="n">Slates beat defaults</th><th class="n" title="Picker defaults on the same contests">Defaults</th><th class="n" title="Top 1% only (no diversification) on the same contests">Top 1% only</th><th class="n" title="Your entries on the same contests">You</th></tr></thead><tbody>${ss.map(r).join('')}</tbody></table></div>
+    <div class="note">Top 1% only = the pool's best lineups by Top 1% in order with no diversification at all (no captain or player cap, no field rule, no floor, no ownership caps, no min salary, no quality floor; only an exact copy is skipped; single-entry contests also get the very top lineups). Each set is compared with the defaults and you on only the contests it has, so a set saved on fewer slates isn't mixed with the rest. Fewer slates means a less reliable number.</div>`;
 }
 /* The saved Sim Savant sets against the rule search: the Coverage sets head to head on the contests both have, every set on its own contests. */
 function setsVsRules(V){
-  if(!V.sets.length) return `<div class="note">No Sim Savant sets saved on these ${esc(V.sport)} slates yet. Add them in the Contest ledger on the Picker and they'll be compared here too.</div>`;
+  if(!ssOnly(V.sets).length) return ownTable(V)+`<div class="note">No Sim Savant sets saved on these ${esc(V.sport)} slates yet. Add them in the Contest ledger on the Picker and they'll be compared here too.</div>`;
   const name = k => (SETCOL[k]||{}).short||k;
-  const hs = h2hSets(V), common = commonKeys(hs), what = h2hWhat(V, hs);
+  const hs = h2hSets(V), common = hs.length ? commonKeys(hs) : null, what = h2hWhat(V, hs);
   const only = rows => rows.filter(x=>common.has(x.key));
   let h = '';
   if(common && common.size){
@@ -836,14 +841,14 @@ const callOf = v => v.kind==='switch' ? 'switch ('+v.conf+' confidence) to ' : v
 const setName = k => (SETCOL[k]||{}).name || k;
 // each set on its own contests, against the defaults, you and the view's top rule setting on the same contests
 function setStats(V){
-  const top = V.cands[0];
+  const top = V.cands[0], P = V.sets.find(isPlain);
   return V.sets.map(S=>{ const keys = new Set(S.rows.map(x=>x.key)), dRows = V.defRows.filter(x=>keys.has(x.key)), dA = BC.slateAgg(dRows);
     const st = BC.aggStats(BC.slateAgg(S.rows), dA), tRows = top ? top.rows.filter(x=>keys.has(x.key)) : [];
-    return {set: S.rules.set, st, slates: new Set(S.rows.map(x=>x.slate)).size, def: BC.summarize(dRows,'picker'), you: BC.summarize(dRows,'played'), top: BC.summarize(tRows,'picker')}; });
+    return {set: S.rules.set, st, slates: new Set(S.rows.map(x=>x.slate)).size, def: BC.summarize(dRows,'picker'), you: BC.summarize(dRows,'played'), top: BC.summarize(tRows,'picker'), plain: P ? BC.summarize(P.rows.filter(x=>keys.has(x.key)),'picker') : null}; });
 }
 // rules and sets head to head on the contests every set has, with a holdout over both
 function setsH2H(V, meth){
-  if(!V.sets.length) return null;
+  if(!ssOnly(V.sets).length) return null;
   const hs = h2hSets(V), common = commonKeys(hs);
   if(!common || !common.size) return {contests: 0};
   const only = rows => rows.filter(x=>common.has(x.key)), defAgg = BC.slateAgg(only(V.defRows));
@@ -856,7 +861,8 @@ function setsH2H(V, meth){
 const h2WhatTxt = V => h2hWhat(V, h2hSets(V));
 function viewLines(V, topN, out){
   const F = FIND, you = BC.summarize(V.defRows,'played'), T = threeWays(V);
-  out.push(`Contests ${you.contests}, slates ${V.H.slates}. Defaults: ROI ${p0(V.dst.roi)}, w/o best ${p0(V.dst.trim)}, top1% ${V.dst.top1}, top0.1% ${V.dst.top01||0}. You: ROI ${p0(you.roi)}, top1% ${you.top1}, top0.1% ${you.top01||0}.`);
+  const PL = V.sets.find(isPlain), pst = PL ? BC.aggStats(BC.slateAgg(PL.rows), V.defAgg) : null;
+  out.push(`Contests ${you.contests}, slates ${V.H.slates}. Defaults: ROI ${p0(V.dst.roi)}, w/o best ${p0(V.dst.trim)}, top1% ${V.dst.top1}, top0.1% ${V.dst.top01||0}. You: ROI ${p0(you.roi)}, top1% ${you.top1}, top0.1% ${you.top01||0}.`+(pst ? ` Top 1% only (no diversification): ROI ${p0(pst.roi)}, w/o best ${p0(pst.trim)}, beat defaults ${pst.slatesBeat}/${pst.slatesOf} slates, top1% ${pst.top1}, top0.1% ${pst.top01||0}.` : ''));
   for(const [m] of BC.METHODS){ const W = T.by[m], h = W.H;
     out.push(`RANKED BY ${methName(m).toUpperCase()}: ${callOf(W.ver)}${W.ver.kind==='switch' ? txtRules(F.sport, W.ver.top.rules) : ''}`+(h.slates>=2 ? `; holdout ${p0(h.roi)} vs defaults ${p0(h.def.roi)}, beat ${h.beat}/${h.of} slates` : ''));
     if(h.slates>=2){ const pk = {}; for(const p of h.picks){ const k = txtRules(F.sport, p.c.rules); pk[k] = (pk[k]||0)+1; }
@@ -864,8 +870,8 @@ function viewLines(V, topN, out){
     W.list.slice(0,topN).forEach((c,i)=>out.push(`  ${i+1}. ${T.all3.includes(c)?'* ':''}${txtRules(F.sport, c.rules)} | ROI ${p0(c.st.roi)} | w/o best ${p0(c.st.trim)} | beat ${c.st.slatesBeat}/${c.st.slatesOf} | top1 ${c.st.top1} | top0.1 ${c.st.top01||0} | best contest ${c.st.pay>0?Math.round(c.st.jackpot*100)+'%':'-'} of payout | same as ${c.same-1}`)); }
   out.push('In the top 10 of all three (*): '+(T.all3.length ? T.all3.map(c=>txtRules(F.sport, c.rules)).join(' || ') : 'none'));
   const ss = setStats(V);
-  if(ss.length){ out.push('Sim Savant sets, each on its own contests (set ROI | w/o best | beat defaults slates | contests | slates | defaults | top rules | you, same contests):');
-    for(const s of ss) out.push(`  - ${setName(s.set)}: ${p0(s.st.roi)} | ${p0(s.st.trim)} | ${s.st.slatesBeat}/${s.st.slatesOf} | ${s.st.contests} | ${s.slates} | ${p0(s.def.roi)} | ${p0(s.top.roi)} | ${p0(s.you.roi)}`);
+  if(ss.length){ out.push('Sim Savant sets + Top 1% only, each on its own contests (set ROI | w/o best | beat defaults slates | contests | slates | defaults | top rules | top 1% only | you, same contests):');
+    for(const s of ss) out.push(`  - ${setName(s.set)}: ${p0(s.st.roi)} | ${p0(s.st.trim)} | ${s.st.slatesBeat}/${s.st.slatesOf} | ${s.st.contests} | ${s.slates} | ${p0(s.def.roi)} | ${p0(s.top.roi)} | ${s.set===PLAIN_KEY ? '-' : p0(s.plain && s.plain.roi)} | ${p0(s.you.roi)}`);
     const h2 = setsH2H(V, V.meth);
     if(h2 && h2.contests){ out.push(`  Head to head on ${h2.contests} contests with ${h2.what} (ranked by ${methName(V.meth)}): `+h2.sets.map(c=>setName(c.rules.set)+' #'+h2.rankOf(c)).join(', ')+` of ${h2.ranked.length}; best rules #1 = ${txtRules(F.sport, h2.ranked[0].rules)}.`);
       if(h2.H.slates>=2) out.push(`  Holdout over rules + sets: ${p0(h2.H.roi)} vs defaults ${p0(h2.H.def.roi)}, beat ${h2.H.beat}/${h2.H.of}; a set was picked on ${h2.setPicks} of ${h2.H.picks.length} slates.`); }
@@ -914,7 +920,7 @@ function contestCSV(meth){
   const F = FIND, V = viewOf(F, 'all', meth), T = threeWays(V);
   const groups = [['Defaults', new Map(V.defRows.map(x=>[x.key, x.picker]))], ['You', new Map(V.defRows.map(x=>[x.key, x.played]))]];
   for(const [m] of BC.METHODS){ const c = T.by[m].list[0]; if(c) groups.push(['Top by '+methName(m), new Map(c.rows.map(x=>[x.key, x.picker])), txtRules(F.sport, c.rules)]); }
-  for(const [k] of (window.Ledger ? Ledger.SETS : [])){ const S = V.sets.find(x=>x.rules.set===k); groups.push([(SETCOL[k]||{}).short||k, new Map(S ? S.rows.map(x=>[x.key, x.picker]) : [])]); }
+  for(const k of [PLAIN_KEY, ...(window.Ledger ? Ledger.SETS : []).map(x=>x[0])]){ const S = V.sets.find(x=>x.rules.set===k); groups.push([(SETCOL[k]||{}).short||k, new Map(S ? S.rows.map(x=>[x.key, x.picker]) : [])]); }
   const head = ['Date','Slate','Contest','Contest ID','Size group','Max entries','Fee','Field','Your entries','Your fees'];
   for(const [n] of groups) head.push(n+' lineups', n+' payout', n+' ROI %', n+' top 1%', n+' top 0.1%', n+' best rank');
   const r1 = v => v==null || !isFinite(v) ? '' : +(v*100).toFixed(1), m2 = v => v==null ? '' : +v.toFixed(2);

@@ -42,6 +42,8 @@ const recSE = {id:'901', name:'NFL Showdown Single Entry', fee:'$10', entries:['
 const CSE = B.prepareContest(csv(rows), 'contest-standings-901.csv', recSE);
 const outSE = B.runSlate(slate, [Cn, CSE], [rec, recSE], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'entries');
 t('entries mode: single-entry contest picked separately, after the multi-entry picks', outSE.length===2 && outSE[0].picker.n===2 && outSE[0].missing===0 && outSE[1].picker.n===1 && outSE[1].missing===1, outSE.map(x=>[x.picker.n, x.missing]));
+const outPl = B.runSlate(slate, [Cn, CSE], [rec, recSE], B.plainRules(), 'entries');
+t('Top 1% only: single entry gets the very top lineup too (no avoiding the multi-entry picks)', outPl[1].picker.n===1 && outPl[1].missing===0 && B.seOpts(slate, B.plainRules().se, 1, [['x']]).avoid.length===0 && B.PLAIN.uniques===0 && B.PLAIN.quality===0 && B.PLAIN.fieldMult==null, outPl.map(x=>[x.picker.n, x.missing]));
 t('single entry told by name or max 1 entry', B.isSE(recSE, null) && !B.isSE(rec, Cn) && B.isSE({name:'Big'}, {maxN:1}));
 const so = B.seOpts(slate, {seCap:1, cap:25, player:50, fieldMult:4}, 4, []);
 t('single-entry options: no caps or field rule, seCap as max per captain', so.capPct===100 && so.capN===1 && so.playerPct===100 && so.fieldMult==null && so.avoidUniques===1 && B.seOpts(slate, {}, 4).capN==null);
