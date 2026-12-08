@@ -200,6 +200,7 @@ function pick(pool, ent, opt){
   const avoidMax = o.avoidUniques!=null ? size - Math.max(1, Math.floor(o.avoidUniques)) : Math.min(maxShared, size-1);
   const avoid = (o.avoid||[]).filter(a=>a && a.length===size).map(a=>new Set(a.map(id=>key(String(id).trim()))));
   let avoided = 0, relaxed = 0, overCap = 0, weak = 0, twins = 0;
+  const noUniq = Math.floor(o.uniques) < 1, sigs = new Set();
   const scan = (rows, slack, tag) => {
     const capOk = k => { const [c,u] = capParts(k); return (cc.get(k)||0) < Math.min(u, slack>=N ? Infinity : c+slack); };
     const totOk = k => { const [c,u] = totParts(k); return (pc.get(k)||0) < Math.min(u, slack>=N ? Infinity : c+slack); };
@@ -210,6 +211,8 @@ function pick(pool, ent, opt){
       const ps = pe.ps, s = pe.s, ix = pe.ix;
       if(s.size < ps.length) continue; // same player twice: not a legal lineup
       const cap = pool.capIdx===0 ? ps[0] : null;
+      // uniques 0 (no diversification): only the exact same lineup (same captain, same players) is skipped
+      let sig = null; if(noUniq){ sig = (cap ? cap+'|' : '')+(cap ? ps.slice(1) : ps.slice()).sort().join(','); if(sigs.has(sig)) continue; }
       if(cap && !capOk(cap)) continue;
       if(ps.some(p=>!totOk(p))) continue;
       // shared players with each earlier pick: count through each player's list of picks holding him
@@ -223,7 +226,7 @@ function pick(pool, ent, opt){
       else if(tag==='over' && ((cap && (cc.get(cap)||0) >= capFor(cap)) || ps.some(p=>(pc.get(p)||0) >= totFor(p)))) overCap++;
       if(tag==='weak') weak++;
       for(const q of ix){ (withP[q] || (withP[q]=[])).push(picks.length); }
-      picks.push(r); pset.push(s); taken.add(r.i); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
+      picks.push(r); pset.push(s); taken.add(r.i); if(sig) sigs.add(sig); if(cap) cc.set(cap,(cc.get(cap)||0)+1); for(const p of ps) pc.set(p,(pc.get(p)||0)+1);
     }
   };
   scan(good, 0, null);

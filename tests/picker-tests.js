@@ -26,6 +26,11 @@ r = P.pick(pool, null, {n:4, capPct:50, playerPct:100, uFloor:20});
 t('uniqueness floor drops low-uniqueness lineups', !r.picks.some(x=>x.i===5));
 r = P.pick(pool, null, {n:4, capPct:100, playerPct:100, uniques:1});
 t('uniques 1 allows a 1-player twin but not a captain swap', r.picks.map(x=>x.i).join()==='0,2,3,4', r.picks.map(x=>x.i));
+r = P.pick(pool, null, {n:6, capPct:100, playerPct:100, uniques:0, quality:0});
+t('uniques 0 (Top 1% only): straight down the pool, captain swap allowed', r.picks.map(x=>x.i).join()==='0,1,2,3,4,5', r.picks.map(x=>x.i));
+{ const dp = P.parsePool(csv([H, L(1,[2,3,4,5,6],3.0), L(1,[6,5,4,3,2],2.9), L(1,[2,3,4,5,7],2.8)]));
+  const rd = P.pick(dp, null, {n:3, capPct:100, playerPct:100, uniques:0, quality:0});
+  t('uniques 0 still skips an exact copy (same captain, same flex in another order)', rd.picks.map(x=>x.i).join()==='0,2', rd.picks.map(x=>x.i)); }
 // ties: Top 0.1% then file order
 const tp = P.parsePool(csv([['PG','SG','SF','Proj','Top 1%','Top 0.1%'],['1','2','3','1','2%','0.1%'],['4','5','6','1','2%','0.3%'],['7','8','9','1','2%','0.1%']]));
 t('classic pool, ties by Top 0.1% then file order', tp.capIdx===-1 && P.pick(tp,null,{n:3}).picks.map(x=>x.i).join()==='1,0,2');

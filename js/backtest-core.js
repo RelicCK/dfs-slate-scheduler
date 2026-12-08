@@ -42,6 +42,11 @@ const seDefaults = sp => { sp = String(sp||'').replace(/ classic$/, ''); return 
 // a single-entry contest, as the Picker tells it (contest name), or max 1 entry per user in the standings
 const isSE = (rec, C) => /single[\s-]*entry/i.test(String((rec && rec.name) || (C && C.name) || '')) || !!(C && C.maxN <= 1);
 const RAKE = 13;
+/* "Top 1% only": no diversification. The pool's best lineups by Top 1% in order, with no captain or player cap, no
+   field rule, no uniqueness floor, no ownership caps, no min salary, no quality floor and uniques 0 (only an exact copy
+   of a lineup already picked is skipped; a captain swap counts as a different lineup). Single-entry contests the same. */
+const PLAIN = {cap:100, cptField:null, player:100, uniques:0, floor:0, fieldMult:null, fieldPlus:null, fieldFloor:5, quality:0, ownSum:null, ownProd:null, minSal:null, sort:null, seCap:null};
+const plainRules = () => ({...PLAIN, se:{...PLAIN, noAvoid:true}}); // SE: the best lineups even if a multi-entry contest has them too
 
 const money = s => { const v = DC.num(String(s||'').replace(/[$,]/g,'')); return Number.isFinite(v) ? v : null; };
 // largest "(k/M)" in the entry names: the contest's max entries per user
@@ -134,7 +139,7 @@ function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=
 // multi-entry picks avoided; seCap = at most that many of the slate's single-entry lineups per captain (null = off)
 function seOpts(slate, rules, n, avoid){
   const r = Object.assign({}, defaults(slate.sport, fmtOf(slate)), rules||{});
-  return Object.assign(pickOpts(slate, r, n), {capPct:100, capN: Number(r.seCap)>0 ? Number(r.seCap) : null, playerPct:100, fieldPlus:null, fieldMult:null, cptField:null, avoidUniques:1, avoid: avoid||[]});
+  return Object.assign(pickOpts(slate, r, n), {capPct:100, capN: Number(r.seCap)>0 ? Number(r.seCap) : null, playerPct:100, fieldPlus:null, fieldMult:null, cptField:null, avoidUniques:1, avoid: r.noAvoid ? [] : avoid||[]});
 }
 function pickOpts(slate, rules, n){
   const r = Object.assign({}, defaults(slate.sport, fmtOf(slate)), rules||{});
@@ -182,7 +187,7 @@ function runSlate(slate, contests, allRecs, rules, mode, cache){
   if(mTotal){ const o = pickOpts(slate, rules, mTotal); mRes = pickCached(slate, o, cache); mKey = effKey(slate, o);
     const order = mRecs.map((r,i)=>({r,i})).sort((a,b)=>a.r.entries.length-b.r.entries.length || a.i-b.i); let k = 0;
     for(const {r} of order){ given.set(String(r.id), mRes.picks.slice(k, k+r.entries.length)); k += r.entries.length; } }
-  if(sTotal){ const res = pickCached(slate, seOpts(slate, seR, sTotal, mRes ? mRes.picks.map(r=>r.ids) : []), cache, 'se|'+mKey); let k = 0;
+  if(sTotal){ const res = pickCached(slate, seOpts(slate, seR, sTotal, mRes ? mRes.picks.map(r=>r.ids) : []), cache, 'se|'+mKey+(seR && seR.noAvoid ? '|na' : '')); let k = 0;
     for(const r of sRecs){ given.set(String(r.id), res.picks.slice(k, k+r.entries.length)); k += r.entries.length; } }
   for(const C of contests) score(C, given.get(String(C.id)) || [], C.entries);
   return out;
@@ -310,6 +315,6 @@ const GAMES = [['2','2 games'], ['3-4','3-4 games'], ['5-7','5-7 games'], ['8+',
 function gamesGroup(n){ n = Number(n)||0; return n<=1 ? '' : n===2 ? '2' : n<=4 ? '3-4' : n<=7 ? '5-7' : '8+'; }
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
