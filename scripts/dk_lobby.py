@@ -5,7 +5,7 @@ and keeps every contest it has seen.
 Output: <out>/dk/<YYYY-MM-DD>.json (Eastern date of the contest start), on the contest-data branch:
   {"updated": <ms>, "dg": {"<draftGroupId>": {"sport", "type" (Classic, Showdown Captain Mode, ...), "start" (ms),
      "c": {"<contestId>": [name, fee, size (max entries), entered so far, max per user, prize pool, guaranteed 0/1]}}}}
-Kept: paid contests with 20+ spots that pay like a GPP (no double ups, 50/50s, satellites, qualifiers, H2H).
+Kept: paid contests with 20+ spots that pay like a GPP (no Boosters, multipliers, double ups, 50/50s, satellites, qualifiers, H2H).
 Files older than 30 days are removed.
 """
 import json, os, re, sys, time, urllib.request
@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 ET = ZoneInfo('America/New_York')
 SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'CFB', 'CBB', 'WNBA', 'GOLF', 'MMA', 'NAS', 'SOC', 'F1', 'TEN', 'LOL', 'CS', 'CFL']
 UA = {'User-Agent': 'dfs-slate-scheduler contest capture (github.com/RelicCK/dfs-slate-scheduler)', 'Accept': 'application/json'}
-SKIP = re.compile(r'double up|50/50|fifty|triple up|quadruple|quintuple|satellite|qualifier|\bsat\b|head-to-head|\bh2h\b|winner take all|beginner', re.I)
+SKIP = re.compile(r'booster|multiplier|\b\d+(\.\d+)?x\b|double[\s-]*up|50/50|fifty|triple up|quadruple|quintuple|satellite|qualifier|\bsat\b|head-to-head|\bh2h\b|winner take all|beginner', re.I)
 
 def lobby(sport):
     req = urllib.request.Request('https://www.draftkings.com/lobby/getcontests?sport=' + sport, headers=UA)
