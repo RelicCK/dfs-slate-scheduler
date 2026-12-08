@@ -15,7 +15,8 @@
    contest-data branch, since contests leave the lobby at lock. From the day after a DK slate, the ledger finds the
    slate's draft group there by one of your contest IDs and adds up to EXTRA_N contests you didn't enter (extra: {...},
    no entries) for more backtest data; their standings download is still your own tap (it needs your DK login) and
-   DK keeps it for 10 days after the contest, so they're asked for until then (EXTRA_DAYS).
+   DK keeps it for 10 days after the contest, so they're asked for until then (EXTRA_DAYS). Never cash-style
+   (Boosters, double ups, 50/50s, multipliers) and never under EXTRA_MIN_FEE ($3).
 
    Storage: the index (small) lives in localStorage "ledger"; file bytes wait in IndexedDB "dfsLedger" until
    they're uploaded. With Dupe Checker History sync set up (localStorage "dupeSync": a private repo + token),
@@ -29,7 +30,7 @@
 'use strict';
 const KEY = 'ledger', API = 'https://api.github.com', INDEX = 'ledger/index.json.gz', FORMAT = 'dfs-contest-ledger', VERSION = 1;
 const DUE_DAYS = 21; // stop asking for results after three weeks
-const EXTRA_N = 5, EXTRA_DAYS = 9; // contests you didn't enter added per DK slate; asked for while DK keeps their standings
+const EXTRA_N = 5, EXTRA_DAYS = 9, EXTRA_MIN_FEE = 3; // contests you didn't enter added per DK slate; asked for while DK keeps their standings
 const LOBBY = 'https://raw.githubusercontent.com/RelicCK/dfs-slate-scheduler/contest-data/dk/';
 const hasDOM = typeof document !== 'undefined';
 const LS = {get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ v==null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }};
@@ -506,10 +507,17 @@ function importEntries(){
    the single-entry contest nearest your fee. Guaranteed contests only (others may not have run). group = {c:
    {id: [name, fee, size, entered, maxPerUser, prize, guaranteed]}}; mine = your contest IDs; fees = your fees. */
 const feeNum = f => { const x = parseFloat(String(f||'').replace(/[^0-9.]/g,'')); return isFinite(x) ? x : 0; };
+/* Cash-style contests (a big share of the field wins a flat prize: Boosters, double ups, 50/50s, multipliers) aren't
+   GPPs, so they're never picked as extras. Extras also need an entry fee of at least EXTRA_MIN_FEE (person, 2026-12-08:
+   cheaper contests can't be joined). */
+const CASH_RE = /booster|double[\s-]*up|triple[\s-]*up|quadruple|quintuple|50\s*\/\s*50|fifty|multiplier|\b\d+(\.\d+)?x\b|\bcash\b/i;
+const isCash = name => CASH_RE.test(String(name||''));
+const extraOk = c => !isCash(c.name) && feeNum(c.fee) >= EXTRA_MIN_FEE;
 function pickExtras(group, mine, fees, n=EXTRA_N){
   const have = new Set((mine||[]).map(String));
   const all = Object.entries((group && group.c) || {}).map(([id, a])=>({id, name: a[0], fee: +a[1]||0, size: +a[2]||0, max: +a[4]||1, prize: +a[5]||0, guar: !!a[6]}))
-    .filter(c=>!have.has(c.id) && c.guar && c.fee > 0 && c.size >= 20 && c.size <= 150000);
+    .filter(c=>!have.has(c.id) && c.guar && extraOk(c) && c.size >= 20 && c.size <= 150000);
+  if(n <= 0) return [];
   const fs = (fees||[]).map(feeNum).filter(x=>x>0).sort((a,b)=>a-b), my = fs.length ? fs[Math.floor(fs.length/2)] : 5;
   const near = (a, b) => Math.abs(Math.log(a.fee/my)) - Math.abs(Math.log(b.fee/my)) || b.size - a.size || (a.id < b.id ? -1 : 1);
   const se = all.filter(c=>c.max===1), small = all.filter(c=>c.max>1 && c.size<5000), large = all.filter(c=>c.max>1 && c.size>=5000);
@@ -534,12 +542,12 @@ function addExtras(today){
     const todo = Object.entries(load().slates).filter(([, r])=>r.site==='DK' && !r.extrasAt && !r.skipAll && r.date < today && r.date >= addDays(today, -EXTRA_DAYS)
       && Object.values(r.contests||{}).some(c=>!c.extra && /^\d+$/.test(c.id)));
     for(const [key, r] of todo){
-      const mine = Object.values(r.contests).filter(c=>!c.extra).map(c=>c.id);
+      const mine = Object.values(r.contests).filter(c=>!c.extra).map(c=>c.id), kept = Object.values(r.contests).filter(c=>c.extra).map(c=>c.id);
       let group = null, missing = false;
       for(const day of [r.date, addDays(r.date, -1), addDays(r.date, 1)]){ const d = await lobbyDay(day); if(!d){ missing = true; continue; }
         group = Object.values(d.dg||{}).find(g=>mine.some(id=>g.c && g.c[id])); if(group) break; }
       if(!group && missing) continue; // couldn't read the saved lobby: try again later
-      const picks = group ? pickExtras(group, mine, Object.values(r.contests).filter(c=>!c.extra).map(c=>c.fee)) : [];
+      const picks = group ? pickExtras(group, [...mine, ...kept], Object.values(r.contests).filter(c=>!c.extra).map(c=>c.fee), EXTRA_N - kept.length) : [];
       const L = load(), cur = L.slates[key]; if(!cur || cur.extrasAt) continue;
       const now = Date.now(), contests = {...cur.contests};
       for(const c of picks) if(!contests[c.id]) contests[c.id] = {id: c.id, name: c.name, fee: '$'+c.fee, entries: [], result: null, skip: 0, at: now, extra: {size: c.size, max: c.max, prize: c.prize}};
@@ -549,11 +557,23 @@ function addExtras(today){
   })().catch(e=>{ console.warn('ledger extras:', e.message); return 0; }).finally(()=>{ extrasRun = null; });
   return extrasRun;
 }
+/* Extras added before the cash-style and $3 rules: drop them (results too: they aren't evaluated), and let slates
+   still in the asking window pick replacements. Your own contests are never touched. */
+function pruneExtras(today){
+  today = today || etDate(); const L = load(); let n = 0;
+  for(const [key, r] of Object.entries(L.slates)){
+    const bad = Object.entries(r.contests||{}).filter(([, c])=>c.extra && !extraOk(c)); if(!bad.length) continue;
+    const contests = {...r.contests}; for(const [id] of bad) delete contests[id];
+    L.slates[key] = {...r, contests, ...(r.date >= addDays(today, -EXTRA_DAYS) ? {extrasAt: 0} : {}), updatedAt: Date.now()}; n += bad.length;
+  }
+  if(n) save(L);
+  return n;
+}
 function skipExtras(key){ const L = load(), r = L.slates[key]; if(!r) return; const now = Date.now(), contests = {...r.contests};
   for(const [id, c] of Object.entries(contests)) if(c.extra && !c.result && !c.skip) contests[id] = {...c, skip: now};
   L.slates[key] = {...r, contests, updatedAt: now}; save(L); }
 /* On pages with the Picker core (Slate Locks, Picker): match Picker slates to their entries files, then add the rest. */
-function catchUp(){ return backfill().then(()=>importEntries()).then(n=>addExtras().then(x=>relabelFD().then(m=>{ if(n || m || x) paint(); return n; }))); }
+function catchUp(){ return backfill().then(()=>importEntries()).then(n=>{ const p = pruneExtras(); return addExtras().then(x=>relabelFD().then(m=>{ if(n || m || x || p) paint(); return n; })); }); }
 /* A slate that wasn't saved from the Picker, started by hand (from its standings files). */
 function createSlate({date, sport, label, site}){
   date = /^\d{4}-\d{2}-\d{2}$/.test(date||'') ? date : addDays(etDate(), -1);
@@ -914,7 +934,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {pickExtras, addExtras, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

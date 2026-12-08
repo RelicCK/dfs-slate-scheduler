@@ -41,6 +41,25 @@ t('extras: biggest under 150k, large near fee, two small near fee, SE near fee',
 t('extras: skip yours and non-guaranteed', !px.some(c=>c.id==='10' || c.id==='9' || c.id==='1'));
 t('extras: no lobby group gives none', L.pickExtras(null, [], []).length===0);
 t('extras: n caps the count', L.pickExtras(grp, ['10'], ['$5'], 2).length===2);
+// cash-style contests and fees under $3 are never extras (person, 2026-12-08)
+{ const g2 = {c:{...grp.c, '11':['NFL Showdown $4K Super Booster [Top 40 Win $100] (DAL @ SEA)', 4, 1189, 0, 20, 4000, 1],
+    '12':['NBA $5 Double Up', 5, 900, 0, 20, 4000, 1], '13':['NBA $3 50/50', 3, 900, 0, 1, 2500, 1], '14':['NBA $5 3x Multiplier', 5, 600, 0, 20, 2500, 1],
+    '15':['NBA $0.25 Quarter Jukebox', 0.25, 50000, 0, 150, 1e4, 1], '16':['NBA $1 Dime', 1, 900, 0, 20, 800, 1]}};
+  const ids = L.pickExtras(g2, ['10'], ['$5'], 20).map(c=>c.id);
+  t('extras: no Boosters, double ups, 50/50s, multipliers', !ids.some(id=>['11','12','13','14'].includes(id)), ids);
+  t('extras: no entry fee under $3', !ids.some(id=>['15','16'].includes(id)) && ids.includes('4'), ids);
+  t('cash names', L.isCash('NFL $4K Super Booster') && L.isCash('$10 Double-Up') && L.isCash('NBA 5x Booster') && !L.isCash('NBA $50K Shot [20 Entry Max]') && !L.isCash('NFL $150K Milly Maker'));
+  const recs = {a:{key:'a', site:'DK', date:'2026-12-07', extrasAt: 5, updatedAt: 1, contests:{
+      '10':{id:'10', name:'NBA $3 50/50', fee:'$3', entries:['e1']},
+      '11':{id:'11', name:'Super Booster', fee:'$4', entries:[], extra:{size:1189}, result:{hash:'h'}},
+      '15':{id:'15', name:'Quarter', fee:'$0.25', entries:[], extra:{size:50000}},
+      '3':{id:'3', name:'$5 GPP', fee:'$5', entries:[], extra:{size:40000}}}},
+    old:{key:'old', site:'DK', date:'2026-11-01', extrasAt: 5, updatedAt: 1, contests:{'15':{id:'15', name:'Quarter', fee:'$0.25', entries:[], extra:{}}}}};
+  localStorage.setItem('ledger', JSON.stringify({slates: recs, deleted:{}, files:{}}));
+  const n = L.pruneExtras('2026-12-08'), after = L.load().slates;
+  t('prune: drops cash-style and cheap extras, keeps yours and good extras', n===3 && Object.keys(after.a.contests).sort().join()==='10,3', after.a.contests);
+  t('prune: recent slate picks replacements, old one does not', !after.a.extrasAt && after.old.extrasAt===5, [after.a.extrasAt, after.old.extrasAt]);
+}
 { const today = '2026-12-07', rec = {site:'DK', date:'2026-12-06', contests:{
     '10':{id:'10', entries:['e1'], result:{hash:'x'}, skip:0}, '3':{id:'3', name:'$5 GPP', entries:[], result:null, skip:0, extra:{size:40000}}}};
   let d = L.dueList({slates:{k:rec}}, today);
