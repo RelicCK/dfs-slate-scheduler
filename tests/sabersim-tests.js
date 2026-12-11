@@ -65,5 +65,11 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
   t('picker exposures: CPT / FLEX shares and projected own', Math.abs(p1.exp.all.cpt - 100/3) < 1e-9 && Math.abs(p1.exp.all.flex - 200/3) < 1e-9 && p1.own && p1.own.flex===5 && p8.exp.all.flex > 0, ex.rows.slice(0,3));
   const ls = SP.lineupStats(Sx, [{name: Cn.name, field: 1000, res: a}]), pj = ls.find(r=>r.label==='Projection'), rc = ls.find(r=>r.label==='Your contest: ROI');
   t('picker lineup numbers: picks and pool min/avg/max', pj.picks.max===80 && pj.picks.min===76 && pj.pool.min===70 && Math.abs(pj.pool.avg-76)<1e-9 && rc && rc.picks.n===3 && ls.some(r=>r.label==='Predicted copies (ownership)'), ls.map(r=>r.label));
-  t('picker: upload file fills the entries', all.upload.filled===1 && all.contests.length===1 && /^Entry ID/.test(all.upload.csv)); }
+  t('picker: upload file fills the entries', all.upload.filled===1 && all.contests.length===1 && /^Entry ID/.test(all.upload.csv));
+  t('picker groups: size cutoffs like the study', SP.groupOf({se:true, field:99999})==='se' && SP.groupOf({field:4999})==='small' && SP.groupOf({field:5000})==='large' && SP.groupOf({field:null})==='small');
+  const gr = SP.ruleFor({large:{metric:'Proj Score'}}, 'large'), gs = SP.ruleFor({large:{}}, 'se'), flat = SP.ruleFor({limit:3}, 'large');
+  t('picker groups: per-size rules over size defaults; a flat rule applies everywhere', gr.metric==='Proj Score' && gr.pred==='off' && gr.salTop===30 && gs.pred==='off' && gs.salTop===0 && flat.limit===3 && flat.pred==='own');
+  const g2 = SP.pickAll(Sx, {small:{metric:'Proj Score', pred:'off', salTop:0}, large:{metric:'Proj Score', pred:'off', salTop:0}, se:{metric:'Proj Score', pred:'off', salTop:0}}, {});
+  const gc = g2.contests[0];
+  t('picker groups: each contest carries its group and rule', SP.GROUPS.includes(gc.group) && gc.rule.metric==='Proj Score' && gc.res.picks.length>0, gc.group); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
