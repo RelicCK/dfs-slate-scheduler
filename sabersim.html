@@ -116,6 +116,8 @@ td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
 .drop{border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;font-size:14px;color:var(--muted);cursor:pointer}
 .drop.over{border-color:var(--accent);color:var(--accent)}
 .lgsite{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:5px;color:#fff}.lgsite.DK{background:var(--dk)}.lgsite.FD{background:var(--fd)}
+.stdTog{cursor:pointer;text-decoration:underline dotted}
+.stdList{margin:4px 0 2px 6px;padding-left:6px;border-left:2px solid #ddd}
 </style>
 </head>
 <body>
@@ -470,11 +472,24 @@ function chips(key, r){
     return f ? `<button class="sm chip ok" data-f="${esc(key)}|${k}" title="${esc(f.name)}. Tap to replace it.">✓ ${esc(LBL[k])}</button>` : `<button class="sm chip" data-f="${esc(key)}|${k}">+ ${esc(LBL[k])}</button>`; }).join('')}</div>`;
 }
 const title = r => `${esc(r.date)} · <span class="lgsite ${esc(r.site)}">${esc(r.site)}</span> ${esc(r.sport||'')} · <b>${esc(r.label||'')}</b>`;
+function stdInfo(c){
+  const n = (c.entries||[]).length, fld = c.result && c.result.entries ? c.result.entries : 0;
+  return { name: c.name || 'Contest '+c.id, fee: c.fee || '', field: fld, mine: n,
+    st: c.result ? 'standings on file' : c.skip ? 'skipped' : 'no standings yet', ok: !!c.result };
+}
+function stdTip(own){
+  return own.map(c=>{ const i = stdInfo(c); return (i.ok?'✓ ':'· ')+i.name+(i.fee?' · '+i.fee:'')+(i.field?' · '+i.field.toLocaleString()+' entries':'')+(i.ok?'':' ('+i.st+')'); }).join('\n');
+}
+function stdRows(own){
+  return own.map(c=>{ const i = stdInfo(c);
+    return `<div class="tiny"><span class="${i.ok?'good':'muted'}">${i.ok?'✓':'·'}</span> ${esc(i.name)} <span class="muted">${[i.fee, i.field ? i.field.toLocaleString()+' entries' : '', i.mine ? 'you '+i.mine : '', i.ok ? '' : i.st].filter(Boolean).map(esc).join(' · ')}</span></div>`; }).join('');
+}
 function slateBox(key, r, due){
   const own = Object.values(r.contests||{}).filter(c=>!c.extra), done = own.filter(c=>c.result).length;
   const lines = due ? own.filter(c=>!c.result) : [];
   const miss = Ledger.sbFilesFor(r).filter(k=>!(r.files||{})[k]);
-  return `<div class="lgs"><div class="small">${title(r)} <span class="muted tiny">${r.sbOnly ? 'not played · ' : ''}${own.length ? done+' of '+own.length+' standings' : r.sbOnly ? 'add the contest standings' : 'contests unknown: add the entries file'}${r.sbSkip && miss.length ? ' · files skipped' : ''}</span></div>
+  return `<div class="lgs"><div class="small">${title(r)} <span class="muted tiny">${r.sbOnly ? 'not played · ' : ''}${own.length ? `<span class="stdTog" data-std="${esc(key)}" title="${esc(stdTip(own))}" role="button" tabindex="0">${done} of ${own.length} standings ▾</span>` : r.sbOnly ? 'add the contest standings' : 'contests unknown: add the entries file'}${r.sbSkip && miss.length ? ' · files skipped' : ''}</span></div>
+    <div class="stdList" data-stdl="${esc(key)}" hidden>${stdRows(own)}</div>
     ${lines.map(c=>contestLine(key, c)).join('')}${chips(key, r)}${r.sbOnly ? `<div class="row" style="margin-top:4px"><button class="sm" data-addstd="${esc(key)}">+ contest standings</button></div>` : ''}
     ${due && miss.length && !r.sbSkip ? `<div class="row" style="margin-top:4px"><button class="sm" data-sbskip="${esc(key)}">No more SaberSim files for this slate</button></div>` : ''}${r.sbSkip && miss.length ? `<a href="#" class="small" data-sbunskip="${esc(key)}">ask again</a>` : ''}</div>`;
 }
@@ -493,6 +508,8 @@ function renderSlates(){
   card.querySelectorAll('[data-unskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const [key, cid] = split(a.dataset.unskip); Ledger.skipContest(key, cid, false); });
   card.querySelectorAll('[data-f]').forEach(b=>b.onclick = ()=>{ const [key, kind] = split(b.dataset.f); pickFile(false, async ([f])=>{ if(!f) return; try{ await Ledger.addSlateFile(key, kind, f); slMsg(`${f.name} saved as ${LBL[kind]}.`); }catch(e){ slMsg(e.message, true); } }); });
   card.querySelectorAll('[data-addstd]').forEach(b=>b.onclick = ()=>pickFile(true, files=>toSlate(b.dataset.addstd, files)));
+  card.querySelectorAll('[data-std]').forEach(t=>{ const tog = ()=>{ const l = t.closest('.lgs').querySelector('.stdList'); l.hidden = !l.hidden; t.textContent = t.textContent.replace(/[▾▴]$/, l.hidden ? '▾' : '▴'); };
+    t.onclick = tog; t.onkeydown = e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); tog(); } }; });
   card.querySelectorAll('[data-sbskip]').forEach(b=>b.onclick = ()=>Ledger.skipSaberSim(b.dataset.sbskip, true));
   card.querySelectorAll('[data-sbunskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); Ledger.skipSaberSim(a.dataset.sbunskip, false); });
 }
