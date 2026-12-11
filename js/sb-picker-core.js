@@ -83,6 +83,23 @@ function pickAll(S, opt, over){
   return {contests: cs, upload: up};
 }
 
-const api = {DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
+/* Exposures of the picks next to SaberSim's projected ownership. groups = [{id, label, picks}].
+   Returns {cols: [{id, label, n}], rows: [{key, name, own: {cpt, flex} | null, exp: {id: {cpt, flex}}}]} (percent). */
+function exposures(S, groups){
+  const names = new Map(); for(const [id, nm] of S.ent.idName || []) names.set(S.key(id), nm);
+  const cnt = new Map(), cols = [];
+  for(const g of groups){ const n = g.picks.length; cols.push({id: g.id, label: g.label, n});
+    for(const r of g.picks){ r.ids.forEach((id, j)=>{ const k = S.key(id); let c = cnt.get(k); if(!c) cnt.set(k, c = {});
+      const e = c[g.id] || (c[g.id] = {cpt:0, flex:0}); if(j===S.sb.capIdx) e.cpt++; else e.flex++; }); } }
+  const keys = new Set(cnt.keys());
+  if(S.own) for(const k of names.keys()){ const o = S.own(k); if(o && ((o.cpt||0) + (o.flex||0)) >= 1) keys.add(k); }
+  const rows = [...keys].map(k=>{ const c = cnt.get(k) || {}, exp = {};
+    for(const col of cols){ const e = c[col.id] || {cpt:0, flex:0}; exp[col.id] = col.n ? {cpt: e.cpt/col.n*100, flex: e.flex/col.n*100} : {cpt:0, flex:0}; }
+    const o = S.own ? S.own(k) : null;
+    return {key: k, name: names.get(k) || k.replace(/^(n|id):/, ''), own: o ? {cpt: o.cpt||0, flex: o.flex||0} : null, exp}; });
+  return {cols, rows};
+}
+
+const api = {exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
 if(isNode) module.exports = api; else root.SbPickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

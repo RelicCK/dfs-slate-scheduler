@@ -160,13 +160,20 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
     <div id="out" class="small muted">Add the files first.</div>
     <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload file</button><span class="tiny muted" id="dlMsg"></span></div>
   </section>
+
+  <section class="card" id="expCard" hidden>
+    <h3>4. Exposures vs projected ownership</h3>
+    <div class="row"><label class="small">Entries <select id="expView"></select></label><label class="small"><input type="checkbox" id="expAll"> Show players you don't have</label></div>
+    <div id="expOut"></div>
+    <div class="note">Exposure = share of your lineups with the player at captain / in a flex slot / anywhere. Projected = SaberSim ownership (CPT own and FLEX own from the projections file; total = the two added, as the field's share of lineups with the player). Diff = your exposure minus projected: green over the field, red under.</div>
+  </section>
 </main>
 
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=3"></script>
 <script src="js/backtest-core.js?v=27"></script>
-<script src="js/sb-picker-core.js?v=1"></script>
+<script src="js/sb-picker-core.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -232,9 +239,29 @@ function run(){
   h += `<div class="note">Ranked by ${esc(L[r.metric] || ((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)}. Every contest is filled on its own, so the same lineup can appear in different contests. Entries in the file that already hold a lineup are replaced.</div>`;
   $('out').innerHTML = h;
   $('out').querySelectorAll('input.fld').forEach(i=>i.onchange = ()=>{ const v = Number(i.value); if(v>0) fieldOver[i.dataset.c] = v; else delete fieldOver[i.dataset.c]; run(); });
+  renderExp();
   const up = RES.upload; $('dl').disabled = !up.filled;
   $('dlMsg').textContent = `${up.filled} of ${up.toFill} entries filled${up.toFill > up.filled ? ', '+(up.toFill-up.filled)+' left out (no lineup)' : ''}.`;
 }
+// exposures vs SaberSim projected ownership, for all entries or one contest
+function renderExp(){
+  if(!RES || !S){ $('expCard').hidden = true; return; }
+  $('expCard').hidden = false;
+  const groups = [{id:'all', label:'All entries', picks: RES.contests.flatMap(c=>c.res.picks)}].concat(RES.contests.length > 1 ? RES.contests.map(c=>({id: c.id, label: c.name, picks: c.res.picks})) : []);
+  const cur = $('expView').value || 'all';
+  $('expView').innerHTML = groups.map(g=>`<option value="${esc(g.id)}">${esc(g.label)} (${g.picks.length})</option>`).join('');
+  $('expView').value = groups.some(g=>g.id===cur) ? cur : 'all';
+  const E = SP.exposures(S, groups), v = $('expView').value;
+  if(!S.own) $('expOut').innerHTML = '<div class="small warn" style="margin-top:6px">Add the SaberSim projections to compare with projected ownership.</div>';
+  const f = x => x==null ? '–' : x.toFixed(x>0 && x<10 ? 1 : 0)+'%';
+  const d = (a, b) => b==null ? '<td class="n">–</td>' : `<td class="n ${a-b >= 0.05 ? 'good' : a-b <= -0.05 ? 'warn' : ''}">${a-b>0 ? '+' : ''}${(a-b).toFixed(Math.abs(a-b)<10 ? 1 : 0)}</td>`;
+  const rows = E.rows.map(r=>({...r, e: r.exp[v]})).filter(r=>$('expAll').checked || r.e.cpt + r.e.flex > 0)
+    .sort((a,b)=>(b.e.cpt+b.e.flex)-(a.e.cpt+a.e.flex) || ((b.own ? b.own.cpt+b.own.flex : 0)-(a.own ? a.own.cpt+a.own.flex : 0)));
+  const h = `<div class="tw" style="margin-top:6px"><table><thead><tr><th>Player</th><th class="n">CPT</th><th class="n">Proj. CPT</th><th class="n">Diff</th><th class="n">FLEX</th><th class="n">Proj. FLEX</th><th class="n">Diff</th><th class="n">Total</th><th class="n">Proj. total</th><th class="n">Diff</th></tr></thead><tbody>${rows.map(r=>{ const o = r.own, t = r.e.cpt + r.e.flex, ot = o ? o.cpt + o.flex : null;
+    return `<tr><td>${esc(r.name)}</td><td class="n">${f(r.e.cpt)}</td><td class="n">${f(o && o.cpt)}</td>${d(r.e.cpt, o && o.cpt)}<td class="n">${f(r.e.flex)}</td><td class="n">${f(o && o.flex)}</td>${d(r.e.flex, o && o.flex)}<td class="n"><b>${f(t)}</b></td><td class="n">${f(ot)}</td>${d(t, ot)}</tr>`; }).join('')}</tbody></table></div>`;
+  $('expOut').innerHTML = (S.own ? '' : $('expOut').innerHTML) + h;
+}
+$('expView').onchange = renderExp; $('expAll').onchange = renderExp;
 $('dl').onclick = ()=>{ if(!RES) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([RES.upload.csv], {type:'text/csv'}));
   a.download = (F.ent.name.replace(/\.csv$/i,'') || 'DKEntries')+'-sabersim.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 const dz = $('drop');

@@ -61,5 +61,7 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
   const d = SP.pickContest(Sx, {...Cn, n:2}, {metric:'@c:roi', pred:'sim', limit:3, salTop:0});
   t('picker: your contest ROI ranking + Sim Dupes limit', d.metricKey.startsWith('raw:hi:') && d.picks[0].i===1 && d.predName.includes('Sim Dupes'), d);
   const all = SP.pickAll(Sx, {metric:'Proj Score', pred:'off', salTop:0}, {});
+  const ex = SP.exposures(Sx, [{id:'all', label:'All', picks: a.picks}]), p1 = ex.rows.find(r=>r.key===Sx.key('1')), p8 = ex.rows.find(r=>r.key===Sx.key('8'));
+  t('picker exposures: CPT / FLEX shares and projected own', Math.abs(p1.exp.all.cpt - 100/3) < 1e-9 && Math.abs(p1.exp.all.flex - 200/3) < 1e-9 && p1.own && p1.own.flex===5 && p8.exp.all.flex > 0, ex.rows.slice(0,3));
   t('picker: upload file fills the entries', all.upload.filled===1 && all.contests.length===1 && /^Entry ID/.test(all.upload.csv)); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
