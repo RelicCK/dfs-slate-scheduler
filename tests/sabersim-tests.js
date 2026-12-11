@@ -71,6 +71,8 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
   t('picker groups: per-size rules over size defaults; a flat rule applies everywhere', gr.metric==='Proj Score' && gr.pred==='off' && gr.salTop===30 && gs.pred==='off' && gs.salTop===0 && flat.limit===3 && flat.pred==='own');
   const g2 = SP.pickAll(Sx, {small:{metric:'Proj Score', pred:'off', salTop:0}, large:{metric:'Proj Score', pred:'off', salTop:0}, se:{metric:'Proj Score', pred:'off', salTop:0}}, {});
   const gc = g2.contests[0];
+  const bk = SP.pickContest(Sx, {...Cn, n:2}, {metric:'Proj Score', pred:'off', salTop:0, brkO:3});
+  t('picker: skip top high-owned pairs runs and still fills', bk.picks.length===2, bk.notes);
   t('picker groups: each contest carries its group and rule', SP.GROUPS.includes(gc.group) && gc.rule.metric==='Proj Score' && gc.res.picks.length>0, gc.group); }
 { // player pairs
   const L = [['a','b','c'],['a','b','d'],['a','b','e'],['c','d','e'],['a','c','e'],['b','d','c']];

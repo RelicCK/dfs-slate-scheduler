@@ -10,7 +10,7 @@ const isNode = typeof module!=='undefined' && module.exports;
 const SB = isNode ? require('./sabersim-core.js') : root.SaberSimCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
-const DEFAULTS = {metric:'Geomean^', pred:'own', limit:1, perK:false, salTop:30, uniques:1, capPct:0};
+const DEFAULTS = {metric:'Geomean^', pred:'own', limit:1, perK:false, salTop:30, uniques:1, capPct:0, brkO:0};
 /* One rule per contest size, same cutoffs as the Dupe study: single entry (max 1 entry), small multi-entry
    (field < 5,000), large GPP (5,000+). Defaults from the NBA showdown study (27 slates, Dec 11). */
 const GROUPS = ['small', 'large', 'se'];
@@ -78,15 +78,20 @@ function pickContest(S, C, opt){
   // per 1,000 entries: the limit grows with the field, never under 1 copy
   let L0 = pred && o.limit>0 ? Number(o.limit) : Infinity;
   if(pred && o.perK && L0 < Infinity){ if(C.field>0){ L0 = Math.max(1, L0*C.field/1000); predName += ` ≤ ${o.limit} per 1,000 entries = ${+L0.toFixed(1)} here`; } else notes.push('contest size unknown, so the per-1,000 limit is used as a plain copies limit: type the field size'); }
-  const steps = []; for(const sOn of salP ? [true, false] : [false]){ steps.push({limit: L0, sal: sOn}); if(pred) for(const L of LADDER) if(L > L0) steps.push({limit: L, sal: sOn}); }
+  // optional: skip lineups holding any of the top N high-owned pairs that aren't often paired (the slate's chalk combos)
+  let brk = null; if(o.brkO > 0){ const pp = poolPairs(S), list = SB.breakPairs(pp.st, S.own, 'own', Math.floor(o.brkO));
+    if(list.length) brk = SB.holdsPairs(pp.L, list); if(!S.own) notes.push('no SaberSim projections, so the high-owned pairs come from how often the pool uses each player'); }
+  const steps = []; for(const sOn of salP ? [true, false] : [false]){ steps.push({limit: L0, sal: sOn, brk: !!brk}); if(pred) for(const L of LADDER) if(L > L0) steps.push({limit: L, sal: sOn, brk: !!brk}); }
+  if(brk) steps.push(...steps.map(st=>({...st, brk: false}))); // last resort: allow those pairs again
   let step = steps[0], strict = 0;
   const picked = new Set();
   for(const st of steps){ if(picks.length >= N) break; step = st;
     for(const r of sorted){ if(picks.length >= N) break; if(picked.has(r.i)) continue;
       if(st.sal && !(salP[r.i] >= 100 - o.salTop)) continue;
+      if(st.brk && brk[r.i]) continue;
       if(pred && st.limit < Infinity && !(pred[r.i] <= st.limit)) continue;
       if(!fits(r)) continue; take(r); picked.add(r.i); if(st===steps[0]) strict++; } }
-  if(N && strict < picks.length){ const how = [salP && !step.sal ? 'without the salary filter' : '', pred && step.limit!==L0 ? (step.limit===Infinity ? 'with no copies limit' : 'at predicted copies ≤ '+step.limit) : ''].filter(Boolean).join(' and ');
+  if(N && strict < picks.length){ const how = [brk && !step.brk ? 'allowing the top high-owned pairs' : '', salP && !step.sal ? 'without the salary filter' : '', pred && step.limit!==L0 ? (step.limit===Infinity ? 'with no copies limit' : 'at predicted copies ≤ '+step.limit) : ''].filter(Boolean).join(' and ');
     notes.push(`only ${strict} of ${N} lineups passed the rule; the other ${picks.length - strict} were picked ${how}`); }
   if(picks.length < N) notes.push(`${N - picks.length} entries left blank: the pool ran out of lineups different enough from the picks`);
   const proj = sb.cols['Proj Score'], avg = (a, f) => a.length ? a.reduce((s,r)=>s+(f(r)||0), 0)/a.length : null;

@@ -188,7 +188,7 @@ function holdsPairs(lineups, pairs){
 /* Pair-aware factor per pool row: product over the lineup's pairs of lift^beta (lift clamped 0.25..4). Multiply the
    ownership-predicted copies by it. beta = 1 is the second-order correction; the pool is built to pair players, so
    a smaller beta guards against its pairings being stronger than the field's. */
-const PAIR_BETA = 0.25;
+const PAIR_BETA = 0.75; // NBA showdown study, 38 slates (Dec 11): best 0.75-1 overall, 0.5 in large GPPs
 function pairFactor(lineups, st, beta){
   const b = beta==null ? PAIR_BETA : beta;
   return Float64Array.from(lineups, L=>{ const u = [...new Set(L)]; let s = 0;
