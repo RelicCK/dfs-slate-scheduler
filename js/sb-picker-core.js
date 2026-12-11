@@ -1,0 +1,88 @@
+/* SaberSim Picker: fills a DK / FD entries file from a SaberSim lineup pool, contest by contest.
+   Rule (NBA showdown Dupe study, 23 slates, Dec 11): rank the pool by one SaberSim column, keep only lineups predicted
+   at <= N copies in the contest and in the pool's top X% by salary, and skip lineups too close to ones already picked
+   for the same contest. Predicted copies = field size x the product of the players' SaberSim ownership (captain
+   ownership for the captain), or SaberSim's Sim Dupes column for the added contest whose name is closest.
+   When too few lineups pass, the copies limit loosens step by step, then the salary filter goes; each step is reported. */
+(function(root){
+'use strict';
+const isNode = typeof module!=='undefined' && module.exports;
+const SB = isNode ? require('./sabersim-core.js') : root.SaberSimCore;
+const PC = isNode ? require('./picker-core.js') : root.PickerCore;
+
+const DEFAULTS = {metric:'Geomean^', pred:'own', limit:1, salTop:30, uniques:1, capPct:0};
+const LADDER = [1, 2, 3, 5, 10, 20, Infinity];
+const PREDS = {own:'Predicted copies (ownership)', sim:'SaberSim Sim Dupes', off:'No copies limit'};
+
+const words = s => new Set(String(s||'').toLowerCase().replace(/[^a-z0-9$.]+/g,' ').split(' ').filter(w=>w.length>1));
+// the contest added in SaberSim whose name is closest to this contest (word overlap)
+function closestContest(sb, name){
+  const cs = sb.contests; if(!cs.length) return null;
+  const w = words(name); let best = cs[0], bs = -1;
+  for(const c of cs){ let k = 0; for(const x of words(c.name)) if(w.has(x)) k++; if(k > bs){ bs = k; best = c; } }
+  return best;
+}
+// pool percentile (100 = highest), ties averaged
+function pctl(v){ const idx = []; for(let i=0;i<v.length;i++) if(!isNaN(v[i])) idx.push(i); idx.sort((a,b)=>v[a]-v[b]);
+  const out = new Float64Array(v.length).fill(NaN), n = idx.length; for(let s=0;s<n;){ let e = s; while(e+1<n && v[idx[e+1]]===v[idx[s]]) e++; const p = n>1 ? (s+e)/2/(n-1)*100 : 50; for(let q=s;q<=e;q++) out[idx[q]] = p; s = e+1; } return out; }
+
+/* The entries file's contests: [{id, name, fee, entries, n, se, field}] (field = estimated from prize / fee, null when unknown). */
+function contestsOf(ent){
+  const by = new Map();
+  for(const e of ent.entries){ let c = by.get(e.contestId); if(!c) by.set(e.contestId, c = {id: e.contestId, name: e.contest, fee: e.fee, entries: []}); c.entries.push(e); }
+  return [...by.values()].map(c=>({...c, n: c.entries.length, se: PC.isSingleEntry(c.entries[0]), field: PC.contestSize(c.entries[0])}));
+}
+
+/* S = BacktestCore.prepareSaberSim(...) (pool, entries, ownership, player keys). C = {name, n, field}. opt = rule.
+   Returns {picks, metric, metricKey, step: {limit, sal}, short, notes, avgPred, avgProj, avgSal}. */
+function pickContest(S, C, opt){
+  const o = Object.assign({}, DEFAULTS, opt||{}), sb = S.sb, notes = [], cc = closestContest(sb, C.name);
+  let mkey = o.metric;
+  if(/^@c:/.test(mkey)){ mkey = SB.contestKey(mkey, cc); if(!mkey){ notes.push('the pool has no SaberSim contest column for this ranking, so it ranks by projection'); mkey = 'Proj Score'; } }
+  else if(S.metrics && !S.metrics.some(m=>m.key===mkey)){ notes.push(`the pool has no ${mkey.replace(/\^$/, '')} column, so it ranks by projection`); mkey = 'Proj Score'; }
+  const sorted = SB.metricPool(sb, mkey).rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i);
+  // predicted copies
+  let pred = null, predName = PREDS[o.pred];
+  if(o.pred==='own'){ if(S.own && C.field>0) pred = PC.projCopies(sb, S.ent, S.own, C.field);
+    if(!pred) notes.push(!S.own ? 'no SaberSim projections, so no ownership-predicted copies (copies limit off)' : 'contest size unknown, so no predicted copies (copies limit off): type the field size'); }
+  else if(o.pred==='sim'){ if(cc && cc.dupes){ pred = sb.cols[cc.dupes]; predName += ' ('+cc.name+')'; } else notes.push('the pool has no Sim Dupes column (add the contest in SaberSim before exporting), so the copies limit is off'); }
+  const sal = sb.cols.Salary, salP = o.salTop>0 && o.salTop<100 && sal ? pctl(sal) : null;
+  if(o.salTop>0 && o.salTop<100 && !sal) notes.push('the pool has no Salary column, so the salary filter is off');
+  const N = Math.max(0, Math.floor(C.n)), size = sb.slots.length, maxShared = size - Math.max(1, Math.floor(o.uniques||1));
+  const capMax = o.capPct>0 ? Math.max(1, Math.floor(N*o.capPct/100 + 1e-9)) : Infinity;
+  const keyOf = r => r._k || (r._k = r.ids.map(S.key)); // captain and flex share a player key, so a captain swap = same players
+  const picks = [], sets = [], caps = new Map();
+  const fits = r => { const k = keyOf(r), set = new Set(k);
+    if((caps.get(k[0])||0) >= capMax) return false;
+    for(const s of sets){ let sh = 0; for(const x of set) if(s.has(x)) sh++; if(sh > maxShared) return false; }
+    return true; };
+  const take = r => { const k = keyOf(r); picks.push(r); sets.push(new Set(k)); caps.set(k[0], (caps.get(k[0])||0)+1); };
+  // steps: the limit as set, then looser limits, then without the salary filter
+  const L0 = pred && o.limit>0 ? Number(o.limit) : Infinity;
+  const steps = []; for(const sOn of salP ? [true, false] : [false]){ steps.push({limit: L0, sal: sOn}); if(pred) for(const L of LADDER) if(L > L0) steps.push({limit: L, sal: sOn}); }
+  let step = steps[0], strict = 0;
+  const picked = new Set();
+  for(const st of steps){ if(picks.length >= N) break; step = st;
+    for(const r of sorted){ if(picks.length >= N) break; if(picked.has(r.i)) continue;
+      if(st.sal && !(salP[r.i] >= 100 - o.salTop)) continue;
+      if(pred && st.limit < Infinity && !(pred[r.i] <= st.limit)) continue;
+      if(!fits(r)) continue; take(r); picked.add(r.i); if(st===steps[0]) strict++; } }
+  if(N && strict < picks.length){ const how = [salP && !step.sal ? 'without the salary filter' : '', pred && step.limit!==L0 ? (step.limit===Infinity ? 'with no copies limit' : 'at predicted copies ≤ '+step.limit) : ''].filter(Boolean).join(' and ');
+    notes.push(`only ${strict} of ${N} lineups passed the rule; the other ${picks.length - strict} were picked ${how}`); }
+  if(picks.length < N) notes.push(`${N - picks.length} entries left blank: the pool ran out of lineups different enough from the picks`);
+  const proj = sb.cols['Proj Score'], avg = (a, f) => a.length ? a.reduce((s,r)=>s+(f(r)||0), 0)/a.length : null;
+  return {picks, strict, metric: o.metric, metricKey: mkey, contest: cc ? cc.name : null, predName, step, short: N - picks.length, notes,
+    avgPred: pred ? avg(picks, r=>pred[r.i]) : null, avgProj: proj ? avg(picks, r=>proj[r.i]) : null, avgSal: sal ? avg(picks, r=>sal[r.i]) : null};
+}
+
+/* Every contest of the entries file. over = {contestId: field size} typed by you. Returns {contests: [{...C, res}], upload}. */
+function pickAll(S, opt, over){
+  const cs = contestsOf(S.ent).map(c=>({...c, field: over && over[c.id] > 0 ? Number(over[c.id]) : c.field}));
+  for(const c of cs) c.res = pickContest(S, c, opt);
+  const up = PC.uploadCSV(S.sb, S.ent, null, {groups: cs.map(c=>({only: e=>e.contestId===c.id, picks: c.res.picks}))});
+  return {contests: cs, upload: up};
+}
+
+const api = {DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
+if(isNode) module.exports = api; else root.SbPickerCore = api;
+})(typeof window!=='undefined' ? window : globalThis);

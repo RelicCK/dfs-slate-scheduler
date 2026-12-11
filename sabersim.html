@@ -128,6 +128,7 @@ function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
 markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
     </div>
+    <div class="subnav" style="font-size:14px;margin-top:4px"><b style="margin-right:12px">Slates &amp; Dupe study</b><a href="sb-picker.html">SaberSim Picker</a></div>
     <div class="small muted statusline" id="status">SaberSim files for every showdown slate, and which SaberSim settings cut dupes without losing ROI.</div>
   </header>
 
