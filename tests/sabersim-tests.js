@@ -38,4 +38,8 @@ t('sbRules: sport defaults, quality and floor off, SE gets the dupe cap', r.cap=
 t('grid size', B.sbGrid(['a','b']).length===2*3*3*5);
 const res = PC.pick(sl.pool, ent, {n:2, quality:0, capPct:100, playerPct:100, uniques:0});
 t('Picker runs on a SaberSim ranking', res.picks.map(x=>x.i).join()==='0,1', res.picks.map(x=>x.i));
+t('combo ids', JSON.stringify(B.sbComboOf('Proj Score|own|5'))==='{"metric":"Proj Score","pred":"own","limit":5}' && B.sbComboOf('Proj Score|-|').pred===null && B.sbComboOf('Proj Score|-|').limit===null);
+{ const S = {sb:{contests:[{name:'NFL Showdown $20 Spy', dupes:'a'}, {name:'NFL Showdown $3 Flea Flicker', dupes:'b'}], cols:{a:[1], b:[2]}}};
+  const m = B.sbSimColumn(S, {name:'NFL Showdown $3 Flea Flicker (MIN @ NE)'});
+  t('Sim Dupes column: closest contest name', m && m.name==='NFL Showdown $3 Flea Flicker', m); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

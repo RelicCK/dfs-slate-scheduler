@@ -369,8 +369,74 @@ function sbColumnStats(S, contests, k, slateKey){
   return out;
 }
 
+/* ---------- SaberSim dupe study (SaberSim tab) ----------
+   Per contest: every pool lineup's real copies in the field (other entries with exactly that lineup, yours left out) and
+   its predicted copies, by two predictors: 'own' = field x product of player ownerships (SaberSim projections; captain
+   ownership for the captain), 'sim' = SaberSim's own Sim Dupes column for the added contest whose name is closest to
+   this contest's. 'real' = the true copies (hindsight: the best a perfect predictor could do).
+   Then: rank by a SaberSim column, keep only lineups predicted at or under a copies limit, play the top n. */
+const SB_LIMITS = [10, 5, 3, 2, 1];
+const SB_BUCKETS = [[0,0.5],[0.5,1],[1,2],[2,5],[5,10],[10,20],[20,Infinity]];
+const SB_CALIB_TOP = 1000; // calibration and correlations use the pool's best 1,000 lineups by projection
+const words = s => new Set(String(s||'').toLowerCase().replace(/[^a-z0-9$.]+/g,' ').split(' ').filter(w=>w.length>1));
+function sbSimColumn(S, C){
+  const cs = S.sb.contests.filter(c=>c.dupes); if(!cs.length) return null;
+  const w = words(C.name); let best = cs[0], bs = -1;
+  for(const c of cs){ let k = 0; for(const x of words(c.name)) if(w.has(x)) k++; if(k > bs){ bs = k; best = c; } }
+  return {name: best.name, vals: S.sb.cols[best.dupes]};
+}
+// real copies and points of every pool row in one contest (cached on the contest)
+function sbReal(S, C){
+  const w = C._sbR || (C._sbR = new WeakMap()); let x = w.get(S.sb); if(x) return x;
+  const sl = sbSlate(S, S.metrics[0] ? S.metrics[0].key : 'Proj Score'), n = S.sb.rows.length;
+  const copies = new Float64Array(n), pts = new Float64Array(n);
+  for(const r of sl.pool.rows){ const p = rowPoints(r, sl, C); copies[r.i] = p.copies||0; pts[r.i] = p.points; }
+  x = {copies, pts}; w.set(S.sb, x); return x;
+}
+function sbPreds(S, C){
+  const out = {real: sbReal(S, C).copies}, field = C.std.entries.length;
+  if(S.own){ const v = PC.projCopies(S.sb, S.ent, S.own, field); if(v) out.own = v; }
+  const sc = sbSimColumn(S, C); if(sc){ out.sim = sc.vals; out.simName = sc.name; }
+  return out;
+}
+// rows sorted best first by a SaberSim column (cached per slate)
+function sbSorted(S, metric){ const m = S._srt || (S._srt = new Map()); if(!m.has(metric)) m.set(metric, sbSlate(S, metric).pool.rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i)); return m.get(metric); }
+/* One slate. nOf(C) = lineups to play in C (0 = skip). Returns
+   {calib: {own|sim: [{n, sum, le5, ge10}] per SB_BUCKETS}, rho: {column: [per contest]}, combos: Map(id -> rows), preds: Set, simNames}
+   combo id = metric|pred|limit ('-' / '' for no limit); each row {slate, key, C, played, picker} with picker.proj / .projBest
+   (summed projections of the picks and of the top n by projection) for the cost of the limit. */
+function sbDupeStudy(S, contests, slateKey, nOf, metrics){
+  const proj = SB.metricValues(S.sb, 'Proj Score'), out = {calib:{}, rho:{}, combos: new Map(), preds: new Set(), simNames: new Set()};
+  const top = S._top || (S._top = sbSorted(S, 'Proj Score').slice(0, SB_CALIB_TOP).map(r=>r.i));
+  const add = (id, row) => { let a = out.combos.get(id); if(!a) out.combos.set(id, a = []); a.push(row); };
+  for(const C of contests){
+    const P = sbPreds(S, C), real = P.real; if(P.simName) out.simNames.add(P.simName);
+    for(const k of ['own','sim']){ if(!P[k]) continue; out.preds.add(k);
+      const b = out.calib[k] || (out.calib[k] = SB_BUCKETS.map(()=>({n:0, sum:0, le5:0, ge10:0})));
+      for(const i of top){ const v = P[k][i]; if(isNaN(v)) continue; const j = SB_BUCKETS.findIndex(([lo, hi])=>v>=lo && v<hi); if(j<0) continue;
+        const c = real[i], q = b[j]; q.n++; q.sum += c; if(c<=5) q.le5++; if(c>=10) q.ge10++; } }
+    // which columns go with real copies (rank correlation over the top lineups)
+    const sub = a => Float64Array.from(top, i=>a[i]), realT = sub(real);
+    const cols = S.metrics.map(m=>[m.label, SB.metricValues(S.sb, m.key)]).concat(S.sb.cols.Salary ? [['Salary', S.sb.cols.Salary]] : [], P.own ? [['Predicted copies (ownership)', P.own]] : [], P.sim ? [['SaberSim Sim Dupes', P.sim]] : []);
+    for(const [name, v] of cols){ const r = SB.spearman(sub(v), realT); if(r!=null) (out.rho[name] || (out.rho[name] = [])).push(r); }
+    const n = nOf(C); if(!(n>0)) continue;
+    const bestProj = sbSorted(S, 'Proj Score').slice(0, n).reduce((s,r)=>s+(proj[r.i]||0), 0);
+    const played = playedResult(C), sl0 = sbSlate(S, S.metrics[0] ? S.metrics[0].key : 'Proj Score');
+    for(const metric of metrics){ const sorted = sbSorted(S, metric);
+      const run = (id, keep) => { const picks = []; for(const r of sorted){ if(picks.length>=n) break; if(keep(r.i)) picks.push(r); }
+        if(!picks.length) return;
+        const sc = scoreRows(picks.map(r=>rowPoints(r, sl0, C)), C, true); sc.proj = picks.reduce((s,r)=>s+(proj[r.i]||0), 0) * n/picks.length; sc.projBest = bestProj; sc.short = n - picks.length;
+        add(id, {slate: slateKey, key: slateKey+'|'+C.id, C, played, picker: sc}); };
+      run(metric+'|-|', ()=>true);
+      for(const k of ['own','sim','real']){ const v = P[k]; if(!v) continue; for(const L of SB_LIMITS) run(metric+'|'+k+'|'+L, i=>v[i] <= L); }
+    }
+  }
+  return out;
+}
+const sbComboOf = id => { const [metric, pred, lim] = id.split('|'); return {metric, pred: pred==='-' ? null : pred, limit: lim==='' ? null : Number(lim)}; };
+
 /* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
 const DUPE_CAPS = [20, 10, 5, 3, 2, 1];
-const api = {prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
