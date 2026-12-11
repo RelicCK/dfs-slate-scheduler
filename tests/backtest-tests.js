@@ -48,6 +48,17 @@ t('single entry told by name or max 1 entry', B.isSE(recSE, null) && !B.isSE(rec
 const so = B.seOpts(slate, {seCap:1, cap:25, player:50, fieldMult:4}, 4, []);
 t('single-entry options: no caps or field rule, seCap as max per captain', so.capPct===100 && so.capN===1 && so.playerPct===100 && so.fieldMult==null && so.avoidUniques===1 && B.seOpts(slate, {}, 4).capN==null);
 t('SE defaults: NFL floor 60, SE captain rule off', B.seDefaults('NFL').floor===60 && B.seDefaults('NFL').seCap==null && B.seDefaults('NHL').floor===20);
+// real field copies: Picker lineups not in the field = 0 copies; your two entries are unique
+t('copies tracked: Picker lineups known, your entries 0 copies', out[0].picker.known===2 && out[0].picker.copies===0 && out[0].played.known===2 && out[0].played.copies===0, [out[0].picker, out[0].played]);
+{ // field copies of a lineup leave out your own entries
+  const g = Cn.A.groups.get(Cn.my[0].key); t('fieldCopies leaves your entries out', B.fieldCopies(g, Cn)===0 && g.count===1); }
+{ // max projected copies on the defaults: pool #1 (captain P1 at 90% CPT own, everyone 90%) is projected far over the cap in a 10-entry field
+  const projText = csv([['Name','DFS ID','FLEX Proj','CPT Proj','FLEX Own','CPT Own'], ...[1,2,3,4,5,6,7,8].map(i=>['P'+i, String(i), '10', '15', i<=6 ? '90' : '5', i===1 ? '90' : '5'])]);
+  const sl = B.prepareSlate({poolText, poolName:'nfl-dk-x.csv', entText, projText, sport:'NFL'});
+  const base = {cap:100, player:100, uniques:0, floor:0, fieldMult:null, quality:0};
+  const a = B.runSlate(sl, [Cn], [rec], base, 'max'), b = B.runSlate(sl, [Cn], [rec], {...base, maxDupes:1}, 'max');
+  t('dupe cap drops the projected-chalk lineup (field 10: 10 x .9^6 = 5.3 copies)', a[0].picker.n===3 && b[0].picker.n===2, [a[0].picker.n, b[0].picker.n]);
+  t('dupe cap is off without projections', B.runSlate(slate, [Cn], [rec], {...base, maxDupes:1}, 'max')[0].picker.n===3); }
 const s = B.summarize(out, 'played'); t('summary', s.contests===1 && s.n===2 && Math.abs(s.roi - out[0].played.roi)<1e-9);
 // leave one slate out: rules and a Sim Savant set as candidates
 const R_ = (roi, n=1) => ({n, cost:n, pay:n*(1+roi), roi, cashed:0, top1:0, best:1});

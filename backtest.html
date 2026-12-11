@@ -177,10 +177,10 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own (pool %)'],['ownProd','Max product own (pool %)'],['minSal','Min salary $, DK scale (FanDuel x1.2)'],['sort','Sort by']];
+const FIELDS = [['cap','Captain cap %'],['cptField','Captain cap at least x field'],['player','Player cap %'],['uniques','Uniques (players)'],['floor','Uniqueness floor'],['fieldMult','Max multiple of field'],['fieldPlus','Max pts over field'],['fieldFloor','Field rule floor %'],['quality','Quality floor %'],['ownSum','Max sum own (pool %)'],['ownProd','Max product own (pool %)'],['maxDupes','Max projected copies'],['minSal','Min salary $, DK scale (FanDuel x1.2)'],['sort','Sort by']];
 const SORTS = [['top1','Top 1%'],['top01','Top 0.1%'],['roi','ROI']];
 // ownership caps: keep only the least-owned X% of the pool by summed / multiplied ownership
-const ownTxt = r => [r.ownSum ? 'sum own ≤ '+r.ownSum+'th pct' : '', r.ownProd ? 'product own ≤ '+r.ownProd+'th pct' : ''].filter(Boolean).join(', ');
+const ownTxt = r => [r.ownSum ? 'sum own ≤ '+r.ownSum+'th pct' : '', r.ownProd ? 'product own ≤ '+r.ownProd+'th pct' : '', r.maxDupes ? 'max '+r.maxDupes+' projected copies' : ''].filter(Boolean).join(', ');
 const cfTxt = m => Number(m)===1 ? 'field own' : m+'x field own'; // captain cap floor
 const RUNS = []; // {label, rules, mode, rows, notes}
 const textCache = new Map(); // file hash -> text
@@ -542,6 +542,10 @@ $('find').onclick = async ()=>{
     const def = BC.defaults(sport, fmt), defRows = scoreRows(items, {...def, se: BC.seDefaults(sport)}, mode), sets = setCandidates(items);
     say('Scoring Top 1% only (no diversification)…', 0.97); await tick();
     sets.push({rules: {set: PLAIN_KEY}, rows: scoreRows(items, BC.plainRules(), mode)});
+    // dupe cap: the defaults with "max projected copies" at each value (single entry too, against its own field)
+    const dupes = [];
+    if(fmt!=='classic') for(let i=0;i<BC.DUPE_CAPS.length;i++){ const x = BC.DUPE_CAPS[i]; say('Testing max projected copies '+x+'…', 0.97); await tick();
+      dupes.push({x, rows: scoreRows(items, {...def, maxDupes: x, se: {...BC.seDefaults(sport), maxDupes: x}}, mode)}); }
     // min salary: each floor on top of the defaults and of the 10 best distinct settings (by the robust ranking)
     const defAgg = BC.slateAgg(defRows), seen = new Set(), base = [def];
     for(const R of results.map(R=>({R, st: BC.aggStats(BC.slateAgg(R.rows), defAgg)})).sort((a,b)=>BC.scoreOf(b.st,'robust')-BC.scoreOf(a.st,'robust'))){
@@ -554,7 +558,7 @@ $('find').onclick = async ()=>{
       results.push({rules, rows}); if(i===0) msal.push({ms, rows});
       if(Date.now()-t0 > 120){ say(`Testing min salary on the top settings (${i+1} of ${base.length})…`, 0.97); await tick(); t0 = Date.now(); }
     }
-    FIND = {sport, fmt, mode, items: items.length, results, def, defRows, sets, msal, grid: g, slateInfo: items.map(it=>({key: it.key, site: it.r.site||'DK', date: it.r.date, label: it.r.label, games: gamesN(it.r)||null, gb: it.gb||null})),
+    FIND = {sport, fmt, mode, items: items.length, results, def, defRows, sets, msal, dupes, grid: g, noProj: items.filter(it=>!it.s.own).length, slateInfo: items.map(it=>({key: it.key, site: it.r.site||'DK', date: it.r.date, label: it.r.label, games: gamesN(it.r)||null, gb: it.gb||null})),
       contests: items.flatMap(it=>it.cs.map(C=>({key: it.key+'|'+C.id, slate: it.key, site: it.r.site||'DK', date: it.r.date, label: it.r.label, name: C.name||'Contest '+C.id, cid: C.id, size: BC.sizeOf(C), gb: it.gb||null, maxN: C.maxN, fee: C.free ? 0 : C.fee, field: C.std.entries.length, yours: C.entries})))};
     say('', 1); renderFind();
   }catch(err){ console.error(err); $('fmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
@@ -581,7 +585,7 @@ function viewOf(F0, g, meth, gb='all', site){
   const H = BC.holdout(cands, defAgg, meth, tie);
   const picks = new Map(); for(const p of H.picks) picks.set(p.c, (picks.get(p.c)||0)+1);
   return {...F0, meth, size: g, gb, site, defRows, defAgg, dst: BC.aggStats(defAgg, defAgg), cands, H, picks, tie,
-    msal: (F0.msal||[]).map(m=>({ms:m.ms, rows:keep(m.rows)})), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length)};
+    msal: (F0.msal||[]).map(m=>({ms:m.ms, rows:keep(m.rows)})), dupes: (F0.dupes||[]).map(m=>({x:m.x, rows:keep(m.rows)})), sets: F0.sets.map(R=>({rules:R.rules, rows:keep(R.rows)})).filter(R=>R.rows.length)};
 }
 // the call: switch or keep, and how sure
 function verdictOf(V){
@@ -649,6 +653,7 @@ function renderFind(){
     (V.size==='all' && V.gb==='all' ? fold('By contest size', sizeOverview(FIND, V.meth)) : '') +
     (V.fmt==='classic' && V.gb==='all' ? fold('By number of games', gamesOverview(FIND, V.meth, V.size)) : '') +
     (V.fmt==='classic' ? `<div class="note">Classic slates have no captain, so the captain values aren't searched. The Picker keeps one setting per sport, used for showdown and classic alike, so there's no Use button here: a classic result would change your showdown rules too.</div>` : fold('Captain cap at least field ownership: on vs off', cfTable(V)) + fold('Single entry: max per captain, on vs off', scTable(V))) +
+    fold('Duplication: real copies and the dupe cap', dupeTable(V)) +
     fold('Min salary', minSalTable(V)) +
     fold('Sim Savant sets vs the rules', setsVsRules(V));
 }
@@ -753,6 +758,34 @@ function scLines(V, topN, out){
   out.push(`  best free: ${txtRules(FIND.sport, X.bestOff.rules)} | ${s(X.bestOff.st)}`);
   out.push(`  best on:   ${txtRules(FIND.sport, X.bestOn.rules)} | ${s(X.bestOn.st)}`);
   X.pairs.slice(0, topN).forEach((p,i)=>out.push(`  ${i+1}. ${noSc(FIND.sport, p.off.rules)} || FREE ${s(p.off.st)} || MAX ${p.on.rules.seCap}/CPT ${p.same ? 'same lineups' : s(p.on.st)}`));
+}
+/* Duplication: how many other entries in the field had exactly each lineup (real copies, from the standings), for the
+   defaults, you, Top 1% only and each saved set, and the defaults with a cap on projected copies (field x the product of
+   the players' projected ownerships; needs the projections file). */
+const cpy = st => st && st.avgCopies!=null ? st.avgCopies.toFixed(1) : '–', hvy = st => st && st.heavyShare!=null ? Math.round(st.heavyShare*100)+'%' : '–';
+function dupeRows(V){
+  const youAgg = BC.slateAgg(V.defRows.map(x=>({...x, picker: x.played})));
+  const src = [['You (your real entries)', BC.aggStats(youAgg, V.defAgg)]];
+  for(const S of V.sets) src.push([(SETCOL[S.rules.set]||{}).name||S.rules.set, BC.aggStats(BC.slateAgg(S.rows), V.defAgg), new Set(S.rows.map(x=>x.slate)).size]);
+  const off = new Map(V.defRows.map(x=>[x.key, x]));
+  const caps = [{x:null, rows:V.defRows, agg:V.defAgg, ref:true}].concat((V.dupes||[]).map(m=>({x:m.x, rows:m.rows, agg:BC.slateAgg(m.rows)})));
+  for(const c of caps){ c.st = BC.aggStats(c.agg, V.defAgg); c.short = 0; for(const x of c.rows){ const o = off.get(x.key); if(o && x.picker.n < o.picker.n) c.short++; } }
+  const H = caps.length > 1 ? BC.holdout(caps.map(c=>({...c, rules:{maxDupes:c.x}})), V.defAgg, V.meth, c=>c.ref?0:1) : null;
+  return {src, caps, H};
+}
+function dupeTable(V){
+  if(V.fmt==='classic') return '';
+  const D = dupeRows(V);
+  const srcRows = D.src.map(([nm, st, sl])=>`<tr><td>${esc(nm)}${sl ? ' <span class="tiny">'+sl+' slate'+(sl===1?'':'s')+'</span>' : ''}</td><td class="n">${cpy(st)}</td><td class="n">${hvy(st)}</td><td class="n">${pct(st.roi)}</td></tr>`).join('');
+  const capRows = D.caps.map(c=>`<tr${c.ref?' class="ref"':''}><td>${c.ref ? '<b>Defaults</b> (no cap)' : 'Max '+c.x+' projected cop'+(c.x===1?'y':'ies')}</td><td class="n">${cpy(c.st)}</td><td class="n">${hvy(c.st)}</td><td class="n"><b class="${cls(c.st.trim)}">${pct(c.st.trim)}</b></td><td class="n">${pct(c.st.roi)}${jackTag(c.st)}</td><td class="n">${c.ref ? '–' : c.st.slatesBeat+'/'+c.st.slatesOf}</td><td class="n">${c.st.top1}</td><td class="n">${c.st.top01||0}</td><td class="n">${c.short||''}</td></tr>`).join('');
+  const H = D.H, verdict = !H || H.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : H.roi > H.def.roi + 0.02 ? `Choosing a dupe cap from the other slates beat no cap on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}, ${H.beat}/${H.of} slates).` : `Choosing a dupe cap from the other slates did not beat no cap on unseen slates (${pct(H.roi)} vs ${pct(H.def.roi)}, ${H.beat}/${H.of} slates).`;
+  return `<div class="small" style="margin-top:6px"><b>Real copies</b> <span class="tiny">other entries in the contest with exactly the same lineup (from the standings; your own other entries count for you)</span></div>
+    <div class="tw" style="margin-top:4px"><table><thead><tr><th>Lineups</th><th class="n">Avg copies</th><th class="n">With ${BC.HEAVY}+ copies</th><th class="n">ROI (its contests)</th></tr></thead><tbody>
+    <tr class="ref"><td><b>Picker defaults</b></td><td class="n">${cpy(V.dst)}</td><td class="n">${hvy(V.dst)}</td><td class="n">${pct(V.dst.roi)}</td></tr>${srcRows}</tbody></table></div>
+    <div class="small" style="margin-top:10px"><b>Dupe cap on the defaults</b> <span class="tiny">skip lineups projected to have more than this many copies in the biggest contest they go to</span></div>
+    <div class="tw" style="margin-top:4px"><table><thead><tr><th>Max projected copies</th><th class="n">Avg copies</th><th class="n">With ${BC.HEAVY}+ copies</th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n">Slates beat defaults</th><th class="n">Top 1%</th><th class="n">Top 0.1%</th><th class="n" title="Contests where too few lineups were left to fill every entry">Short fills</th></tr></thead><tbody>${capRows}</tbody></table></div>
+    <div class="small" style="margin-top:6px"><b>${esc(verdict)}</b></div>
+    <div class="note">Projected copies = contest size x every player's projected ownership multiplied together (captain own for the captain). On 10 saved DraftKings showdown contests the same formula with the real ownership matched the real copies almost exactly; with projected ownership it runs somewhat high for the chalkiest lineups. SaberSim's "Sim Dupes" column is the same idea. ${FIND && FIND.noProj ? '<span class="warn">'+FIND.noProj+' slate'+(FIND.noProj===1?' has':'s have')+' no projections file, so the cap does nothing there.</span> ' : ''}Single-entry lineups are capped against the biggest single-entry contest, multi-entry lineups against the biggest multi-entry contest.</div>`;
 }
 function minSalTable(V){
   if(!V.msal || !V.msal.length) return '';
@@ -890,6 +923,12 @@ function exportText(meth){
     const off = new Map(V.defRows.map(x=>[x.key, x]));
     for(const m of V.msal){ const st = BC.aggStats(BC.slateAgg(m.rows), V.defAgg); let sh = 0; for(const x of m.rows){ const o = off.get(x.key); if(o && x.picker.n < o.picker.n) sh++; }
       out.push(`  - ${m.ms ? '$'+m.ms : 'none'}: ${p0(st.roi)} | ${p0(st.trim)} | ${st.slatesBeat}/${st.slatesOf} | ${sh}`); } }
+  if(F.fmt!=='classic' && V.dupes && V.dupes.length){ const D = dupeRows(V);
+    out.push('Real copies per lineup (avg | share with '+BC.HEAVY+'+ copies | ROI on its contests): defaults '+cpy(V.dst)+' | '+hvy(V.dst)+' | '+p0(V.dst.roi)+'; '+D.src.map(([nm, st])=>nm+' '+cpy(st)+' | '+hvy(st)+' | '+p0(st.roi)).join('; '));
+    out.push('Dupe cap on the defaults, max projected copies (avg copies | '+BC.HEAVY+'+ copies | ROI | w/o best | slates beat defaults | top 1% | top 0.1% | short fills):');
+    for(const c of D.caps) out.push(`  - ${c.ref ? 'none (defaults)' : c.x}: ${cpy(c.st)} | ${hvy(c.st)} | ${p0(c.st.roi)} | ${p0(c.st.trim)} | ${c.ref ? '-' : c.st.slatesBeat+'/'+c.st.slatesOf} | ${c.st.top1} | ${c.st.top01||0} | ${c.short}`);
+    if(D.H && D.H.slates>=2) out.push(`  Holdout (pick the cap on the other slates): ${p0(D.H.roi)} vs no cap ${p0(D.H.def.roi)}, beat ${D.H.beat}/${D.H.of}.`);
+    if(F.noProj) out.push(`  ${F.noProj} slate(s) have no projections file: no cap there.`); }
   if(V.site==='all' && new Set(F.defRows.map(x=>x.site||'DK')).size > 1) for(const st of ['DK','FD']){ const W = viewOf(F, 'all', meth, 'all', st); if(!W.defRows.length) continue; const v2 = verdictOf(W);
     out.push('', `== ${siteName(st).toUpperCase()} ONLY == call: ${callOf(v2)}${v2.kind==='switch' ? txtRules(F.sport, v2.top.rules) : ''}`); viewLines(W, 5, out); }
   for(const [sg] of BC.SIZES){ const W = viewOf(F, sg, meth); if(!W.defRows.length) continue; const v2 = verdictOf(W);
@@ -933,7 +972,7 @@ function contestCSV(meth){
 }
 // everything, as JSON
 function fullJSON(meth){
-  const F = FIND, V = viewOf(F, 'all', meth), T = threeWays(V), res = p => p ? [p.n, +p.cost.toFixed(2), +p.pay.toFixed(2), p.top1, p.best, p.top01||0] : null;
+  const F = FIND, V = viewOf(F, 'all', meth), T = threeWays(V), res = p => p ? [p.n, +p.cost.toFixed(2), +p.pay.toFixed(2), p.top1, p.best, p.top01||0, p.copies||0, p.heavy||0] : null;
   const perContest = rows => Object.fromEntries(rows.map(x=>[x.key, res(x.picker)]));
   const perSlate = agg => Object.fromEntries([...agg].map(([k,a])=>[k, [+a.pay.toFixed(2), +a.cost.toFixed(2), a.top1, a.contests, a.top01||0]]));
   const totals = st => ({roi: st.roi, roiWithoutBest: st.trim, slatesBeatDefaults: st.slatesBeat, slates: st.slatesOf, top1: st.top1, top01: st.top01||0, contests: st.contests, bestContestShare: st.jackpot});
@@ -947,12 +986,13 @@ function fullJSON(meth){
     const h2 = setsH2H(W, meth); if(h2 && h2.contests) holdouts[g].rulesAndSets = {contests: h2.contests, roi: h2.H.roi, defaultsRoi: h2.H.def.roi, slatesBeat: h2.H.beat, slates: h2.H.of, setPicks: h2.setPicks, setRanks: Object.fromEntries(h2.sets.map(c=>[c.rules.set, h2.rankOf(c)])), of: h2.ranked.length}; }
   return JSON.stringify({
     format: 'dfs-backtest-search', version: 1, made: new Date().toISOString(),
-    legend: {result: '[lineups, fees, est. payout, top 1% finishes, best rank, top 0.1% finishes]', slateResult: '[est. payout, fees, top 1% finishes, contests, top 0.1% finishes]', roi: 'payout / fees - 1, 13% rake model'},
+    legend: {result: '[lineups, fees, est. payout, top 1% finishes, best rank, top 0.1% finishes, real copies (sum), lineups with 5+ copies]', slateResult: '[est. payout, fees, top 1% finishes, contests, top 0.1% finishes]', roi: 'payout / fees - 1, 13% rake model'},
     sport: F.sport, slateType: F.fmt || 'showdown', mode: F.mode, ranking: meth, grid: F.grid, defaults: V.def, sizes: BC.SIZES, gameGroups: F.fmt==='classic' ? BC.GAMES : undefined,
     slates: F.slateInfo, contests: F.contests,
     defaults_results: perContest(V.defRows), you: Object.fromEntries(V.defRows.map(x=>[x.key, res(x.played)])),
     sets: V.sets.map(S=>({set: S.rules.set, name: setName(S.rules.set), results: perContest(S.rows)})),
     minSalaryOnDefaults: (V.msal||[]).map(m=>({minSal: m.ms, results: perContest(m.rows)})),
+    dupeCapOnDefaults: (V.dupes||[]).map(m=>({maxDupes: m.x, results: perContest(m.rows)})),
     settings: V.cands.map(c=>({rules: c.rules, sameLineupSettings: c.same, totals: totals(c.st), perSlate: perSlate(c.agg), results: detail.has(c) ? perContest(c.rows) : undefined,
       rank: Object.fromEntries(BC.METHODS.map(([m])=>[m, T.by[m].list.indexOf(c)+1])), inAllThreeTop10: T.all3.includes(c) || undefined})),
     holdouts,
@@ -987,7 +1027,7 @@ $('fout').addEventListener('click', async ev=>{
 $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use]'); if(!b || !FIND) return;
   const r = JSON.parse(b.dataset.use), sp = BC.ruleKey(FIND.sport, FIND.fmt), v = x => x==null ? '' : String(x);
   try{
-    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:11, oQ:v(r.quality==null ? window.PickerCore.QUALITY : r.quality), oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), oOS:v(r.ownSum), oOP:v(r.ownProd), src:'backtest', at:Date.now()}));
+    localStorage.setItem('pickerRules:'+sp, JSON.stringify({rv:11, oQ:v(r.quality==null ? window.PickerCore.QUALITY : r.quality), oCap:v(r.cap), oPl:v(r.player), oU:v(r.uniques), oF:v(r.floor||0), oFP:v(r.fieldPlus), oFM:v(r.fieldMult), oFF:v(r.fieldFloor), oMS:v(r.minSal), oSort:r.sort||'top1', oCF:v(r.cptField), oOS:v(r.ownSum), oOP:v(r.ownProd), oMD:v(r.maxDupes), src:'backtest', at:Date.now()}));
     const saved = savedRules(); saved[sp] = {cap:r.cap, player:r.player, uniques:r.uniques, floor:r.floor||0, fieldMult:r.fieldMult, fieldPlus:r.fieldPlus, fieldFloor:r.fieldFloor, minSal:r.minSal||null, sort:r.sort||null, cptField:r.cptField||null, quality:r.quality==null ? null : r.quality, ownSum:r.ownSum||null, ownProd:r.ownProd||null};
     localStorage.setItem('backtestRules', JSON.stringify(saved)); renderRules();
     $('useMsg').innerHTML = `<span class="good">Saved as your ${esc(sp)} Picker settings on this device (${esc(short(r))}). The Picker uses them for ${esc(sp)} slates; Reset rules there goes back to the built-in defaults. Do this on each device you pick on.</span>`;

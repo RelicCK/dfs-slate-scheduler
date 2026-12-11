@@ -25,7 +25,7 @@ const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
-const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY, ownSum:null, ownProd:null, seCap:null};
+const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY, ownSum:null, ownProd:null, seCap:null, maxDupes:null};
 const SPORT = {NBA:{cap:25, player:80, floor:40, fieldMult:4}, NFL:{cap:25, player:100, uniques:2, floor:0, fieldMult:4}}; // same as picker.html SPORT_DEF
 // NBA classic (picker.html SPORT_DEF['NBA classic']): NBA classic ledger backtest, Dec 4, 2026 (5 slates). Showdown keeps SPORT.
 const CLASSIC = {NBA:{player:20, uniques:3, floor:0, fieldMult:4, ownSum:50, ownProd:75, minSal:49000}};
@@ -45,7 +45,7 @@ const RAKE = 13;
 /* "Top 1% only": no diversification. The pool's best lineups by Top 1% in order, with no captain or player cap, no
    field rule, no uniqueness floor, no ownership caps, no min salary, no quality floor and uniques 0 (only an exact copy
    of a lineup already picked is skipped; a captain swap counts as a different lineup). Single-entry contests the same. */
-const PLAIN = {cap:100, cptField:null, player:100, uniques:0, floor:0, fieldMult:null, fieldPlus:null, fieldFloor:5, quality:0, ownSum:null, ownProd:null, minSal:null, sort:null, seCap:null};
+const PLAIN = {cap:100, cptField:null, player:100, uniques:0, floor:0, fieldMult:null, fieldPlus:null, fieldFloor:5, quality:0, ownSum:null, ownProd:null, minSal:null, sort:null, seCap:null, maxDupes:null};
 const plainRules = () => ({...PLAIN, se:{...PLAIN, noAvoid:true}}); // SE: the best lineups even if a multi-entry contest has them too
 
 const money = s => { const v = DC.num(String(s||'').replace(/[$,]/g,'')); return Number.isFinite(v) ? v : null; };
@@ -74,7 +74,7 @@ function prepareContest(stdText, fileName, rec){
   const my = std.entries.filter(e=>mine.has(String(e.id)));
   // the field without your entries, for ranking Picker lineups in their place
   const descEx = DC.sortedDesc(std.entries.filter(e=>!mine.has(String(e.id))).map(e=>e.points).filter(v=>v!==null && Number.isFinite(v)));
-  return {id: rec.id, name: rec.name, fee, free, entries: (rec.entries||[]).length, std, A, my, descEx, maxN: maxEntries(std), format: std.format};
+  return {id: rec.id, name: rec.name, fee, free, entries: (rec.entries||[]).length, std, A, my, descEx, mine, maxN: maxEntries(std), format: std.format};
 }
 
 // points of a pool lineup in a contest, from the standings' player results
@@ -90,15 +90,18 @@ function slotsPoints(slots, C){
   if(cap!=='CPT') slots = slots.map(s=>s.role==='CPT' ? {...s, role: cap} : s);
   // exact: the same lineup in the field
   const g = C.A.groups.get(DC.lineupKey(slots, s=>DC.normName(s.name)));
-  if(g && g.points!==null) return {points: g.points, missing: 0};
+  if(g && g.points!==null) return {points: g.points, missing: 0, copies: fieldCopies(g, C)};
   for(const s of slots){
     const n = DC.normName(s.name), hit = C.A.results.get(n+'|'+s.role);
     if(hit && hit.fpts!==null){ pts += hit.fpts; continue; }
     if(s.role===cap){ const fx = C.A.results.get(n+'|FLEX'); if(fx && fx.fpts!==null){ pts += Math.round(fx.fpts*1.5*100)/100; continue; } }
     missing++;
   }
-  return {points: Math.round(pts*100)/100, missing};
+  return {points: Math.round(pts*100)/100, missing, copies: g ? fieldCopies(g, C) : 0};
 }
+// other entries in the field with exactly this lineup (your own entries in the contest don't count: Picker and set
+// lineups take their place)
+function fieldCopies(g, C){ if(!C.mine || !C.mine.size) return g.count; let k = 0; for(const e of g.entries) if(!C.mine.has(String(e.id))) k++; return k; }
 
 /* A Sim Savant set (DraftKings upload file filled by Sim Savant): its lineups for this contest, scored like
    Picker lineups (each takes the place of one of your entries). Player names from the set's own player list,
@@ -122,18 +125,22 @@ function scoreSet(set, C, slate){
 
 function scoreRows(list, C, inserted){
   const N1 = C.std.entries.length + (inserted ? 1 : 0), t1 = Math.floor(N1*0.01), t01 = Math.floor(N1*0.001);
-  let pay = 0, cashed = 0, top1 = 0, top01 = 0, best = null;
+  let pay = 0, cashed = 0, top1 = 0, top01 = 0, best = null, copies = 0, heavy = 0, known = 0;
   for(const x of list){
+    if(x.copies!=null){ known++; copies += x.copies; if(x.copies >= HEAVY) heavy++; }
     const desc = inserted ? C.descEx : C.A.desc;
     const p = DC.payoutFor(x.points, desc, C.A.table, inserted) || 0;
     const rank = DC.rankFor(x.points, desc);
     pay += p; if(p>0) cashed++; if(rank!==null && rank<=t1) top1++; if(rank!==null && rank<=t01) top01++; if(rank!==null && (best===null || rank<best)) best = rank;
   }
   const n = list.length, cost = n*C.fee;
-  return {n, cost, pay, roi: cost ? pay/cost-1 : null, cashed, top1, top01, best};
+  return {n, cost, pay, roi: cost ? pay/cost-1 : null, cashed, top1, top01, best, copies, heavy, known};
 }
+// a lineup with this many or more copies in the field counts as heavily duplicated
+const HEAVY = 5;
 
-function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=>({points:e.points})), C, false)); }
+// your entries: copies = the other entries in the field with the same lineup (including your own other entries of it)
+function playedResult(C){ return C._played || (C._played = scoreRows(C.my.map(e=>{ const g = e.key && C.A.groups.get(e.key); return {points:e.points, copies: g ? g.count-1 : null}; }), C, false)); }
 
 // single-entry picks, as the Picker makes them: no captain / player cap or field rule, only exact copies of the
 // multi-entry picks avoided; seCap = at most that many of the slate's single-entry lineups per captain (null = off)
@@ -147,14 +154,18 @@ function pickOpts(slate, rules, n){
   return {n, capPct: Number(r.cap)||35, playerPct: Number(r.player)||90, uniques: r.uniques==null||r.uniques==='' ? 2 : Number(r.uniques), uFloor: Number(r.floor)||0, minSal: PC.siteMinSal(r.minSal, slate.ent && slate.ent.site, slate.sport, slate.pool), sortBy: r.sort||'top1', quality: r.quality==null||r.quality==='' ? PC.QUALITY : Number(r.quality),
     cptField: slate.own && slate.pool.capIdx===0 && r.cptField!=null && r.cptField!=='' && Number(r.cptField)>0 ? Number(r.cptField) : null,
     ownSum: r.ownSum==null || r.ownSum==='' ? null : Number(r.ownSum), ownProd: slate.own && r.ownProd!=null && r.ownProd!=='' ? Number(r.ownProd) : null,
-    limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own};
+    limits: null, fieldPlus: fieldOn ? r.fieldPlus : null, fieldMult: fieldOn ? r.fieldMult : null, fieldFloor: r.fieldFloor==null ? 5 : Number(r.fieldFloor), own: slate.own,
+    maxDupes: slate.own && Number(r.maxDupes)>0 ? Number(r.maxDupes) : null, dupeField: null};
 }
+// field size the dupe cap is measured against: the biggest contest a pick's lineups go to
+const withField = (o, field) => o.maxDupes!=null ? Object.assign(o, {dupeField: field||null}) : o;
+const fieldOf = list => Math.max(0, ...list.map(C=>C && C.std ? C.std.entries.length : 0));
 
 /* Run the Picker on one slate and score each contest. contests: prepared contests that have results;
    allRecs: every contest record on the slate (for the hand-out order in "entries" mode).
    cache (optional Map): reuses Picker runs whose effective options are the same (settings search).
    Returns [{contest C, played, picker, missing, fieldRule}] */
-function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField, o.quality, o.ownSum==null ? '-' : o.ownSum, o.ownProd==null ? '-' : o.ownProd, o.capN ? 'cn'+o.capN : '-'].join('|'); }
+function effKey(slate, o){ return [o.n, slate.pool.capIdx===0 ? o.capPct : '-', o.playerPct, o.uniques, o.uFloor, o.minSal||0, o.sortBy||'top1', o.fieldPlus, o.fieldMult, o.fieldMult!=null||o.fieldPlus!=null ? o.fieldFloor : '-', o.cptField==null ? '-' : o.cptField, o.quality, o.ownSum==null ? '-' : o.ownSum, o.ownProd==null ? '-' : o.ownProd, o.capN ? 'cn'+o.capN : '-', o.maxDupes!=null && o.dupeField ? 'md'+o.maxDupes+'@'+o.dupeField : '-'].join('|'); }
 function pickCached(slate, o, cache, extra){
   if(!cache) return PC.pick(slate.pool, slate.ent, o);
   const k = effKey(slate, o)+(extra ? '|'+extra : ''); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
@@ -170,9 +181,9 @@ function runSlate(slate, contests, allRecs, rules, mode, cache){
   if(mode==='max'){
     const seC = contests.filter(C=>isSE(null, C));
     for(const C of contests){ if(seC.includes(C)) continue;
-      score(C, pickCached(slate, pickOpts(slate, rules, C.maxN), cache).picks, C.maxN); }
+      score(C, pickCached(slate, withField(pickOpts(slate, rules, C.maxN), fieldOf([C])), cache).picks, C.maxN); }
     // every single-entry contest on the slate: one lineup each, from one single-entry pick
-    if(seC.length){ const res = pickCached(slate, seOpts(slate, seR, seC.length), cache, 'se-max');
+    if(seC.length){ const res = pickCached(slate, withField(seOpts(slate, seR, seC.length), fieldOf(seC)), cache, 'se-max');
       seC.forEach((C,i)=>score(C, res.picks.slice(i, i+1), 1)); }
     return out;
   }
@@ -184,10 +195,10 @@ function runSlate(slate, contests, allRecs, rules, mode, cache){
   const mTotal = mRecs.reduce((s,r)=>s+r.entries.length, 0), sTotal = sRecs.reduce((s,r)=>s+r.entries.length, 0);
   if(!mTotal && !sTotal) return out;
   const given = new Map(); let mRes = null, mKey = '-';
-  if(mTotal){ const o = pickOpts(slate, rules, mTotal); mRes = pickCached(slate, o, cache); mKey = effKey(slate, o);
+  if(mTotal){ const o = withField(pickOpts(slate, rules, mTotal), fieldOf(mRecs.map(r=>byId.get(String(r.id))))); mRes = pickCached(slate, o, cache); mKey = effKey(slate, o);
     const order = mRecs.map((r,i)=>({r,i})).sort((a,b)=>a.r.entries.length-b.r.entries.length || a.i-b.i); let k = 0;
     for(const {r} of order){ given.set(String(r.id), mRes.picks.slice(k, k+r.entries.length)); k += r.entries.length; } }
-  if(sTotal){ const res = pickCached(slate, seOpts(slate, seR, sTotal, mRes ? mRes.picks.map(r=>r.ids) : []), cache, 'se|'+mKey+(seR && seR.noAvoid ? '|na' : '')); let k = 0;
+  if(sTotal){ const res = pickCached(slate, withField(seOpts(slate, seR, sTotal, mRes ? mRes.picks.map(r=>r.ids) : []), fieldOf(sRecs.map(r=>byId.get(String(r.id))))), cache, 'se|'+mKey+(seR && seR.noAvoid ? '|na' : '')); let k = 0;
     for(const r of sRecs){ given.set(String(r.id), res.picks.slice(k, k+r.entries.length)); k += r.entries.length; } }
   for(const C of contests) score(C, given.get(String(C.id)) || [], C.entries);
   return out;
@@ -195,11 +206,11 @@ function runSlate(slate, contests, allRecs, rules, mode, cache){
 
 /* Aggregate rows {played, picker} into a summary. */
 function summarize(rows, side){
-  let cost = 0, pay = 0, n = 0, top1 = 0, top01 = 0, cashed = 0; const rois = [];
-  for(const x of rows){ const s = x[side]; if(!s || !s.n) continue; cost += s.cost; pay += s.pay; n += s.n; top1 += s.top1; top01 += s.top01||0; cashed += s.cashed; rois.push(s.roi); }
+  let cost = 0, pay = 0, n = 0, top1 = 0, top01 = 0, cashed = 0, copies = 0, heavy = 0, known = 0; const rois = [];
+  for(const x of rows){ const s = x[side]; if(!s || !s.n) continue; cost += s.cost; pay += s.pay; n += s.n; top1 += s.top1; top01 += s.top01||0; cashed += s.cashed; copies += s.copies||0; heavy += s.heavy||0; known += s.known||0; rois.push(s.roi); }
   rois.sort((a,b)=>a-b);
   const med = rois.length ? (rois.length%2 ? rois[(rois.length-1)/2] : (rois[rois.length/2-1]+rois[rois.length/2])/2) : null;
-  return {contests: rois.length, n, cost, pay, roi: cost ? pay/cost-1 : null, median: med, top1, top01, cashed};
+  return {contests: rois.length, n, cost, pay, roi: cost ? pay/cost-1 : null, median: med, top1, top01, cashed, copies, heavy, known};
 }
 // contests where the Picker's ROI beat yours (both scored)
 function wins(rows, side){ let w = 0, of = 0; for(const x of rows){ const a = x.played, b = x[side]; if(!a || !a.n || !b || !b.n) continue; of++; if(b.roi > a.roi + 1e-9) w++; } return {w, of}; }
@@ -235,7 +246,7 @@ function gridFor(g, sport, fmt){ const G = Object.assign({}, gridStd(fmt), g||{}
   if(fmt==='classic'){ const d = defaults(sport); return {...G, cap:[d.cap], cptField:[d.cptField==null ? null : d.cptField], seCap:[null]}; }
   return {...G, ownSum:[null], ownProd:[null]}; }
 const gridSize = g => GRID_KEYS.reduce((n,k)=>n*((g&&g[k]&&g[k].length) || GRID[k].length), 1);
-const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField, 'q'+(r.quality==null ? PC.QUALITY : r.quality), r.ownSum==null?'so-off':'so'+r.ownSum, r.ownProd==null?'po-off':'po'+r.ownProd, r.seCap ? 'sc'+r.seCap : 'sc-off'].join('/');
+const ruleId = r => [r.cap, r.player, r.uniques, r.floor||0, r.fieldMult==null?'off':r.fieldMult, r.fieldPlus==null?'off':r.fieldPlus, r.fieldFloor, r.minSal?r.minSal:'off', r.sort||'top1', r.cptField==null?'off':'cf'+r.cptField, 'q'+(r.quality==null ? PC.QUALITY : r.quality), r.ownSum==null?'so-off':'so'+r.ownSum, r.ownProd==null?'po-off':'po'+r.ownProd, r.seCap ? 'sc'+r.seCap : 'sc-off', r.maxDupes ? 'md'+r.maxDupes : 'md-off'].join('/');
 // min salary floors tried on top of the best rule settings (DraftKings $50K cap)
 const MIN_SALS = GRID.minSal;
 // metric used to rank settings: 'roi' (fee-weighted) or 'median' (middle contest)
@@ -268,21 +279,22 @@ const METHODS = [['robust','ROI without its best contest'], ['slates','Slates be
 function slateAgg(rows){
   const m = new Map();
   for(const x of rows){ const p = x.picker; if(!p || !p.n) continue;
-    let a = m.get(x.slate); if(!a) m.set(x.slate, a = {pay:0, cost:0, top1:0, top01:0, contests:0, best:null});
-    a.pay += p.pay; a.cost += p.cost; a.top1 += p.top1; a.top01 += p.top01||0; a.contests++;
+    let a = m.get(x.slate); if(!a) m.set(x.slate, a = {pay:0, cost:0, top1:0, top01:0, contests:0, best:null, copies:0, heavy:0, known:0});
+    a.pay += p.pay; a.cost += p.cost; a.top1 += p.top1; a.top01 += p.top01||0; a.contests++; a.copies += p.copies||0; a.heavy += p.heavy||0; a.known += p.known||0;
     if(!a.best || p.pay-p.cost > a.best.pay-a.best.cost) a.best = {pay:p.pay, cost:p.cost}; }
   return m;
 }
 // stats of one candidate over its slates (skipping one slate, for the holdout), against the defaults' slate totals
 function aggStats(agg, defAgg, skip){
-  let pay = 0, cost = 0, top1 = 0, top01 = 0, contests = 0, best = null, sw = 0, so = 0, slates = 0;
+  let pay = 0, cost = 0, top1 = 0, top01 = 0, contests = 0, best = null, sw = 0, so = 0, slates = 0, copies = 0, heavy = 0, known = 0;
   for(const [s, a] of agg){ if(s===skip) continue; slates++;
-    pay += a.pay; cost += a.cost; top1 += a.top1; top01 += a.top01||0; contests += a.contests;
+    pay += a.pay; cost += a.cost; top1 += a.top1; top01 += a.top01||0; contests += a.contests; copies += a.copies||0; heavy += a.heavy||0; known += a.known||0;
     if(!best || a.best.pay-a.best.cost > best.pay-best.cost) best = a.best;
     const d = defAgg && defAgg.get(s); if(d && d.cost && a.cost){ so++; if(a.pay/a.cost > d.pay/d.cost + 1e-9) sw++; } }
   const roi = cost ? pay/cost-1 : null;
   const trim = best && cost-best.cost > 0 ? (pay-best.pay)/(cost-best.cost)-1 : roi;
-  return {roi, trim, top1, top01, contests, slates, slatesBeat: sw, slatesOf: so, jackpot: pay>0 && best ? best.pay/pay : 0, pay, cost};
+  return {roi, trim, top1, top01, contests, slates, slatesBeat: sw, slatesOf: so, jackpot: pay>0 && best ? best.pay/pay : 0, pay, cost,
+    avgCopies: known ? copies/known : null, heavyShare: known ? heavy/known : null};
 }
 function scoreOf(st, method){
   if(!st || st.roi==null) return -Infinity;
@@ -315,6 +327,8 @@ const GAMES = [['2','2 games'], ['3-4','3-4 games'], ['5-7','5-7 games'], ['8+',
 function gamesGroup(n){ n = Number(n)||0; return n<=1 ? '' : n===2 ? '2' : n<=4 ? '3-4' : n<=7 ? '5-7' : '8+'; }
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
-const api = {PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+/* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
+const DUPE_CAPS = [20, 10, 5, 3, 2, 1];
+const api = {DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

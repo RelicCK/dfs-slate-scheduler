@@ -132,6 +132,13 @@ function ownStats(pool, key, own){
 // the value at the pct-th percentile (lowest first) of a list; rows at or under it are kept
 function pctCut(vals, pct){ const v = [...vals].filter(x=>!isNaN(x)).sort((a,b)=>a-b); if(!v.length) return null; return v[Math.max(0, Math.min(v.length-1, Math.ceil(v.length*pct/100)-1))]; }
 const pctOn = v => v!=null && v!=='' && !isNaN(v) && Number(v)>0 && Number(v)<100;
+/* Projected copies of every pool row in a contest of `field` entries (see the dupe cap in pick): field x product of the
+   players' projected ownerships. null without projections. */
+function projCopies(pool, ent, own, field){
+  if(typeof own!=='function' || !(field>0)) return null;
+  const key = identity(pool, ent).key, st = ownStats(pool, key, own);
+  return Float64Array.from(st.prod, lp => isNaN(lp) ? NaN : field*Math.exp(lp));
+}
 
 // Quality floor default: % of the 10th-best Top 1% a pick must reach (see pick)
 const QUALITY_RANK = 10; // quality floor reference: the 10th-best Top 1% in the pool (one or two outliers at the top don't count)
@@ -180,8 +187,17 @@ function pick(pool, ent, opt){
     if(pctOn(o.ownSum)) sumCut = pctCut(OS.sum, Number(o.ownSum));
     if(pctOn(o.ownProd)) prodCut = pctCut(OS.prod, Number(o.ownProd));
   }
-  const ownOut = r => (sumCut!=null && OS.sum[r.i] > sumCut + 1e-9) || (prodCut!=null && OS.prod[r.i] > prodCut + 1e-9);
-  const order = o.uFloor>0 || ms>0 || sumCut!=null || prodCut!=null ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms) && !ownOut(r)) : sorted;
+  // max projected copies (dupe cap): a lineup's expected copies in a contest of dupeField entries = field x the product of
+  // its players' ownerships (showdown: CPT own for the captain). Checked on 10 DK showdown contests (Nov 22-30, 2026):
+  // with the real %Drafted the formula matched the real copies almost exactly (fitted factor 1.03); with the projected
+  // ownership it runs a little high for the chalkiest lineups (projected 15, real ~10). SaberSim's own "Sim Dupes"
+  // column tracks the same number. Needs the projections file; without one the rule is off (dupeOff).
+  const dupeOn = o.maxDupes!=null && o.maxDupes!=='' && !isNaN(o.maxDupes) && Number(o.maxDupes)>0 && Number(o.dupeField)>0;
+  let dupeLim = null;
+  if(dupeOn && typeof o.own==='function'){ OS = OS || ownStats(pool, key, o.own); dupeLim = Math.log(Number(o.maxDupes)/Number(o.dupeField)); }
+  const ownOut = r => (sumCut!=null && OS.sum[r.i] > sumCut + 1e-9) || (prodCut!=null && OS.prod[r.i] > prodCut + 1e-9) || (dupeLim!=null && OS.prod[r.i] > dupeLim + 1e-12);
+  const order = o.uFloor>0 || ms>0 || sumCut!=null || prodCut!=null || dupeLim!=null ? sorted.filter(r=>!(o.uFloor>0 && r.uniq < o.uFloor) && !(ms>0 && r.sal < ms) && !ownOut(r)) : sorted;
+  const dupeOut = dupeLim!=null ? sorted.filter(r=>OS.prod[r.i] > dupeLim + 1e-12).length : 0;
   // Quality floor: a lineup must have at least quality% of the 10th-best Top 1% left after the filters above. When the caps
   // and uniques run out of such lineups, the rule caps are loosened one lineup at a time before anything weaker is
   // taken (DEN-PHI FD: pick 15 was pool rank 4,779 at 0.06% vs 2.63% because Jokic, Maxey and Edgecombe hit 80%).
@@ -242,6 +258,7 @@ function pick(pool, ent, opt){
   if(picks.length<N && good.length<order.length) scan(order, 0, 'weak');
   return {picks, N, CC, PC, maxShared, identity:idf.how, key, considered:order.length, avoided, capFor, totFor, fieldPlus:plus, fieldMult:mult, fieldFloor:floor, cptField:cf,
     ownSum: sumCut!=null ? Number(o.ownSum) : null, ownProd: prodCut!=null ? Number(o.ownProd) : null, ownSumCut: sumCut, ownProdCut: prodCut, ownProdOff: pctOn(o.ownProd) && prodCut==null,
+    maxDupes: dupeLim!=null ? Number(o.maxDupes) : null, dupeField: dupeLim!=null ? Number(o.dupeField) : null, dupeOut, dupeOff: dupeOn && dupeLim==null,
     quality:qPct, qualityRef: bestTop>0 ? bestTop : null, qualityRank:qRank, qualityMin:qMin===-Infinity ? null : qMin, belowQuality:order.length-good.length, relaxed: overCap ? relaxed : 0, overCap, weak, twins};
 }
 
@@ -394,6 +411,6 @@ function siteMinSal(dkMin, site, sport, pool){
   return Math.round(v * salaryCap(site, sport, pool) / DK_CAP / 100) * 100;
 }
 
-const api = {DK_CAP, salaryCap, siteMinSal, QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
+const api = {projCopies, DK_CAP, salaryCap, siteMinSal, QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
