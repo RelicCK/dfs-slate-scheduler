@@ -166,7 +166,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=1"></script>
 <script src="js/ledger.js?v=19"></script>
-<script src="js/backtest-core.js?v=22"></script>
+<script src="js/backtest-core.js?v=23"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -192,6 +192,10 @@ const methName = m => ({robust:'ROI without the best contest', slates:'slates be
 const jackTag = st => st.jackpot >= 0.5 && st.pay > st.cost ? ` <span class="tag warn" title="Share of its payout from its single best contest">${Math.round(st.jackpot*100)}% from 1 contest</span>` : '';
 const cpy = st => st && st.avgCopies!=null ? st.avgCopies.toFixed(1) : '–', hvy = st => st && st.heavyShare!=null ? Math.round(st.heavyShare*100)+'%' : '–';
 const p0 = v => v==null || !isFinite(v) ? '-' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
+function saveFile(text, name, type){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000);
+}
 async function copyText(t){
   try{ await navigator.clipboard.writeText(t); return true; }catch(e){}
   const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
@@ -239,9 +243,17 @@ $('sbRun').onclick = async ()=>{
     const labels = {}, cnt = new Map(); for(const it of items) for(const m of it.S.metrics){ labels[m.key] = m.label; cnt.set(m.key, (cnt.get(m.key)||0)+1); }
     const metrics = [...cnt].filter(([, n])=>n===items.length).map(([k])=>k);
     const nOf = C => mode==='max' ? C.maxN : C.entries;
-    const combos = new Map(), calib = {}, rho = {}, predSlates = {own:0, sim:0}, simNames = new Set();
+    const combos = new Map(), calib = {}, rho = {}, predSlates = {own:0, sim:0}, simNames = new Set(), dl = [];
+    const pat = {counts:{lowWin:0, highWin:0, lowRest:0, highRest:0}, cols:{}, slates:0};
     for(let i=0;i<items.length;i++){ const it = items[i]; say(`Checking every lineup's copies on ${it.r.label} (${i+1} of ${items.length})…`, 0.3+0.68*i/items.length); await tick();
       const st = BC.sbDupeStudy(it.S, it.cs, it.key, nOf, metrics);
+      // patterns: the slate's biggest contest
+      const big = it.cs.reduce((a,b)=>b.std.entries.length > a.std.entries.length ? b : a);
+      const P = BC.sbPatterns(it.S, big); pat.slates++; dl.push({r: it.r, S: it.S, C: big});
+      for(const g of BC.SB_GROUPS) pat.counts[g] += P.counts[g];
+      for(const [k, c] of Object.entries(P.cols)){ const a = pat.cols[k] || (pat.cols[k] = {sums:{}, ns:{}, dec:{top:{n:0, low:0, lowWin:0}, bot:{n:0, low:0, lowWin:0}}, slates:0}); a.slates++;
+        for(const g of BC.SB_GROUPS){ a.sums[g] = (a.sums[g]||0)+c.sums[g]; a.ns[g] = (a.ns[g]||0)+c.ns[g]; }
+        for(const d of ['top','bot']) for(const f of ['n','low','lowWin']) a.dec[d][f] += c.dec[d][f]; }
       for(const k of st.preds) predSlates[k]++; for(const n of st.simNames) simNames.add(n);
       for(const [k, b] of Object.entries(st.calib)){ const a = calib[k] || (calib[k] = b.map(()=>({n:0, sum:0, le5:0, ge10:0}))); b.forEach((q,j)=>{ a[j].n += q.n; a[j].sum += q.sum; a[j].le5 += q.le5; a[j].ge10 += q.ge10; }); }
       for(const [k, v] of Object.entries(st.rho)) (rho[k] || (rho[k] = [])).push(...v);
@@ -250,7 +262,7 @@ $('sbRun').onclick = async ()=>{
     // a predictor counts only when every slate has it (so its rows cover the same contests)
     const preds = ['own','sim'].filter(k=>predSlates[k]===items.length).concat(['real']);
     const results = [...combos].map(([id, rows])=>({c: BC.sbComboOf(id), rows})).filter(x=>!x.c.pred || preds.includes(x.c.pred));
-    SBR = {sport, mode, items: items.length, slateList: items.map(it=>({date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, results, calib, rho, preds, predSlates, simNames: [...simNames], notes,
+    SBR = {sport, mode, items: items.length, slateList: items.map(it=>({date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, results, calib, rho, preds, predSlates, simNames: [...simNames], notes, pat, dl,
       contests: items.reduce((n, it)=>n+it.cs.length, 0)};
     say('', 1); renderSb();
   }catch(err){ console.error(err); $('sbmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
@@ -291,17 +303,54 @@ function renderSb(){
       <div class="tw"><table><thead><tr><th>Predicted copies</th><th class="n">Lineups</th><th class="n">Real copies (avg)</th><th class="n">Really ≤ 5</th><th class="n">Really 10+</th></tr></thead><tbody>${b.map((q,j)=>q.n ? `<tr><td>${bucketTxt(BC.SB_BUCKETS[j])}</td><td class="n">${q.n.toLocaleString()}</td><td class="n">${(q.sum/q.n).toFixed(1)}</td><td class="n">${Math.round(q.le5/q.n*100)}%</td><td class="n">${Math.round(q.ge10/q.n*100)}%</td></tr>` : '').join('')}</tbody></table></div>`; }
   const rh = Object.entries(R.rho).map(([k, v])=>[k, v.reduce((a,b)=>a+b,0)/v.length, v.length]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
   h += `<h3 style="margin-top:16px">Which columns go with real copies <span class="muted tiny" style="font-weight:400">rank correlation, average over contests (+ = more copies)</span></h3><div class="tw"><table><thead><tr><th>Column</th><th class="n">Correlation with real copies</th><th class="n">Contests</th></tr></thead><tbody>${rh.map(([k, v, n])=>`<tr><td>${esc(k)}</td><td class="n">${v.toFixed(2)}</td><td class="n">${n}</td></tr>`).join('')}</tbody></table></div>`;
+  h += patHtml(R);
   // 2. the cost of low-dupe lineups, on the best low-dupe setting's column
   if(top){ const m = top.c.metric, rows = V.all.filter(c=>c.c.metric===m).sort((a,b)=>((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit));
     h += `<h3 style="margin-top:16px">Low-dupe lineups: what they cost <span class="muted tiny" style="font-weight:400">ranked by ${esc(sbMetricName(m, L))}, top lineups that pass the limit</span></h3><div class="tw"><table>${head('Limit')}<tbody>${rows.map(c=>row(c.c.pred ? `${esc(PRED_SHORT[c.c.pred])} ≤ ${c.c.limit}` : 'no limit', c.st)).join('')}${row('<b>You</b> <span class="tiny">your real entries</span>', V.you)}</tbody></table></div>
       <div class="note">"real (hindsight)" filters on the copies each lineup really had: the best any dupe predictor could do. If it isn't better than "no limit", avoiding dupes doesn't pay on these slates.</div>`; }
   // 3. all playable settings
   h += `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">column · dupe limit, no hindsight</span></h3><div class="tw"><table>${head('Setting')}<tbody>${V.real.slice(0, 15).map((c,i)=>row((i+1)+'. '+esc(comboTxt(c.c, L)), c.st)).join('')}</tbody></table></div>`;
-  h += `<div class="row" style="margin-top:12px"><button class="sm primary" id="sbCopy">Copy results</button><span class="tiny muted" id="sbCopyMsg"></span></div>`;
+  h += `<div class="row" style="margin-top:12px"><button class="sm primary" id="sbCopy">Copy results</button><button class="sm" id="sbDl" title="Every slate's biggest contest: the top 2,000 pool lineups by projection plus every top 1% finish, with real copies, points, finish and all SaberSim columns">Download lineups CSV</button><span class="tiny muted" id="sbCopyMsg"></span></div>`;
   if(R.notes.length) h += `<details class="more"><summary>Notes (${R.notes.length})</summary><div class="small">${R.notes.map(esc).join('<br>')}</div></details>`;
   h += `<div class="note">Every setting plays the top lineups by one SaberSim column (no captain or player caps), skipping lineups predicted over the limit, with as many lineups per contest as the Lineups box says. Predicted copies (ownership) = field size x the product of the players' SaberSim ownership (captain ownership for the captain). Sim Dupes = SaberSim's own column, for the contest you added in SaberSim whose name is closest. ROI = estimated payout / fees - 1 (13% rake model). Proj. given up = how much lower the picks' projection is than the same number of top lineups by projection.</div>`;
   $('sbout').innerHTML = h;
+  $('sbDl').onclick = ()=>saveFile(lineupsCsv(R), `sabersim-lineups-${R.sport.toLowerCase()}-${new Date().toISOString().slice(0,10)}.csv`, 'text/csv');
   $('sbCopy').onclick = async ()=>{ const t = sbText(), ok = await copyText(t); $('sbCopyMsg').innerHTML = ok ? `<span class="good">Copied (${t.split('\n').length} lines). Paste it into the chat.</span>` : `<span class="warn">Couldn't copy automatically.</span><textarea class="exptxt" readonly>${esc(t)}</textarea>`; };
+}
+// pattern tables: average pool percentile of each column per group, and the 10% tails of each column
+function patRows(R){
+  const P = R.pat, base = P.counts.lowWin / Math.max(1, BC.SB_GROUPS.reduce((s,g)=>s+P.counts[g], 0));
+  const avg = (c, g) => c.ns[g] ? c.sums[g]/c.ns[g] : null;
+  const rows = Object.entries(P.cols).map(([k, c])=>({k, c, lw: avg(c,'lowWin'), hw: avg(c,'highWin'), lr: avg(c,'lowRest'), hr: avg(c,'highRest'),
+    top: c.dec.top.n ? c.dec.top.lowWin/c.dec.top.n : null, bot: c.dec.bot.n ? c.dec.bot.lowWin/c.dec.bot.n : null,
+    topLow: c.dec.top.n ? c.dec.top.low/c.dec.top.n : null, botLow: c.dec.bot.n ? c.dec.bot.low/c.dec.bot.n : null}));
+  return {base, rows};
+}
+const pc0 = v => v==null ? '–' : Math.round(v);
+const per1k = v => v==null ? '–' : (v*1000).toFixed(1);
+function patHtml(R){
+  const P = R.pat; if(!P || !P.slates) return '';
+  const {base, rows} = patRows(R), N = BC.SB_GROUPS.reduce((s,g)=>s+P.counts[g], 0);
+  const diff = rows.filter(r=>r.lw!=null && r.lr!=null).sort((a,b)=>Math.abs(b.lw-b.lr)-Math.abs(a.lw-a.lr));
+  let h = `<h3 style="margin-top:16px">What the low-dupe lineups that did well look like <span class="muted tiny" style="font-weight:400">every pool lineup in each slate's biggest contest</span></h3>
+    <div class="small">${N.toLocaleString()} pool lineups on ${P.slates} slate${P.slates===1?'':'s'}: <b>${P.counts.lowWin.toLocaleString()}</b> had ${BC.SB_LOW} or fewer copies and finished top 1%, ${P.counts.highWin.toLocaleString()} finished top 1% with more copies, ${P.counts.lowRest.toLocaleString()} low-dupe lineups missed the top 1%.</div>
+    <div class="tw" style="margin-top:6px"><table><thead><tr><th>Column</th><th class="n" title="Average percentile of the column within the pool (100 = highest value)">Low-dupe, top 1%</th><th class="n">Duped, top 1%</th><th class="n">Low-dupe, missed</th><th class="n">Duped, missed</th></tr></thead><tbody>${diff.map(r=>`<tr><td>${esc(r.k)}</td><td class="n"><b>${pc0(r.lw)}</b></td><td class="n">${pc0(r.hw)}</td><td class="n">${pc0(r.lr)}</td><td class="n">${pc0(r.hr)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="note">Numbers are the column's average percentile within the slate's pool (100 = the pool's highest value, 0 = lowest). Columns at the top differ most between low-dupe lineups that hit the top 1% and low-dupe lineups that missed.</div>`;
+  const tails = rows.filter(r=>r.top!=null || r.bot!=null).map(r=>({...r, best: Math.max(r.top||0, r.bot||0)})).sort((a,b)=>b.best-a.best);
+  h += `<h3 style="margin-top:16px">Where to find them <span class="muted tiny" style="font-weight:400">low-dupe top 1% finishes per 1,000 lineups, in the top and bottom 10% of the pool by each column</span></h3>
+    <div class="tw"><table><thead><tr><th>Column</th><th class="n">Top 10%: low-dupe top 1% per 1,000</th><th class="n">Top 10%: share with ≤ ${BC.SB_LOW} copies</th><th class="n">Bottom 10%: low-dupe top 1% per 1,000</th><th class="n">Bottom 10%: share with ≤ ${BC.SB_LOW} copies</th></tr></thead><tbody>
+    <tr><td><i>Whole pool</i></td><td class="n">${per1k(base)}</td><td class="n">–</td><td class="n">${per1k(base)}</td><td class="n">–</td></tr>
+    ${tails.map(r=>`<tr><td>${esc(r.k)}</td><td class="n"><b>${per1k(r.top)}</b></td><td class="n">${r.topLow==null?'–':Math.round(r.topLow*100)+'%'}</td><td class="n"><b>${per1k(r.bot)}</b></td><td class="n">${r.botLow==null?'–':Math.round(r.botLow*100)+'%'}</td></tr>`).join('')}</tbody></table></div>`;
+  return h;
+}
+const csvCell = v => { const t = v==null || (typeof v==='number' && !Number.isFinite(v)) ? '' : String(v); return /[",\n]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
+function lineupsCsv(R){
+  const out = []; let head = null;
+  for(const d of R.dl){ const T = BC.sbLineupRows(d.S, d.C, 2000);
+    const h = ['Date','Site','Slate','Contest','Field'].concat(T.slots, ['Real copies','Points','Rank','Finish %','Top 1%'], T.cols);
+    if(!head){ head = h; out.push(h.map(csvCell).join(',')); } else if(h.join()!==head.join()) out.push(h.map(csvCell).join(','));
+    for(const x of T.rows) out.push([d.r.date, d.r.site, d.r.label, d.C.name, d.C.std.entries.length].concat(x.players, [x.copies, x.points, x.rank, x.finishPct==null?'':x.finishPct.toFixed(2), x.top1?1:0], x.vals.map(v=>Number.isFinite(v) ? +v.toFixed(4) : '')).map(csvCell).join(',')); }
+  return out.join('\n');
 }
 function sbText(){
   const R = SBR, L = R.labels, out = [], meth = $('sbRank').value;
@@ -311,6 +360,10 @@ function sbText(){
   out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
   for(const [k, b] of Object.entries(R.calib)){ out.push('', `Calibration, ${PRED[k]} (top ${BC.SB_CALIB_TOP} by projection, ${R.predSlates[k]} slates): bucket | lineups | real avg | real<=5 | real 10+`);
     b.forEach((q,j)=>{ if(q.n) out.push(`  ${bucketTxt(BC.SB_BUCKETS[j])} | ${q.n} | ${(q.sum/q.n).toFixed(1)} | ${Math.round(q.le5/q.n*100)}% | ${Math.round(q.ge10/q.n*100)}%`); }); }
+  if(R.pat && R.pat.slates){ const {base, rows} = patRows(R), P = R.pat;
+    out.push('', `PATTERNS (each slate's biggest contest, every pool lineup; low dupe = <=${BC.SB_LOW} copies, did well = top 1%): lowWin ${P.counts.lowWin}, highWin ${P.counts.highWin}, lowRest ${P.counts.lowRest}, highRest ${P.counts.highRest}. Base low-dupe top1 per 1000: ${per1k(base)}`);
+    out.push('Avg pool percentile: column | low-dupe top1 | duped top1 | low-dupe missed | duped missed | top10% lowWin/1000 | top10% <=5 share | bottom10% lowWin/1000 | bottom10% <=5 share');
+    for(const r of rows.filter(r=>r.lw!=null && r.lr!=null).sort((a,b)=>Math.abs(b.lw-b.lr)-Math.abs(a.lw-a.lr))) out.push(`  ${r.k} | ${pc0(r.lw)} | ${pc0(r.hw)} | ${pc0(r.lr)} | ${pc0(r.hr)} | ${per1k(r.top)} | ${r.topLow==null?'-':Math.round(r.topLow*100)+'%'} | ${per1k(r.bot)} | ${r.botLow==null?'-':Math.round(r.botLow*100)+'%'}`); }
   out.push('', 'Correlation with real copies:'); for(const [k, v] of Object.entries(R.rho).map(([k, v])=>[k, v.reduce((a,b)=>a+b,0)/v.length]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]))) out.push(`  ${k}: ${v.toFixed(3)}`);
   const groups = [['all','all'],['DK','all'],['FD','all']].concat(BC.SIZES.map(([g])=>['all', g]));
   const nAll = sbView(R, 'all', 'all', meth).any.length;

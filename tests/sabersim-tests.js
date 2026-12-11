@@ -42,4 +42,5 @@ t('combo ids', JSON.stringify(B.sbComboOf('Proj Score|own|5'))==='{"metric":"Pro
 { const S = {sb:{contests:[{name:'NFL Showdown $20 Spy', dupes:'a'}, {name:'NFL Showdown $3 Flea Flicker', dupes:'b'}], cols:{a:[1], b:[2]}}};
   const m = B.sbSimColumn(S, {name:'NFL Showdown $3 Flea Flicker (MIN @ NE)'});
   t('Sim Dupes column: closest contest name', m && m.name==='NFL Showdown $3 Flea Flicker', m); }
+t('pool percentiles (ties averaged, NaN kept)', [...B.sbPctl([3,1,2,NaN,2])].map(x=>isNaN(x)?'n':x).join()==='100,0,50,n,50');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
