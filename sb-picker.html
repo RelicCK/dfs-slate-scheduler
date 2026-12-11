@@ -162,8 +162,12 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
   </section>
 
   <section class="card" id="expCard" hidden>
-    <h3>4. Exposures vs projected ownership</h3>
-    <div class="row"><label class="small">Entries <select id="expView"></select></label><label class="small"><input type="checkbox" id="expAll"> Show players you don't have</label></div>
+    <h3>4. Your lineups</h3>
+    <div class="row"><label class="small">Entries <select id="expView"></select></label></div>
+    <h4 style="margin:12px 0 4px">Lineup numbers <span class="muted tiny" style="font-weight:400">your picks vs the whole SaberSim pool</span></h4>
+    <div id="statOut"></div>
+    <h4 style="margin:14px 0 4px">Exposures vs projected ownership</h4>
+    <label class="small"><input type="checkbox" id="expAll"> Show players you don't have</label>
     <div id="expOut"></div>
     <div class="note">Exposure = share of your lineups with the player at captain (or in a flex slot). Projected own = SaberSim's CPT own (or FLEX own) from the projections file. Diff = your exposure minus projected, in points: green over the field, red under. Click a column header to sort.</div>
   </section>
@@ -173,7 +177,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=3"></script>
 <script src="js/backtest-core.js?v=27"></script>
-<script src="js/sb-picker-core.js?v=3"></script>
+<script src="js/sb-picker-core.js?v=4"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -253,6 +257,7 @@ function renderExp(){
   $('expView').innerHTML = groups.map(g=>`<option value="${esc(g.id)}">${esc(g.label)} (${g.picks.length})</option>`).join('');
   $('expView').value = groups.some(g=>g.id===cur) ? cur : 'all';
   const E = SP.exposures(S, groups), v = $('expView').value;
+  renderStats(v==='all' ? RES.contests : RES.contests.filter(c=>c.id===v));
   if(!S.own) $('expOut').innerHTML = '<div class="small warn" style="margin-top:6px">Add the SaberSim projections to compare with projected ownership.</div>';
   const f = x => x==null ? '–' : x.toFixed(x>0 && x<10 ? 1 : 0)+'%';
   const dc = x => x==null ? '' : x >= 0.05 ? 'good' : x <= -0.05 ? 'warn' : '';
@@ -270,6 +275,13 @@ function renderExp(){
   $('expOut').innerHTML = (S.own ? '' : $('expOut').innerHTML) + h;
   $('expOut').querySelectorAll('th[data-k]').forEach(t=>t.onclick = ()=>{ const st = EXP_SORT[t.dataset.slot], k = t.dataset.k;
     if(st.k===k) st.dir = -st.dir; else { st.k = k; st.dir = k==='name' ? 1 : -1; } renderExp(); });
+}
+// min / avg / max of every per-lineup number, picks vs pool
+function renderStats(cs){
+  const T = SP.lineupStats(S, cs);
+  const fmt = (label, x) => x==null || !isFinite(x) ? '–' : /Salary/.test(label) ? Math.round(x).toLocaleString() : Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(2);
+  const cell = (r, side, k) => `<td class="n">${r[side] ? (k==='avg' ? '<b>' : '')+fmt(r.label, r[side][k])+(k==='avg' ? '</b>' : '') : '–'}</td>`;
+  $('statOut').innerHTML = `<div class="tw"><table><thead><tr><th></th><th class="n">Picks min</th><th class="n">Picks avg</th><th class="n">Picks max</th><th class="n">Pool min</th><th class="n">Pool avg</th><th class="n">Pool max</th></tr></thead><tbody>${T.map(r=>`<tr><td>${esc(r.label)}</td>${cell(r,'picks','min')}${cell(r,'picks','avg')}${cell(r,'picks','max')}${cell(r,'pool','min')}${cell(r,'pool','avg')}${cell(r,'pool','max')}</tr>`).join('')}</tbody></table></div>`;
 }
 $('expView').onchange = renderExp; $('expAll').onchange = renderExp;
 $('dl').onclick = ()=>{ if(!RES) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([RES.upload.csv], {type:'text/csv'}));

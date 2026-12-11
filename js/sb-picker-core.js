@@ -100,6 +100,27 @@ function exposures(S, groups){
   return {cols, rows};
 }
 
-const api = {exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
+/* Per-lineup numbers of the picks next to the pool: min / avg / max of each column.
+   contests = [{name, field, res}] (one view: one contest or all). Columns tied to a contest (predicted copies,
+   the contest's own SaberSim columns) use each pick's own contest; the pool side pools every contest's whole pool. */
+const STAT_COLS = ['Proj Score','25th','50th','75th','85th','95th','99th','Salary','Ownership','Geomean','CASH','Single Game','Saber Score'];
+const CONTEST_STATS = [['roi','Your contest: ROI'], ['dupes','Your contest: Sim Dupes'], ['win','Your contest: Win Rate'], ['cash','Your contest: Cash Rate']];
+function lineupStats(S, contests){
+  const sb = S.sb, out = [];
+  const st = vals => { let n = 0, sum = 0, lo = Infinity, hi = -Infinity; for(const v of vals){ if(isNaN(v)) continue; n++; sum += v; if(v<lo) lo = v; if(v>hi) hi = v; } return n ? {n, min: lo, avg: sum/n, max: hi} : null; };
+  const row = (label, pickVals, poolVals) => { const a = st(pickVals), b = st(poolVals); if(a || b) out.push({label, picks: a, pool: b}); };
+  const allPicks = contests.flatMap(c=>c.res.picks);
+  for(const k of STAT_COLS){ const v = sb.cols[k]; if(!v) continue; row(k==='Proj Score' ? 'Projection' : k==='Ownership' ? 'Ownership (sum %)' : k==='Geomean' ? 'Geomean ownership' : k, allPicks.map(r=>v[r.i]), v); }
+  // predicted copies: field x product of ownership, per contest
+  if(S.own){ const pk = [], pl = [];
+    for(const c of contests){ if(!(c.field>0)) continue; const v = PC.projCopies(sb, S.ent, S.own, c.field); if(!v) continue; for(const r of c.res.picks) pk.push(v[r.i]); for(const x of v) pl.push(x); }
+    if(pk.length) row('Predicted copies (ownership)', pk, pl); }
+  for(const [stt, label] of CONTEST_STATS){ const pk = [], pl = [];
+    for(const c of contests){ const cc = closestContest(sb, c.name), col = cc && cc[stt] && sb.cols[cc[stt]]; if(!col) continue; for(const r of c.res.picks) pk.push(col[r.i]); for(const x of col) pl.push(x); }
+    if(pk.length) row(label, pk, pl); }
+  return out;
+}
+
+const api = {lineupStats, exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
 if(isNode) module.exports = api; else root.SbPickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
