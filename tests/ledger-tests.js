@@ -91,4 +91,7 @@ t('extras: n caps the count', L.pickExtras(grp, ['10'], ['$5'], 2).length===2);
   t('filled entries file = played lineups, empty = initial', !!L.setEntryIds(played) && !L.setEntryIds(initial));
   localStorage.removeItem('simSavantPaused');
 }
+{ const head = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,,Proj Score,Ownership,Salary,Sim Optimals,Geomean,Saber Score\n', row = '1,2,3,4,5,6,,90,100,50000,1,2,3\n';
+  t('SaberSim row count (blank lines skipped)', L.sbRowCount(head+row.repeat(33)+'\n,,,\n')===33);
+  t('a few hundred lineups = played, 5,000 = pool', L.sbRowCount(head+row.repeat(33)) <= L.SB_PLAYED_MAX && L.sbRowCount(head+row.repeat(5000)) > L.SB_PLAYED_MAX); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
