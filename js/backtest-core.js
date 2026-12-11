@@ -433,10 +433,47 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics){
   }
   return out;
 }
+/* Patterns: which pool columns set apart low-dupe lineups that did well. One contest per slate (the biggest field,
+   where dupes matter). Every pool lineup gets its real copies, points and finish; "did well" = a top 1% finish,
+   "low dupe" = at most SB_LOW copies. Columns are turned into percentiles within the slate's pool (100 = highest value)
+   so slates compare. Post-game columns (Actual) are left out. Returns sums per group and, per column, how often the
+   top / bottom 10% of the pool by it were low-dupe top 1% finishes. */
+const SB_LOW = 5;
+const SB_GROUPS = ['lowWin','highWin','lowRest','highRest'];
+function sbPctl(v){ const idx = []; for(let i=0;i<v.length;i++) if(!isNaN(v[i])) idx.push(i); idx.sort((a,b)=>v[a]-v[b]);
+  const out = new Float64Array(v.length).fill(NaN), n = idx.length; for(let s=0;s<n;){ let e = s; while(e+1<n && v[idx[e+1]]===v[idx[s]]) e++; const p = n>1 ? (s+e)/2/(n-1)*100 : 50; for(let q=s;q<=e;q++) out[idx[q]] = p; s = e+1; } return out; }
+function sbColumns(S, C){
+  const out = [];
+  for(const [k, v] of Object.entries(S.sb.cols)){ if(/^actual$/i.test(k)) continue; let lo = Infinity, hi = -Infinity; for(const x of v){ if(!isNaN(x)){ if(x<lo) lo=x; if(x>hi) hi=x; } } if(hi > lo) out.push([k, v]); }
+  if(S.own && C){ const p = PC.projCopies(S.sb, S.ent, S.own, C.std.entries.length); if(p) out.push(['Predicted copies (ownership)', p]); }
+  return out;
+}
+function sbPatterns(S, C){
+  const R = sbReal(S, C), n = S.sb.rows.length, field = C.std.entries.length, cut = Math.max(1, Math.floor(field*0.01));
+  const grp = new Array(n), counts = {lowWin:0, highWin:0, lowRest:0, highRest:0};
+  for(let i=0;i<n;i++){ const p = R.pts[i]; if(!Number.isFinite(p)){ grp[i] = null; continue; } const rk = DC.rankFor(p, C.A.desc), win = rk!=null && rk<=cut, low = R.copies[i] <= SB_LOW;
+    grp[i] = (low ? 'low' : 'high')+(win ? 'Win' : 'Rest'); counts[grp[i]]++; }
+  const cols = {};
+  for(const [k, v] of sbColumns(S, C)){ const pc = sbPctl(v), sums = {lowWin:0, highWin:0, lowRest:0, highRest:0}, ns = {lowWin:0, highWin:0, lowRest:0, highRest:0};
+    const dec = {top:{n:0, low:0, lowWin:0}, bot:{n:0, low:0, lowWin:0}};
+    for(let i=0;i<n;i++){ const g = grp[i], x = pc[i]; if(!g || isNaN(x)) continue; sums[g] += x; ns[g]++;
+      const d = x >= 90 ? dec.top : x <= 10 ? dec.bot : null; if(d){ d.n++; if(g[0]==='l'){ d.low++; if(g==='lowWin') d.lowWin++; } } }
+    cols[k] = {sums, ns, dec}; }
+  return {counts, cols, contest: C.name, field};
+}
+// every pool lineup with its real result in one contest, for the CSV download (top `limit` by projection + every top 1% finish)
+function sbLineupRows(S, C, limit){
+  const R = sbReal(S, C), field = C.std.entries.length, cut = Math.max(1, Math.floor(field*0.01)), cols = sbColumns(S, C), names = S.ent.idName;
+  const keep = new Set(sbSorted(S, 'Proj Score').slice(0, limit||2000).map(r=>r.i)), out = [];
+  for(const r of S.sb.rows){ const p = R.pts[r.i], rk = Number.isFinite(p) ? DC.rankFor(p, C.A.desc) : null;
+    if(!keep.has(r.i) && !(rk!=null && rk<=cut)) continue;
+    out.push({players: r.ids.map(id=>names.get(id) || id), copies: R.copies[r.i], points: p, rank: rk, finishPct: rk==null ? null : rk/field*100, top1: rk!=null && rk<=cut, vals: cols.map(([, v])=>v[r.i])}); }
+  return {cols: cols.map(([k])=>k), slots: S.sb.slots, rows: out};
+}
 const sbComboOf = id => { const [metric, pred, lim] = id.split('|'); return {metric, pred: pred==='-' ? null : pred, limit: lim==='' ? null : Number(lim)}; };
 
 /* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
 const DUPE_CAPS = [20, 10, 5, 3, 2, 1];
-const api = {sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {sbPatterns, sbLineupRows, sbPctl, SB_LOW, SB_GROUPS, sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
