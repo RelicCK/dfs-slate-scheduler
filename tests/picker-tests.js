@@ -210,6 +210,17 @@ if(process.argv[4]){
   const so = P.parseProjections(csv([['Name','DFS ID','FLEX Own','CPT Own'],['a','1','80','40'],['b','2','20','2'],['c','3','10','5']]), id=>id);
   const st = P.ownStats(sp, id=>id, so);
   t('showdown product uses CPT own for the captain', Math.abs(st.prod[0]-Math.log(.4*.2*.1))<1e-9 && Math.abs(st.prod[1]-Math.log(.02*.8*.1))<1e-9); }
+// max projected copies (dupe cap): field x product of ownerships
+{ const sp = P.parsePool(csv([['CPT','FLEX','FLEX','Proj','Top 1%'], ['1','2','3','1','5%'], ['2','1','3','1','4%'], ['3','1','2','1','3%']]));
+  const so = P.parseProjections(csv([['Name','DFS ID','FLEX Own','CPT Own'],['a','1','80','40'],['b','2','20','2'],['c','3','10','5']]), P.identity(sp, null).key);
+  const pc = P.projCopies(sp, null, so, 10000); // .4*.2*.1*1e4 = 80, .02*.8*.1*1e4 = 16, .05*.8*.2*1e4 = 80
+  t('projected copies = field x product own', Math.abs(pc[0]-80)<1e-6 && Math.abs(pc[1]-16)<1e-6 && Math.abs(pc[2]-80)<1e-6, [...pc]);
+  let rd = P.pick(sp, null, {n:3, quality:0, capPct:100, playerPct:100, uniques:0, own:so, maxDupes:20, dupeField:10000});
+  t('dupe cap keeps only lineups projected at or under the cap', rd.picks.map(x=>x.i).join()==='1' && rd.dupeOut===2 && rd.maxDupes===20, [rd.picks.map(x=>x.i), rd.dupeOut]);
+  rd = P.pick(sp, null, {n:3, quality:0, capPct:100, playerPct:100, uniques:0, own:so, maxDupes:20, dupeField:1000});
+  t('smaller field, same cap: all 3 fit', rd.picks.length===3 && rd.dupeOut===0);
+  rd = P.pick(sp, null, {n:3, quality:0, capPct:100, playerPct:100, uniques:0, maxDupes:20, dupeField:10000});
+  t('no projections: dupe cap off and flagged', rd.picks.length===3 && rd.dupeOff===true && rd.maxDupes==null); }
 // min salary is typed on the DK scale and scaled to the site's salary cap
 const fdPool = {rows:[{sal:59800},{sal:53100}]}, bigPool = {rows:[{sal:61500}]};
 t('min salary: DK as typed, FD x1.2 ($45,000 -> $54,000), FD NHL x1.1, off stays off, cap follows a pool above the table',
