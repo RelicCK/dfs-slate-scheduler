@@ -169,7 +169,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=2"></script>
 <script src="js/ledger.js?v=21"></script>
-<script src="js/backtest-core.js?v=24"></script>
+<script src="js/backtest-core.js?v=25"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -224,7 +224,7 @@ const SB_UNPLAYED = 20; // lineups per contest you didn't enter ("your entries" 
 const PRED = {own:'predicted copies (ownership)', sim:'SaberSim Sim Dupes', real:'real copies (hindsight)'};
 const PRED_SHORT = {own:'own-predicted', sim:'Sim Dupes', real:'real (hindsight)'};
 const sbMetricName = (k, labels) => (labels && labels[k]) || ((window.SaberSimCore.METRIC_COLS.find(x=>x[0]===k)||[])[1]) || k;
-const comboTxt = (c, L) => sbMetricName(c.metric, L)+(c.pred ? ` · ${PRED_SHORT[c.pred]} ≤ ${c.limit}` : ' · no dupe limit');
+const comboTxt = (c, L) => sbMetricName(c.metric, L)+(c.pred ? ` · ${PRED_SHORT[c.pred]} ≤ ${c.limit}` : ' · no dupe limit')+(c.sal ? ` · salary top ${BC.SB_SAL_TOP}%` : '');
 const bucketTxt = ([lo, hi]) => hi===Infinity ? lo+'+' : lo===0 ? 'under '+hi : lo+' to '+hi;
 $('sbRun').onclick = async ()=>{
   if(busy) return; busy = true; $('sbRun').disabled = true;
@@ -276,9 +276,9 @@ $('sbRun').onclick = async ()=>{
 // the study limited to a site / contest size; reference = your real entries
 function sbView(R, site, size, meth){
   const keep = rows => rows.filter(x=>(site==='all' || x.site===site) && (size==='all' || x.size===size));
-  const base = R.results.find(x=>!x.c.pred), any = base ? keep(base.rows) : [];
+  const base = R.results.find(x=>!x.c.pred && !x.c.sal), any = base ? keep(base.rows) : [];
   // reference: your real entries when you played every contest in view, else the top lineups by projection (no limit)
-  const played = any.length && any.every(x=>x.played && x.played.n), projBase = R.results.find(x=>!x.c.pred && x.c.metric==='Proj Score') || base;
+  const played = any.length && any.every(x=>x.played && x.played.n), projBase = R.results.find(x=>!x.c.pred && !x.c.sal && x.c.metric==='Proj Score') || base;
   const refRows = played ? any.map(x=>({...x, picker: x.played})) : keep(projBase.rows), youAgg = BC.slateAgg(refRows), you = BC.aggStats(youAgg, youAgg);
   const refName = played ? 'your real entries' : 'top lineups by projection (no limit)', refShort = played ? 'you' : 'proj';
   const all = R.results.map(Q=>{ const rows = keep(Q.rows), agg = BC.slateAgg(rows); let p = 0, pb = 0; for(const x of rows){ p += x.picker.proj||0; pb += x.picker.projBest||0; }
@@ -286,9 +286,10 @@ function sbView(R, site, size, meth){
   const sc = c => BC.scoreOf(c.st, meth); all.sort((a,b)=>sc(b)-sc(a));
   const real = all.filter(c=>c.c.pred!=='real'); // what you could actually play (no hindsight)
   const H = BC.holdout(real, youAgg, meth, null);
-  const limited = real.filter(c=>c.c.pred), H2 = BC.holdout(limited, youAgg, meth, null);
+  const limited = real.filter(c=>c.c.pred || c.c.sal), H2 = BC.holdout(limited, youAgg, meth, null);
   return {site, size, meth, any, you, youAgg, all, real, limited, H, H2, played, refName, refShort};
 }
+const limSort = (a,b)=>((a.c.sal?1:0)-(b.c.sal?1:0)) || ((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit);
 const lossTxt = st => st.projLoss==null ? '–' : (st.projLoss*100).toFixed(1)+'%';
 function renderSb(){
   if(!SBR) return;
@@ -297,7 +298,7 @@ function renderSb(){
   const row = (name, st) => `<tr><td>${name}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${st.slatesOf ? st.slatesBeat+'/'+st.slatesOf : '–'}</td><td class="n">${st.top1}</td><td class="n">${cpy(st)}</td><td class="n">${hvy(st)}</td><td class="n">${st.projLoss===undefined ? '–' : lossTxt(st)}</td></tr>`;
   const head = first => `<thead><tr><th>${first}</th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n" title="Slates where it beat the reference: your real entries, or the top lineups by projection when you didn't play every contest">Slates beat ref.</th><th class="n">Top 1%</th><th class="n" title="Other entries in the contest with exactly the same lineup">Avg copies</th><th class="n">With ${BC.HEAVY}+ copies</th><th class="n" title="How much lower the picks' projection is than the top lineups by projection (the cost of skipping duped lineups)">Proj. given up</th></tr></thead>`;
   const nSl = new Set(V.any.map(x=>x.slate)).size, top = V.limited[0];
-  const free = top && V.real.find(c=>!c.c.pred && c.c.metric===top.c.metric);
+  const free = top && V.real.find(c=>!c.c.pred && !c.c.sal && c.c.metric===top.c.metric);
   let h = `<div class="verdict ${V.H2.slates>=2 && V.H2.roi > V.H2.def.roi ? 'switch' : 'keep'}"><div class="vh">${esc(R.sport)} showdown, ${V.any.length} contest${V.any.length===1?'':'s'} on ${nSl} slate${nSl===1?'':'s'}</div><ul>`;
   if(top) h += `<li>Best low-dupe setting: <b>${esc(comboTxt(top.c, L))}</b>: ${pct(top.st.roi)} ROI (${pct(top.st.trim)} without its best contest), ${cpy(top.st)} copies per lineup, ${lossTxt(top.st)} projection given up.${free ? ` The same column with no limit: ${pct(free.st.roi)} ROI, ${cpy(free.st)} copies.` : ''} ${V.played ? 'You' : 'Top by projection'}: ${pct(V.you.roi)}, ${cpy(V.you)} copies.</li>`;
   h += `<li>${V.H2.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : `Holdout (choose the best low-dupe setting on the other slates, play it on the slate left out): <b class="${cls(V.H2.roi)}">${pct(V.H2.roi)}</b> vs <b class="${cls(V.H2.def.roi)}">${pct(V.H2.def.roi)}</b> for ${esc(V.refName)}, better on ${V.H2.beat} of ${V.H2.of} slates.`}</li></ul></div>`;
@@ -313,14 +314,14 @@ function renderSb(){
   h += `<h3 style="margin-top:16px">Which columns go with real copies <span class="muted tiny" style="font-weight:400">rank correlation, average over contests (+ = more copies)</span></h3><div class="tw"><table><thead><tr><th>Column</th><th class="n">Correlation with real copies</th><th class="n">Contests</th></tr></thead><tbody>${rh.map(([k, v, n])=>`<tr><td>${esc(k)}</td><td class="n">${v.toFixed(2)}</td><td class="n">${n}</td></tr>`).join('')}</tbody></table></div>`;
   h += patHtml(R);
   // 2. the cost of low-dupe lineups, on the best low-dupe setting's column
-  if(top){ const m = top.c.metric, rows = V.all.filter(c=>c.c.metric===m).sort((a,b)=>((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit));
-    h += `<h3 style="margin-top:16px">Low-dupe lineups: what they cost <span class="muted tiny" style="font-weight:400">ranked by ${esc(sbMetricName(m, L))}, top lineups that pass the limit</span></h3><div class="tw"><table>${head('Limit')}<tbody>${rows.map(c=>row(c.c.pred ? `${esc(PRED_SHORT[c.c.pred])} ≤ ${c.c.limit}` : 'no limit', c.st)).join('')}${V.played ? row('<b>You</b> <span class="tiny">your real entries</span>', V.you) : ''}</tbody></table></div>
+  if(top){ const m = top.c.metric, rows = V.all.filter(c=>c.c.metric===m).sort(limSort);
+    h += `<h3 style="margin-top:16px">Low-dupe lineups: what they cost <span class="muted tiny" style="font-weight:400">ranked by ${esc(sbMetricName(m, L))}, top lineups that pass the limit</span></h3><div class="tw"><table>${head('Limit')}<tbody>${rows.map(c=>row((c.c.pred ? `${esc(PRED_SHORT[c.c.pred])} ≤ ${c.c.limit}` : 'no limit')+(c.c.sal ? ` <span class="tiny">+ salary top ${BC.SB_SAL_TOP}%</span>` : ''), c.st)).join('')}${V.played ? row('<b>You</b> <span class="tiny">your real entries</span>', V.you) : ''}</tbody></table></div>
       <div class="note">"real (hindsight)" filters on the copies each lineup really had: the best any dupe predictor could do. If it isn't better than "no limit", avoiding dupes doesn't pay on these slates.</div>`; }
   // 3. all playable settings
   h += `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">column · dupe limit, no hindsight</span></h3><div class="tw"><table>${head('Setting')}<tbody>${V.real.slice(0, 15).map((c,i)=>row((i+1)+'. '+esc(comboTxt(c.c, L)), c.st)).join('')}</tbody></table></div>`;
   h += `<div class="row" style="margin-top:12px"><button class="sm primary" id="sbCopy">Copy results</button><button class="sm" id="sbDl" title="Every slate's biggest contest: the top 2,000 pool lineups by projection plus every top 1% finish, with real copies, points, finish and all SaberSim columns">Download lineups CSV</button><span class="tiny muted" id="sbCopyMsg"></span></div>`;
   if(R.notes.length) h += `<details class="more"><summary>Notes (${R.notes.length})</summary><div class="small">${R.notes.map(esc).join('<br>')}</div></details>`;
-  h += `<div class="note">Every setting plays the top lineups by one SaberSim column (no captain or player caps), skipping lineups predicted over the limit, with as many lineups per contest as the Lineups box says. Predicted copies (ownership) = field size x the product of the players' SaberSim ownership (captain ownership for the captain). Sim Dupes = SaberSim's own column, for the contest you added in SaberSim whose name is closest. ROI = estimated payout / fees - 1 (13% rake model). Proj. given up = how much lower the picks' projection is than the same number of top lineups by projection.</div>`;
+  h += `<div class="note">Every setting plays the top lineups by one SaberSim column (no captain or player caps), skipping lineups predicted over the limit (and, for the "+ salary top 30%" rows, lineups outside the pool's top 30% by salary, i.e. near the cap), with as many lineups per contest as the Lineups box says. Predicted copies (ownership) = field size x the product of the players' SaberSim ownership (captain ownership for the captain). Sim Dupes = SaberSim's own column, for the contest you added in SaberSim whose name is closest; the pattern table folds that contest's ROI / Sim Dupes / Win Rate / Cash Rate into the "Your contest" rows. ROI = estimated payout / fees - 1 (13% rake model). Proj. given up = how much lower the picks' projection is than the same number of top lineups by projection.</div>`;
   $('sbout').innerHTML = h;
   $('sbDl').onclick = ()=>saveFile(lineupsCsv(R), `sabersim-lineups-${R.sport.toLowerCase()}-${new Date().toISOString().slice(0,10)}.csv`, 'text/csv');
   $('sbCopy').onclick = async ()=>{ const t = sbText(), ok = await copyText(t); $('sbCopyMsg').innerHTML = ok ? `<span class="good">Copied (${t.split('\n').length} lines). Paste it into the chat.</span>` : `<span class="warn">Couldn't copy automatically.</span><textarea class="exptxt" readonly>${esc(t)}</textarea>`; };
@@ -382,7 +383,7 @@ function sbText(){
     if(V.H2.slates>=2) out.push(`Holdout (low-dupe settings only): ${p0(V.H2.roi)} vs ref ${p0(V.H2.def.roi)}, better on ${V.H2.beat}/${V.H2.of} slates`);
     const top = V.limited[0];
     if(top){ out.push(`Cost of the limit on ${sbMetricName(top.c.metric, L)}:`);
-      for(const c of V.all.filter(c=>c.c.metric===top.c.metric).sort((a,b)=>((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit))) out.push(`  - ${c.c.pred ? PRED_SHORT[c.c.pred]+' <= '+c.c.limit : 'no limit'}: ${s(c.st)}`); }
+      for(const c of V.all.filter(c=>c.c.metric===top.c.metric).sort(limSort)) out.push(`  - ${c.c.pred ? PRED_SHORT[c.c.pred]+' <= '+c.c.limit : 'no limit'}${c.c.sal ? ' + salary top '+BC.SB_SAL_TOP+'%' : ''}: ${s(c.st)}`); }
     out.push('Top settings:'); V.real.slice(0, size==='all' && site==='all' ? 15 : 5).forEach((c,i)=>out.push(`  ${i+1}. ${comboTxt(c.c, L)} | ${s(c.st)}`));
   }
   if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n));
