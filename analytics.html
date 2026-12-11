@@ -136,7 +136,7 @@ details.exp>summary{cursor:pointer;color:var(--muted);font-size:13px}
 <main>
   <header class="hdr">
     <div class="top">
-      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html" class="on" aria-current="page">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a></nav>
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html" class="on" aria-current="page">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html">SaberSim</a></nav>
 <script>/* Bankroll tab pulses until yesterday's balances are entered */
 function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
@@ -192,6 +192,6 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-sync.js"></script>
 <script src="js/analytics-ui.js"></script>
 <script src="js/sabersim-core.js?v=1"></script>
-<script src="js/ledger.js?v=18"></script>
+<script src="js/ledger.js?v=19"></script>
 </body>
 </html>

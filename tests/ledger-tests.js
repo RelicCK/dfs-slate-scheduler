@@ -67,4 +67,28 @@ t('extras: n caps the count', L.pickExtras(grp, ['10'], ['$5'], 2).length===2);
   d = L.dueList({slates:{k:{...rec, date:'2026-11-25'}}}, today);
   t('extras stop being asked for after the DK window', d.length===0 || !d[0].open.some(c=>c.extra), d);
 }
+{ const today = '2026-12-12', sd = {site:'DK', date:'2026-12-10', games:['MIN@NE'], contests:{'10':{id:'10', entries:['e1'], result:{hash:'x'}, skip:0}}};
+  localStorage.removeItem('simSavantPaused');
+  t('Sim Savant paused by default', L.ssPaused()===true);
+  let d = L.dueList({slates:{k:sd}}, today);
+  t('paused: Picker ledger asks for no Sim Savant sets', d.length===0, d);
+  d = L.sbDueList({slates:{k:sd}}, today);
+  t('SaberSim tab asks for entries + the three SaberSim files', d.length===1 && d[0].missing.join()==='entries,sb_pool,sb_proj,sb_played' && !d[0].open.length, d);
+  d = L.sbDueList({slates:{k:{...sd, files:{entries:{}, sb_pool:{}, sb_proj:{}, sb_played:{}}}}}, today);
+  t('SaberSim: all five kept = done', d.length===0, d);
+  d = L.sbDueList({slates:{k:{...sd, files:{entries:{}, sb_pool:{}, sb_proj:{}, sb_played:{}}, contests:{...sd.contests, '11':{id:'11', entries:['e2'], result:null, skip:0}}}}}, today);
+  t('SaberSim: missing standings keep it due', d.length===1 && d[0].open.length===1 && !d[0].missing.length, d);
+  d = L.sbDueList({slates:{k:{...sd, sbSkip: 1}}}, today);
+  t('SaberSim: skipped files stop the ask', d.length===0, d);
+  d = L.sbDueList({slates:{k:{...sd, games:['A@B','C@D']}}}, today);
+  t('SaberSim: classic slates not asked', d.length===0, d);
+  localStorage.setItem('simSavantPaused', 'false');
+  d = L.dueList({slates:{k:sd}}, today);
+  t('on: Sim Savant sets asked again', d.length===1 && d[0].setsMissing.length>0, d);
+  t('SaberSim lineups kind', L.SB_KINDS.join()==='sb_pool,sb_proj,sb_played');
+  const played = 'Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX,FLEX,FLEX,FLEX,FLEX\n4900000001,$5 GPP,187000001,$5,Justin Jefferson (40000001),A (40000002),B (40000003),C (40000004),D (40000005),E (40000006)';
+  const initial = 'Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX,FLEX,FLEX,FLEX,FLEX,,Instructions,Position,Name + ID,Name,ID\n4900000001,$5 GPP,187000001,$5,,,,,,,,1. Edit,CPT,Justin Jefferson (40000001),Justin Jefferson,40000001';
+  t('filled entries file = played lineups, empty = initial', !!L.setEntryIds(played) && !L.setEntryIds(initial));
+  localStorage.removeItem('simSavantPaused');
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

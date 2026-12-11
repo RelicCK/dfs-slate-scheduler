@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaberSim · DFS</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:600px){.apptabs a{font-size:14px;padding:5px 6px}}
+@media (max-width:480px){.apptabs{max-width:100%;overflow-x:auto;scrollbar-width:none;gap:0}.apptabs a{font-size:11px;padding:5px 3px}}
+@media (max-width:385px){.apptabs a{font-size:10.5px;padding:4px 2px}}
+/* wide screens: tab bar sits top-left like the other pages; content stays a readable width under it */
+@media (min-width:1000px){main{max-width:none;padding:14px 24px 60px}.hdr{margin:-14px -24px 12px;padding:12px 24px 8px}main>:not(.hdr){max-width:1100px}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button.sm{padding:4px 9px;font-size:13px}
+input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.warn{color:var(--warn)}.good{color:var(--good)}
+.upl{display:flex;align-items:center;gap:8px;min-width:0;border:1px dashed var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px}
+.upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
+.upl .fn{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upl b{font-size:13px;flex:none;width:62px}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+input.lim{width:58px;padding:3px 5px;font-size:13px;text-align:right}
+input.lim.set{border-color:var(--accent);background:var(--soft)}
+td.capped{color:var(--warn)}
+@media (max-width:600px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.over main{outline:3px dashed var(--accent);outline-offset:-6px}
+.msg{font-size:13px;margin-top:8px}.msg:empty{display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
+.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media (max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.tw{overflow:auto;max-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted);font-weight:600;border-top:none;box-shadow:inset 0 -1px 0 var(--line);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 90px 52px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t{height:9px;background:var(--soft);border-radius:5px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+.gbox{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.gbox summary,details.more summary{cursor:pointer;font-size:14px;font-weight:600}
+.gbox .opts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+input[type=text]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+input.bad{border-color:var(--warn)}
+.m3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:760px){.m3{grid-template-columns:minmax(0,1fr)}}
+.mcol{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.mcol.on{border-color:var(--accent)}
+.mcol .mh{font-weight:700;font-size:13.5px}
+.mcall{font-size:13px;font-weight:600;margin-top:4px}.mcall.switch{color:var(--good)}.mcall.few{color:var(--warn)}
+.mcol ol{margin:6px 0 0;padding-left:20px;font-size:12px}
+.mcol li{margin:4px 0}.mcol .mr{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.mcol .mr em{font-style:normal;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mcol li.star{background:var(--soft);border-radius:4px}
+textarea.exptxt{display:block;width:100%;height:220px;margin-top:6px;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px}
+details.more{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+details.more[open] summary{margin-bottom:8px}
+.verdict{margin-top:12px;border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:10px;padding:10px 12px;background:var(--card)}
+.verdict.switch{border-left-color:var(--good)}.verdict.keep,.verdict.same{border-left-color:var(--accent)}.verdict.few{border-left-color:var(--amber)}
+.verdict .vh{font-size:16px;font-weight:700}
+.verdict .vset{margin-top:6px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.verdict ul{margin:8px 0 0;padding-left:18px;font-size:13px}.verdict li{margin:3px 0}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+tr.hi td{background:var(--soft)}tr.ref td{color:var(--muted)}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+.lgs{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.lgdue{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:10px;padding:9px 11px;margin-top:4px}
+.lgdue .lgs:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.lgc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;padding:5px 0;font-size:13px}
+.lgc .lgn{min-width:0;flex:1 1 220px}
+a.fdbtn,a.fdbtn:visited{display:inline-block;background:var(--fd,#1493ff);color:#fff!important;border-radius:8px;padding:7px 12px;font-size:14px;font-weight:600;text-decoration:none}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sp{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.sp:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.sp h4{margin:0;font-size:14px}
+td.g1{font-weight:600}
+td.g2{padding-left:20px}
+.pos{color:var(--good)}.neg{color:var(--warn)}
+td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
+.prog{height:6px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;background:var(--accent);width:0}
+.nw{white-space:nowrap}
+.runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
+
+.chip{font-size:12px;padding:3px 7px;border-radius:7px}
+.chip.ok{border-color:color-mix(in srgb,var(--good) 50%,var(--line));color:var(--good)}
+.chipw{display:inline-flex;align-items:center;gap:2px}
+.chipdl{font-size:13px;padding:2px 4px;text-decoration:none}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;font-size:14px;color:var(--muted);cursor:pointer}
+.drop.over{border-color:var(--accent);color:var(--accent)}
+.lgsite{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:5px;color:#fff}.lgsite.DK{background:var(--dk)}.lgsite.FD{background:var(--fd)}
+</style>
+</head>
+<body>
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html" class="on" aria-current="page">SaberSim</a></nav>
+<script>/* Bankroll tab pulses until yesterday's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
+markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
+    </div>
+    <div class="small muted statusline" id="status">SaberSim files for every showdown slate, and which SaberSim settings cut dupes without losing ROI.</div>
+  </header>
+
+  <section class="card" id="slCard">
+    <h3>Slates <span class="muted tiny" style="font-weight:400" id="slCount"></span></h3>
+    <div class="note" style="margin:0 0 8px">Each showdown slate keeps five files: the contest standings, your initial DK or FD entries file, the SaberSim projections, the SaberSim lineup pool, and the entries file with the SaberSim lineups you played. Standings and entries files are shared with the Picker's contest ledger. Sim Savant files are kept apart and not used here.</div>
+    <div class="drop" id="drop">Drop files here or tap to choose: any mix of standings (zip or CSV), entries files and SaberSim exports. Each goes to its slate by contest, entry or player IDs.</div>
+    <input type="file" id="file" multiple accept=".csv,.zip,text/csv,application/zip" hidden>
+    <div class="msg" id="slmsg"></div>
+    <div id="slDue"></div>
+    <div class="row small" style="margin-top:8px;gap:14px"><a href="#" id="slAll">Show all showdown slates</a></div>
+    <div id="slList"></div>
+    <div class="tiny muted" id="sync" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card" id="sbCard">
+    <h3>SaberSim analysis <span class="muted tiny" style="font-weight:400">showdown</span></h3>
+    <div class="small" id="sbData"></div>
+    <div class="row" style="margin-top:8px">
+      <label class="small">Sport <select id="sbSport"></select></label>
+      <label class="small">Site <select id="sbSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
+      <label class="small">Contest size <select id="sbSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
+      <label class="small">Lineups per contest <select id="sbMode"><option value="entries">Your entries (as you played)</option><option value="max">Contest max entries</option></select></label>
+      <label class="small">Rank by <select id="sbRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating you</option><option value="roi">Plain ROI</option></select></label>
+      <button class="primary" id="sbRun">Analyze</button>
+    </div>
+    <div class="prog" id="sbprog" hidden><i></i></div>
+    <div class="msg" id="sbmsg"></div>
+    <div id="sbout"></div>
+    <div class="note">Uses every showdown slate in your contest ledger that has a SaberSim lineup pool and finished standings. Add the files in the Slates box above. Every SaberSim column is tried as the ranking (best first; ownership lowest first), each with the Picker's rules: captain cap 25 / 50 / 100%, 0 / 1 / 2 uniques, and max projected copies off / 10 / 5 / 3 / 2 (needs the SaberSim projections file on the slate). The sport's other Picker defaults stay (player cap, field rule); the quality and Uniqueness floors are off (SaberSim has no Top 1% or Uniqueness). Your entries = each SaberSim setting replaces your real entries one for one, the same lineup count you played.</div>
+  </section>
+
+</main>
+
+<script src="js/dupe-core.js?v=24"></script>
+<script src="js/picker-core.js?v=37"></script>
+<script src="js/sabersim-core.js?v=1"></script>
+<script src="js/ledger.js?v=19"></script>
+<script src="js/backtest-core.js?v=21"></script>
+<script>
+const $ = id => document.getElementById(id), BC = window.BacktestCore;
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const textCache = new Map(), prepCache = new Map();
+async function text(f){
+  if(textCache.has(f.hash)) return textCache.get(f.hash);
+  const bytes = await Ledger.fileBytes(f);
+  const t = bytes[0]===0x50 && bytes[1]===0x4b ? (await Ledger.unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
+  textCache.set(f.hash, t); return t;
+}
+
+async function contestOf(c){
+  const k = 'c|'+c.result.hash+'|'+c.id+'|'+c.fee+'|'+c.entries.join(',');
+  if(!prepCache.has(k)) prepCache.set(k, BC.prepareContest(await text(c.result), c.result.name, c));
+  return prepCache.get(k);
+}
+
+const tick = () => new Promise(r=>setTimeout(r, 0));
+let busy = false;
+const pct = v => v==null || !isFinite(v) ? '–' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
+const cls = v => v==null ? '' : v>=0 ? 'pos' : 'neg';
+const methName = m => ({robust:'ROI without the best contest', slates:'slates beating the defaults', roi:'plain ROI'})[m] || m;
+const jackTag = st => st.jackpot >= 0.5 && st.pay > st.cost ? ` <span class="tag warn" title="Share of its payout from its single best contest">${Math.round(st.jackpot*100)}% from 1 contest</span>` : '';
+const cpy = st => st && st.avgCopies!=null ? st.avgCopies.toFixed(1) : '–', hvy = st => st && st.heavyShare!=null ? Math.round(st.heavyShare*100)+'%' : '–';
+const p0 = v => v==null || !isFinite(v) ? '-' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
+async function copyText(t){
+  try{ await navigator.clipboard.writeText(t); return true; }catch(e){}
+  const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+  let ok = false; try{ ok = document.execCommand('copy'); }catch(e){} document.body.removeChild(ta); return ok;
+}
+
+let SBR = null;
+function sbEligible(sport){
+  const L = Ledger.load(), out = [];
+  for(const [key, r] of Object.entries(L.slates)){ const res = Object.values(r.contests||{}).filter(c=>c.result);
+    if(!res.length || !(r.files||{}).sb_pool || Ledger.formatOf(r)!=='showdown' || (sport && r.sport && r.sport!==sport)) continue; out.push({key, r, res}); }
+  return out.sort((a,b)=>a.r.date<b.r.date?-1:a.r.date>b.r.date?1:0);
+}
+function renderSbData(){
+  const L = Ledger.load(), all = Object.values(L.slates).filter(r=>Ledger.formatOf(r)==='showdown' && Object.values(r.contests||{}).some(c=>c.result));
+  const have = all.filter(r=>(r.files||{}).sb_pool), sp = {}; for(const r of have) sp[r.sport||'?'] = (sp[r.sport||'?']||0)+1;
+  $('sbData').innerHTML = `<b>${have.length}</b> of ${all.length} showdown slates with standings have a SaberSim pool${have.length ? ' ('+Object.entries(sp).map(([k,v])=>esc(k)+' '+v).join(', ')+')' : ''}. ${have.filter(r=>(r.files||{}).sb_proj).length} also have SaberSim projections.`;
+  const cur = $('sbSport').value, sports = [...new Set(have.map(r=>r.sport).filter(Boolean))].sort();
+  $('sbSport').innerHTML = (sports.length ? sports : ['NFL','NBA']).map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
+  $('sbRun').disabled = !have.length;
+}
+const sbMetricName = (k, labels) => (labels && labels[k]) || ((window.SaberSimCore.METRIC_COLS.find(x=>x[0]===k)||[])[1]) || k;
+const sbRuleTxt = (r, labels) => `${sbMetricName(r.metric, labels)} · CPT ${r.cap}% · ${r.uniques} uniq · ${r.maxDupes==null ? 'no dupe cap' : 'max '+r.maxDupes+' copies'}`;
+$('sbRun').onclick = async ()=>{
+  if(busy) return; busy = true; $('sbRun').disabled = true;
+  const sport = $('sbSport').value, mode = $('sbMode').value, paused = true, bar = $('sbprog'), fill = bar.querySelector('i'); bar.hidden = false;
+  const say = (t, f) => { $('sbmsg').textContent = t; fill.style.width = (f*100)+'%'; };
+  try{
+    const list = sbEligible(sport), items = [], notes = [];
+    for(let i=0;i<list.length;i++){ const {key, r, res} = list[i]; say(`Loading ${r.label} (${r.date}, ${r.site})…`, i/list.length*0.15); await tick();
+      try{
+        const k = 'sb|'+r.files.sb_pool.hash+'|'+((r.files.entries||{}).hash||'')+'|'+((r.files.sb_proj||{}).hash||'')+'|'+(paused ? '' : (r.files.proj||{}).hash||'');
+        if(!prepCache.has(k)) prepCache.set(k, BC.prepareSaberSim({poolText: await text(r.files.sb_pool), poolName: r.files.sb_pool.name, entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.sb_proj ? await text(r.files.sb_proj) : '', altProjText: r.files.proj && !paused ? await text(r.files.proj) : '', sport: r.sport}));
+        const S = prepCache.get(k); if(S.skip){ notes.push(`${r.date} ${r.label}: skipped, ${S.skip}.`); continue; }
+        const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label}: standings unreadable.`); } }
+        const ss = null; // Sim Savant files are kept out of the SaberSim analysis
+        if(cs.length) items.push({key, r, S, cs, recs: Object.values(r.contests||{}), ss});
+        if(!S.own) notes.push(`${r.date} ${r.label}: no projections file, so the dupe cap and field rule are off there.`);
+      }catch(err){ console.error(err); notes.push(`${r.date} ${r.label}: ${err.message}`); }
+    }
+    if(!items.length){ $('sbmsg').textContent = 'No '+sport+' showdown slates with a SaberSim pool and standings yet.'; $('sbout').innerHTML = ''; return; }
+    // rankings every slate has (a column only some pools carry would be tested on fewer slates)
+    const labels = {}, cnt = new Map(); for(const it of items) for(const m of it.S.metrics){ labels[m.key] = m.label; cnt.set(m.key, (cnt.get(m.key)||0)+1); }
+    const metrics = [...cnt].filter(([, n])=>n===items.length).map(([k])=>k);
+    const tag = (it, x) => ({slate: it.key, key: it.key+'|'+x.C.id, site: it.r.site||'DK', size: BC.sizeOf(x.C), played: x.played, picker: x.picker});
+    // 1. each column straight down the pool (top 20 per contest, no rules)
+    const cols = {};
+    for(let i=0;i<items.length;i++){ const it = items[i]; say(`Scoring every SaberSim column on ${it.r.label}…`, 0.15+0.1*i/items.length); await tick();
+      const st = BC.sbColumnStats(it.S, it.cs, 20, it.key);
+      for(const [m, v] of Object.entries(st)){ const c = cols[m] || (cols[m] = {rows:[], rho:[]}); for(const x of v.rows) c.rows.push({slate: x.slate, key: x.key, site: it.r.site||'DK', size: BC.sizeOf(x.C), played: BC.playedOf(x.C), picker: x.picker}); if(v.rho!=null) c.rho.push(v.rho); } }
+    // 2. every ranking with the Picker's rules
+    const combos = BC.sbGrid(metrics), results = []; let t0 = Date.now(); const tStart = t0;
+    for(let i=0;i<combos.length;i++){ const c = combos[i], rules = BC.sbRules(sport, {cap:c.cap, uniques:c.uniques, maxDupes:c.maxDupes}), rows = [];
+      for(const it of items){ const sl = BC.sbSlate(it.S, c.metric); if(sl.cache.size > 3000) sl.cache.clear(); for(const x of BC.runSlate(sl, it.cs, it.recs, rules, mode, sl.cache)) rows.push(tag(it, x)); }
+      results.push({rules: c, rows});
+      if(Date.now()-t0 > 120){ const left = (Date.now()-tStart)/(i+1)*(combos.length-i-1)/1000; say(`Testing ${(i+1).toLocaleString()} of ${combos.length.toLocaleString()} SaberSim settings on ${items.length} slates… ${left>90?'about '+Math.round(left/60)+' min left':left>5?Math.round(left)+' s left':''}`, 0.25+0.73*i/combos.length); await tick(); t0 = Date.now(); }
+    }
+    // 3. the Picker defaults on the slate's Sim Savant pool, where there is one
+    const def = BC.defaults(sport, 'showdown'), ssRows = [];
+    for(const it of items) if(it.ss) for(const x of BC.runSlate(it.ss, it.cs, it.recs, {...def, se: BC.seDefaults(sport)}, mode)) ssRows.push(tag(it, x));
+    SBR = {sport, mode, items: items.length, slateList: items.map(it=>({key: it.key, date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, cols, results, ssRows, notes,
+      contests: items.reduce((n, it)=>n+it.cs.length, 0)};
+    say('', 1); renderSb();
+  }catch(err){ console.error(err); $('sbmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
+  finally{ busy = false; $('sbRun').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
+};
+// the analysis limited to a site / contest size; ranking reference = your real entries
+function sbView(R, site, size, meth){
+  const keep = rows => rows.filter(x=>(site==='all' || x.site===site) && (size==='all' || x.size===size));
+  const any = R.results[0] ? keep(R.results[0].rows) : [];
+  const youRows = any.map(x=>({...x, picker: x.played})), youAgg = BC.slateAgg(youRows), you = BC.aggStats(youAgg, youAgg);
+  const cands = R.results.map(Q=>{ const rows = keep(Q.rows), agg = BC.slateAgg(rows); return {rules: Q.rules, rows, agg, st: BC.aggStats(agg, youAgg)}; });
+  const sc = c => BC.scoreOf(c.st, meth); cands.sort((a,b)=>sc(b)-sc(a));
+  const H = BC.holdout(cands, youAgg, meth, null);
+  const ssRows = keep(R.ssRows), ssKeys = new Set(ssRows.map(x=>x.key));
+  const ss = ssRows.length ? BC.aggStats(BC.slateAgg(ssRows), youAgg) : null;
+  const same = rows => BC.aggStats(BC.slateAgg(rows.filter(x=>ssKeys.has(x.key))), youAgg);
+  const cols = Object.entries(R.cols).map(([m, c])=>{ const rows = keep(c.rows); return {m, st: BC.aggStats(BC.slateAgg(rows), youAgg), rho: c.rho.length ? c.rho.reduce((a,b)=>a+b,0)/c.rho.length : null, n: c.rho.length, every: R.metrics.includes(m)}; })
+    .sort((a,b)=>(b.rho==null?-9:b.rho)-(a.rho==null?-9:a.rho));
+  return {R, site, size, meth, any, you, youAgg, cands, H, ss, ssRows, same, cols};
+}
+function renderSb(){
+  if(!SBR) return;
+  const V = sbView(SBR, $('sbSite').value, $('sbSize').value, $('sbRank').value), L = SBR.labels;
+  if(!V.any.length){ $('sbout').innerHTML = '<div class="small" style="margin-top:8px">No contests in this view.</div>'; return; }
+  const top = V.cands[0], H = V.H, rk = $('sbRank').value;
+  const row = (name, st, extra='') => `<tr><td>${name}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${st.slatesOf ? st.slatesBeat+'/'+st.slatesOf : '–'}</td><td class="n">${st.top1}</td><td class="n">${st.top01||0}</td><td class="n">${cpy(st)}</td><td class="n">${hvy(st)}</td>${extra}</tr>`;
+  const head = (first, extra='') => `<thead><tr><th>${first}</th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n" title="Slates where it beat your real entries">Slates beat you</th><th class="n">Top 1%</th><th class="n">Top 0.1%</th><th class="n" title="Other entries in the contest with exactly the same lineup">Avg copies</th><th class="n">With ${BC.HEAVY}+ copies</th>${extra}</tr></thead>`;
+  const verdict = H.slates < 2 ? 'Needs 2 or more slates for the holdout check.' :
+    `Holdout (choose the best SaberSim setting on the other slates, play it on the slate left out): <b class="${cls(H.roi)}">${pct(H.roi)}</b> vs <b class="${cls(H.def.roi)}">${pct(H.def.roi)}</b> for your real entries, better on ${H.beat} of ${H.of} slates.`+(V.ss ? ` Picker defaults on the Sim Savant pool: ${pct(V.ss.roi)} on the ${V.ss.contests} contests that have one (SaberSim top setting there: ${pct(V.same(top.rows).roi)}).` : '');
+  const nSl = new Set(V.any.map(x=>x.slate)).size;
+  let h = `<div class="verdict ${H.slates>=2 && H.roi > H.def.roi ? 'switch' : 'keep'}"><div class="vh">${esc(SBR.sport)} showdown, ${V.any.length} contest${V.any.length===1?'':'s'} on ${nSl} slate${nSl===1?'':'s'}</div>
+    <div class="vset"><span>Top SaberSim setting: <b>${esc(sbRuleTxt(top.rules, L))}</b></span></div><ul><li>${verdict}</li>
+    <li>Top setting: ${pct(top.st.roi)} ROI (${pct(top.st.trim)} without its best contest), ${top.st.top1} top 1%, ${top.st.top01||0} top 0.1%, ${cpy(top.st)} copies per lineup. You: ${pct(V.you.roi)}, ${V.you.top1} top 1%, ${cpy(V.you)} copies.</li></ul></div>`;
+  if(nSl < 10) h += `<div class="note warn">Only ${nSl} slate${nSl===1?'':'s'}: one big finish can decide these rankings. Give it 10+ slates before trusting a switch.</div>`;
+  h += `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">ranked by ${esc(methName(rk==='slates' ? 'slates' : rk)).replace('the defaults','you')}</span></h3>
+    <div class="tw"><table>${head('Ranking · captain cap · uniques · dupe cap')}<tbody>${V.cands.slice(0, 15).map((c,i)=>row((i+1)+'. '+esc(sbRuleTxt(c.rules, L)), c.st)).join('')}
+    ${row('<b>You</b> <span class="tiny">your real entries</span>', V.you)}${V.ss ? row('<b>Picker defaults, Sim Savant pool</b> <span class="tiny">'+V.ss.contests+' contests</span>', V.ss) : ''}</tbody></table></div>`;
+  // best setting for each ranking column
+  const best = new Map(); for(const c of V.cands) if(!best.has(c.rules.metric)) best.set(c.rules.metric, c);
+  h += `<h3 style="margin-top:16px">Best setting for each SaberSim column</h3><div class="tw"><table>${head('Column (its best captain cap · uniques · dupe cap)')}<tbody>${[...best.values()].map(c=>row('<b>'+esc(sbMetricName(c.rules.metric, L))+'</b> <span class="tiny">CPT '+c.rules.cap+'% · '+c.rules.uniques+' uniq · '+(c.rules.maxDupes==null?'no dupe cap':'max '+c.rules.maxDupes+' copies')+'</span>', c.st)).join('')}</tbody></table></div>`;
+  // dupe cap on the top setting
+  const dc = V.cands.filter(c=>c.rules.metric===top.rules.metric && c.rules.cap===top.rules.cap && c.rules.uniques===top.rules.uniques).sort((a,b)=>(b.rules.maxDupes??1e9)-(a.rules.maxDupes??1e9)); // off first, then the cap tightening
+  h += `<h3 style="margin-top:16px">Dupe cap on the top setting <span class="muted tiny" style="font-weight:400">${esc(sbMetricName(top.rules.metric, L))} · CPT ${top.rules.cap}% · ${top.rules.uniques} uniq</span></h3><div class="tw"><table>${head('Max projected copies')}<tbody>${dc.map(c=>row(c.rules.maxDupes==null ? 'off' : String(c.rules.maxDupes), c.st)).join('')}</tbody></table></div>`;
+  // the columns themselves, no rules
+  h += `<h3 style="margin-top:16px">What each SaberSim column says <span class="muted tiny" style="font-weight:400">top 20 lineups by the column in every contest, no rules</span></h3><div class="tw"><table>${head('Column', '<th class="n" title="Rank correlation with the real points of every lineup in the pool (1 = perfect order, 0 = none), average over slates">Points corr.</th>')}<tbody>${V.cols.map(c=>row(esc(sbMetricName(c.m, L))+(c.every ? '' : ' <span class="tiny">only '+c.n+' slates</span>'), c.st, `<td class="n">${c.rho==null ? '–' : c.rho.toFixed(2)}</td>`)).join('')}</tbody></table></div>`;
+  h += `<div class="row" style="margin-top:12px"><button class="sm primary" id="sbCopy">Copy results</button><span class="tiny muted" id="sbCopyMsg"></span></div>`;
+  if(SBR.notes.length) h += `<details class="more"><summary>Notes (${SBR.notes.length})</summary><div class="small">${SBR.notes.map(esc).join('<br>')}</div></details>`;
+  h += `<div class="note">Settings tested: ${SBR.results.length.toLocaleString()} (${SBR.metrics.length} columns found in every pool × captain cap × uniques × dupe cap). ROI = estimated payout / fees - 1 (13% rake model). Copies = other entries in the contest with exactly that lineup. The holdout check is the honest number: the in-sample top setting always looks better than it will play.</div>`;
+  $('sbout').innerHTML = h;
+  $('sbCopy').onclick = async ()=>{ const t = sbText(), ok = await copyText(t); $('sbCopyMsg').innerHTML = ok ? `<span class="good">Copied (${t.split('\n').length} lines). Paste it into the chat.</span>` : `<span class="warn">Couldn't copy automatically.</span><textarea class="exptxt" readonly>${esc(t)}</textarea>`; };
+}
+function sbText(){
+  const R = SBR, L = R.labels, out = [], meth = $('sbRank').value;
+  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat you ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, top0.1 ${st.top01||0}, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}`;
+  out.push(`SABERSIM ANALYSIS ${R.sport} SHOWDOWN | lineups: ${R.mode==='max'?'contest max entries':'your entries'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
+  out.push(`${R.items} slates, ${R.contests} contests, ${R.results.length} settings. Columns in every pool: ${R.metrics.map(m=>sbMetricName(m, L)).join(', ')}.`);
+  out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
+  const groups = [['all','all']].concat([['DK','all'],['FD','all']], BC.SIZES.map(([g])=>['all', g]));
+  const nAll = sbView(R, 'all', 'all', meth).any.length;
+  for(const [site, size] of groups){ const V = sbView(R, site, size, meth); if(!V.any.length) continue;
+    if((site!=='all' || size!=='all') && V.any.length===nAll){ out.push('', `== ${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size} == same contests as above.`); continue; }
+    out.push('', `== ${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size} | ${V.any.length} contests ==`);
+    out.push(`You: ${s(V.you)}`); if(V.ss) out.push(`Picker defaults on Sim Savant pool (${V.ss.contests} contests): ${s(V.ss)}`);
+    if(V.H.slates>=2) out.push(`Holdout: ${p0(V.H.roi)} vs you ${p0(V.H.def.roi)}, better on ${V.H.beat}/${V.H.of} slates`);
+    out.push('Top settings:'); V.cands.slice(0, size==='all' && site==='all' ? 15 : 5).forEach((c,i)=>out.push(`  ${i+1}. ${sbRuleTxt(c.rules, L)} | ${s(c.st)}`));
+    if(size==='all' && site==='all'){
+      const best = new Map(); for(const c of V.cands) if(!best.has(c.rules.metric)) best.set(c.rules.metric, c);
+      out.push('Best per column:'); for(const c of best.values()) out.push(`  - ${sbRuleTxt(c.rules, L)} | ${s(c.st)}`);
+      const top = V.cands[0]; out.push(`Dupe cap on the top setting (${sbMetricName(top.rules.metric, L)}, CPT ${top.rules.cap}%, ${top.rules.uniques} uniq):`);
+      for(const c of V.cands.filter(c=>c.rules.metric===top.rules.metric && c.rules.cap===top.rules.cap && c.rules.uniques===top.rules.uniques).sort((a,b)=>(b.rules.maxDupes??1e9)-(a.rules.maxDupes??1e9))) out.push(`  - ${c.rules.maxDupes==null?'off':c.rules.maxDupes}: ${s(c.st)}`);
+      out.push('Columns straight (top 20 per contest, no rules) | points corr:'); for(const c of V.cols) out.push(`  - ${sbMetricName(c.m, L)}${c.every?'':' (only '+c.n+' slates)'}: ${s(c.st)} | rho ${c.rho==null?'-':c.rho.toFixed(3)}`);
+    }
+  }
+  if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n));
+  return out.join('\n');
+}
+$('sbSite').onchange = renderSb; $('sbSize').onchange = renderSb; $('sbRank').onchange = renderSb;
+renderSbData(); window.addEventListener('ledger-change', renderSbData);
+
+
+// ---------- slates: the five files per showdown slate ----------
+const LBL = {entries:'Entries', sb_proj:'SaberSim projections', sb_pool:'SaberSim pool', sb_played:'SaberSim lineups'};
+let showAll = false;
+const slMsg = (t, bad) => { $('slmsg').innerHTML = t ? `<span class="${bad?'warn':'good'}">${esc(t)}</span>` : ''; };
+function pickFile(multi, cb){ const i = document.createElement('input'); i.type = 'file'; i.multiple = !!multi; i.accept = '.csv,.zip,text/csv,application/zip'; i.onchange = ()=>cb([...i.files]); i.click(); }
+const isStandings = (f, t) => /\.zip$/i.test(f.name) || (/^﻿?"?Rank"?,/i.test(t.slice(0,200)) && /EntryId/i.test(t.slice(0,300)));
+async function addFiles(files){
+  const out = []; let bad = false;
+  for(let i=0;i<files.length;i++){ const f = files[i]; slMsg(`Reading ${f.name} (${i+1} of ${files.length})…`);
+    try{
+      const t = /\.zip$/i.test(f.name) ? '' : await f.text();
+      if(isStandings(f, t)){ const r = await Ledger.addResult(f); out.push(r.msg); if(!r.ok) bad = true; }
+      else { const r = await Ledger.addSaberSimFiles([f]); out.push(...r.msgs); if(r.bad) bad = true; }
+    }catch(e){ out.push(f.name+': '+e.message); bad = true; }
+  }
+  slMsg(out.join(' '), bad);
+}
+const dz = $('drop');
+dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
+dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');
+dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) addFiles(f); };
+function contestLine(key, c){
+  const link = /^\d+$/.test(c.id) ? `<a class="small" href="${Ledger.dkLink(c.id)}" target="_blank" rel="noopener">Get from DK</a>` : Ledger.fdParts(c.id) ? `<a class="small" href="${Ledger.fdLink(c.id)}" target="_blank" rel="noopener">Open on FanDuel</a>` : '';
+  const st = c.result ? '<span class="good">✓ standings</span>' : c.skip ? `<span class="muted">skipped</span> <a href="#" data-unskip="${esc(key)}|${esc(c.id)}">undo</a>`
+    : `<button class="sm primary" data-res="${esc(key)}|${esc(c.id)}">Add standings</button>${link}<button class="sm" data-skip="${esc(key)}|${esc(c.id)}">Skip</button>`;
+  return `<div class="lgc"><div class="lgn"><span>${esc(c.name || 'Contest '+c.id)}</span> <span class="muted tiny">${esc(c.fee||'')}${c.fee?' · ':''}${(c.entries||[]).length} entr${(c.entries||[]).length===1?'y':'ies'}</span></div><div class="row">${st}</div></div>`;
+}
+function chips(key, r){
+  return `<div class="row" style="gap:4px;margin-top:4px">${Ledger.SB_FILES.map(k=>{ const f = (r.files||{})[k];
+    return f ? `<button class="sm chip ok" data-f="${esc(key)}|${k}" title="${esc(f.name)}. Tap to replace it.">✓ ${esc(LBL[k])}</button>` : `<button class="sm chip" data-f="${esc(key)}|${k}">+ ${esc(LBL[k])}</button>`; }).join('')}</div>`;
+}
+const title = r => `${esc(r.date)} · <span class="lgsite ${esc(r.site)}">${esc(r.site)}</span> ${esc(r.sport||'')} · <b>${esc(r.label||'')}</b>`;
+function slateBox(key, r, due){
+  const own = Object.values(r.contests||{}).filter(c=>!c.extra), done = own.filter(c=>c.result).length;
+  const lines = due ? own.filter(c=>!c.result) : [];
+  const miss = Ledger.SB_FILES.filter(k=>!(r.files||{})[k]);
+  return `<div class="lgs"><div class="small">${title(r)} <span class="muted tiny">${own.length ? done+' of '+own.length+' standings' : 'contests unknown: add the entries file'}${r.sbSkip && miss.length ? ' · files skipped' : ''}</span></div>
+    ${lines.map(c=>contestLine(key, c)).join('')}${chips(key, r)}
+    ${due && miss.length && !r.sbSkip ? `<div class="row" style="margin-top:4px"><button class="sm" data-sbskip="${esc(key)}">No more SaberSim files for this slate</button></div>` : ''}${r.sbSkip && miss.length ? `<a href="#" class="small" data-sbunskip="${esc(key)}">ask again</a>` : ''}</div>`;
+}
+function renderSlates(){
+  const L = Ledger.load(), due = Ledger.sbDueList(L);
+  const all = Object.entries(L.slates).filter(([, r])=>(r.site==='DK' || r.site==='FD') && Ledger.formatOf(r)==='showdown').sort((a,b)=>a[1].date<b[1].date?1:-1);
+  const full = all.filter(([, r])=>Ledger.SB_FILES.every(k=>(r.files||{})[k]) && Object.values(r.contests||{}).some(c=>c.result)).length;
+  $('slCount').textContent = `${all.length} showdown slates · ${full} with standings and all four files`;
+  $('slDue').innerHTML = due.length ? `<div class="lgdue" style="margin-top:10px"><b>Waiting for files</b> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'} from the last 3 weeks</span>${due.map(d=>slateBox(d.key, d.rec, true)).join('')}</div>` : '<div class="small muted" style="margin-top:8px">Nothing waiting: every recent showdown slate has its files.</div>';
+  $('slAll').textContent = showAll ? 'Hide all showdown slates' : 'Show all showdown slates';
+  $('slList').innerHTML = showAll ? all.map(([k, r])=>slateBox(k, r, false)).join('') : '';
+  const c = Ledger.syncCfg(); $('sync').textContent = c ? 'Syncs through '+c.repo+' with the contest ledger.' : 'Sync is off, so only this browser\'s slates show. Turn it on in Dupe Checker, History.';
+  const card = $('slCard'), split = s => { const p = s.split('|'); return [p.slice(0,-1).join('|'), p[p.length-1]]; };
+  card.querySelectorAll('[data-res]').forEach(b=>b.onclick = ()=>{ const [key, cid] = split(b.dataset.res); pickFile(false, async ([f])=>{ if(!f) return; slMsg('Reading '+f.name+'…'); try{ const r = await Ledger.addResult(f, {key, cid}); slMsg(r.msg, !r.ok); }catch(e){ slMsg(e.message, true); } }); });
+  card.querySelectorAll('[data-skip]').forEach(b=>b.onclick = ()=>{ const [key, cid] = split(b.dataset.skip); Ledger.skipContest(key, cid, true); });
+  card.querySelectorAll('[data-unskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const [key, cid] = split(a.dataset.unskip); Ledger.skipContest(key, cid, false); });
+  card.querySelectorAll('[data-f]').forEach(b=>b.onclick = ()=>{ const [key, kind] = split(b.dataset.f); pickFile(false, async ([f])=>{ if(!f) return; try{ await Ledger.addSlateFile(key, kind, f); slMsg(`${f.name} saved as ${LBL[kind]}.`); }catch(e){ slMsg(e.message, true); } }); });
+  card.querySelectorAll('[data-sbskip]').forEach(b=>b.onclick = ()=>Ledger.skipSaberSim(b.dataset.sbskip, true));
+  card.querySelectorAll('[data-sbunskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); Ledger.skipSaberSim(a.dataset.sbunskip, false); });
+}
+$('slAll').onclick = e=>{ e.preventDefault(); showAll = !showAll; renderSlates(); };
+renderSlates(); window.addEventListener('ledger-change', renderSlates);
+</script>
+</body>
+</html>

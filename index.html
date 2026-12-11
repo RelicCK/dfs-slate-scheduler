@@ -227,7 +227,7 @@ button.gtick:hover{transform:scale(1.15)}
 <main>
   <header class="hdr">
   <div class="top">
-    <nav class="apptabs" aria-label="Pages"><a href="./" class="on" aria-current="page">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a></nav>
+    <nav class="apptabs" aria-label="Pages"><a href="./" class="on" aria-current="page">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html">SaberSim</a></nav>
 <script>/* Bankroll tab pulses until yesterday's balances are entered */
 function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
@@ -492,6 +492,7 @@ async function handleFiles(files){
     let s;
     if(rows[0].includes('Entry ID')){ s = parseDK(rows, f.name); keepEntryFile(f.name, text); }
     else if(rows[0].includes('entry_id')){ s = parseFD(rows, f.name); keepEntryFile(f.name, text); }
+    else if(window.SSStart && SSStart.sniff(text) && window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ log(`Skipped ${f.name}: Sim Savant is paused (turn it on in the Picker's Contest ledger box)`); continue; }
     else if(window.SSStart && SSStart.sniff(text)){ log(`Finding the slate for ${f.name}…`); try{ log((await SSStart.add(f.name, text)).msg); }catch(e){ log(`${f.name}: ${e.message}`); } continue; }
     else { log(`Skipped ${f.name}: not a DK or FD entries file or a Sim Savant file`); continue; }
     if(window.SSStart) try{ SSStart.entriesAdded(f.name, text); }catch(e){}
@@ -1194,10 +1195,10 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=1"></script>
-<script src="js/ledger.js?v=18"></script>
+<script src="js/ledger.js?v=19"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=1"></script>
-<script>{ const el = document.getElementById('ssStarts'), draw = ()=>SSStart.render(el, ()=>document.getElementById('file').click());
+<script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };
   SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3); }</script>
 <script>setTimeout(()=>{ try{ syncEntryFiles(); }catch(e){} }, 1500);</script>
 </body>
