@@ -336,9 +336,13 @@ function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 
    Picker's rules run on, scored like any Picker run. */
 function prepareSaberSim({poolText, entText, projText, altProjText, sport, poolName}){
   const sb = SB.parsePool(poolText);
-  if(!entText) return {skip:'no entries file saved, so the pool IDs have no player names'};
-  const ent = PC.parseEntries(entText), idf = PC.identity(sb, ent);
-  if(idf.how!=='names') return {skip:'the entries file\'s player list doesn\'t cover the SaberSim pool'};
+  // player names: the entries file, else the SaberSim projections (slates you didn't play have no entries file)
+  let ent = null;
+  if(entText) ent = PC.parseEntries(entText);
+  else if(projText){ const idName = SB.projNames(projText); ent = {site: sb.rows.slice(0, 20).some(r=>r.ids.some(id=>/-/.test(id))) ? 'FD' : 'DK', header:[], head:[], slots: sb.slots, entries:[], idName, idPos: new Map()}; }
+  if(!ent) return {skip:'no entries file or SaberSim projections saved, so the pool IDs have no player names'};
+  const idf = PC.identity(sb, ent);
+  if(idf.how!=='names') return {skip: entText ? 'the entries file\'s player list doesn\'t cover the SaberSim pool' : 'the SaberSim projections don\'t name every player in the pool'};
   let own = null, projErr = '';
   for(const t of [projText, altProjText]){ if(own || !t) continue; try{ own = SB.ownFn(t, sb, idf.key, PC); }catch(e){ projErr = e.message; } }
   return {sb, ent, own, projErr, sport: sport || PC.detectSport(poolName, sb, ent), key: idf.key, metrics: SB.metrics(sb), _m: new Map()};

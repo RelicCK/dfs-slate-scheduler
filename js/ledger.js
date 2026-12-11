@@ -235,7 +235,7 @@ function dueList(L, today){
   today = today || etDate();
   const out = [];
   for(const [key, r] of Object.entries(norm(L).slates)){
-    if((r.site!=='DK' && r.site!=='FD') || !(r.date < today) || r.date < addDays(today, -DUE_DAYS)) continue;
+    if((r.site!=='DK' && r.site!=='FD') || !(r.date < today) || r.date < addDays(today, -DUE_DAYS) || r.sbOnly) continue; // sbOnly: SaberSim tab only
     const cs = Object.values(r.contests||{});
     // saved without an entries file: the contests aren't known, but the results still are wanted
     // (contests added from standings files keep it open until you say you're done with it)
@@ -252,6 +252,14 @@ function dueList(L, today){
    kept per slate: contest standings, the initial entries file, SaberSim projections, SaberSim pool, and the entries
    file with the SaberSim lineups you played. Standings and entries are the same records the Picker ledger uses. */
 const SB_FILES = ['entries'].concat(SB_KINDS);
+// a slate you didn't play (added on the SaberSim tab) needs no entries file: names come from the SaberSim projections
+const sbFilesFor = r => r && r.sbOnly ? ['sb_proj','sb_pool'] : SB_FILES;
+/* A slate you didn't play, for the SaberSim tab: no entries file, standings + SaberSim pool and projections only. */
+function createSbSlate(o){
+  const key = createSlate(o), L = load(), r = L.slates[key];
+  if(r && !r.sbOnly && !Object.keys(r.contests||{}).length && !(r.files||{}).entries){ L.slates[key] = {...r, sbOnly: true, updatedAt: Date.now()}; save(L); }
+  return key;
+}
 function sbDueList(L, today){
   today = today || etDate();
   const out = [];
@@ -259,7 +267,7 @@ function sbDueList(L, today){
     if((r.site!=='DK' && r.site!=='FD') || formatOf(r)!=='showdown' || !(r.date < today) || r.date < addDays(today, -DUE_DAYS) || r.skipAll) continue;
     const own = Object.values(r.contests||{}).filter(c=>!c.extra);
     const open = own.filter(c=>!c.result && !c.skip && c.id!=='unknown');
-    const missing = r.sbSkip ? [] : SB_FILES.filter(k=>!(r.files||{})[k]);
+    const missing = r.sbSkip ? [] : sbFilesFor(r).filter(k=>!(r.files||{})[k]);
     if(open.length || missing.length || !own.length) out.push({key, rec:r, open, missing});
   }
   return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
@@ -703,8 +711,9 @@ async function savePending(key){
    and FanDuel IDs are unique to a slate). Slates closest to the date in the file name are checked first. */
 const idCache = new Map(); // entries file hash -> Set of player IDs
 async function slatePlayerIds(r){
-  const f = (r.files||{}).entries; if(!f) return null;
-  if(!idCache.has(f.hash)){ let ids = null; try{ const t = new TextDecoder().decode(await fileBytes(f)); ids = new Set(root.PickerCore.parseEntries(t).idName.keys()); }catch(e){}
+  // the entries file's player list, else (a slate you didn't play) the SaberSim projections or pool already on it
+  const fs = r.files||{}, f = fs.entries || fs.sb_proj || fs.sb_pool; if(!f) return null;
+  if(!idCache.has(f.hash)){ let ids = null; try{ const t = new TextDecoder().decode(await fileBytes(f)); ids = f===fs.entries ? new Set(root.PickerCore.parseEntries(t).idName.keys()) : sbc().fileIds(t); }catch(e){}
     idCache.set(f.hash, ids); }
   return idCache.get(f.hash);
 }
@@ -737,7 +746,7 @@ async function addSaberSimFiles(files, onStep){
     let ids; try{ ids = SBC.fileIds(text); }catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; continue; }
     const fd = [...ids].slice(0, 20).some(x=>/-/.test(x)), day = nameDate(file.name);
     const dist = r => day ? Math.abs(new Date(r.date+'T12:00Z') - new Date(day+'T12:00Z')) : 0;
-    const cands = Object.entries(load().slates).filter(([, r])=>(r.files||{}).entries && (r.site==='FD')===fd).sort((a,b)=>dist(a[1])-dist(b[1]) || (b[1].date > a[1].date ? 1 : -1));
+    const cands = Object.entries(load().slates).filter(([, r])=>((r.files||{}).entries || (r.sbOnly && ((r.files||{}).sb_proj || (r.files||{}).sb_pool))) && (r.site==='FD')===fd).sort((a,b)=>dist(a[1])-dist(b[1]) || (b[1].date > a[1].date ? 1 : -1));
     let hit = null;
     for(const [k, r] of cands){ const have = await slatePlayerIds(r); if(!have || !have.size) continue;
       let n = 0; for(const x of ids) if(have.has(x)) n++;
@@ -1017,7 +1026,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

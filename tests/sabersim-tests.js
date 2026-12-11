@@ -43,4 +43,5 @@ t('combo ids', JSON.stringify(B.sbComboOf('Proj Score|own|5'))==='{"metric":"Pro
   const m = B.sbSimColumn(S, {name:'NFL Showdown $3 Flea Flicker (MIN @ NE)'});
   t('Sim Dupes column: closest contest name', m && m.name==='NFL Showdown $3 Flea Flicker', m); }
 t('pool percentiles (ties averaged, NaN kept)', [...B.sbPctl([3,1,2,NaN,2])].map(x=>isNaN(x)?'n':x).join()==='100,0,50,n,50');
+t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,Justin Jefferson,WR,30\n222,Drake Maye,QB,40').get('222')==='Drake Maye');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
