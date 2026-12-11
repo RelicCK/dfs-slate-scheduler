@@ -407,23 +407,25 @@ function sbPreds(S, C){
 // rows sorted best first by a SaberSim column (cached per slate)
 function sbSorted(S, metric){ const m = S._srt || (S._srt = new Map()); if(!m.has(metric)) m.set(metric, sbSlate(S, metric).pool.rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i)); return m.get(metric); }
 /* One slate. nOf(C) = lineups to play in C (0 = skip). Returns
-   {calib: {own|sim: [{n, sum, le5, ge10}] per SB_BUCKETS}, rho: {column: [per contest]}, combos: Map(id -> rows), preds: Set, simNames}
+   {calib: {own|sim: [{n, sum, le5, ge10}] per SB_BUCKETS}, rho: {column: [per contest]}, by: {single|small|large: {calib, rho}}, combos: Map(id -> rows), preds: Set, simNames}
    combo id = metric|pred|limit ('-' / '' for no limit); each row {slate, key, C, played, picker} with picker.proj / .projBest
    (summed projections of the picks and of the top n by projection) for the cost of the limit. */
 function sbDupeStudy(S, contests, slateKey, nOf, metrics){
-  const proj = SB.metricValues(S.sb, 'Proj Score'), out = {calib:{}, rho:{}, combos: new Map(), preds: new Set(), simNames: new Set()};
+  const proj = SB.metricValues(S.sb, 'Proj Score'), out = {calib:{}, rho:{}, by:{}, combos: new Map(), preds: new Set(), simNames: new Set()};
   const top = S._top || (S._top = sbSorted(S, 'Proj Score').slice(0, SB_CALIB_TOP).map(r=>r.i));
   const add = (id, row) => { let a = out.combos.get(id); if(!a) out.combos.set(id, a = []); a.push(row); };
   for(const C of contests){
     const P = sbPreds(S, C), real = P.real; if(P.simName) out.simNames.add(P.simName);
+    // also kept per contest size (single / small / large) so each group can be judged on its own
+    const g = out.by[sizeOf(C)] || (out.by[sizeOf(C)] = {calib:{}, rho:{}});
     for(const k of ['own','sim']){ if(!P[k]) continue; out.preds.add(k);
-      const b = out.calib[k] || (out.calib[k] = SB_BUCKETS.map(()=>({n:0, sum:0, le5:0, ge10:0})));
+      const bs = [out.calib, g.calib].map(o=>o[k] || (o[k] = SB_BUCKETS.map(()=>({n:0, sum:0, le5:0, ge10:0}))));
       for(const i of top){ const v = P[k][i]; if(isNaN(v)) continue; const j = SB_BUCKETS.findIndex(([lo, hi])=>v>=lo && v<hi); if(j<0) continue;
-        const c = real[i], q = b[j]; q.n++; q.sum += c; if(c<=5) q.le5++; if(c>=10) q.ge10++; } }
+        const c = real[i]; for(const b of bs){ const q = b[j]; q.n++; q.sum += c; if(c<=5) q.le5++; if(c>=10) q.ge10++; } } }
     // which columns go with real copies (rank correlation over the top lineups)
     const sub = a => Float64Array.from(top, i=>a[i]), realT = sub(real);
     const cols = S.metrics.map(m=>[m.label, SB.metricValues(S.sb, m.key)]).concat(S.sb.cols.Salary ? [['Salary', S.sb.cols.Salary]] : [], P.own ? [['Predicted copies (ownership)', P.own]] : [], P.sim ? [['SaberSim Sim Dupes', P.sim]] : []);
-    for(const [name, v] of cols){ const r = SB.spearman(sub(v), realT); if(r!=null) (out.rho[name] || (out.rho[name] = [])).push(r); }
+    for(const [name, v] of cols){ const r = SB.spearman(sub(v), realT); if(r!=null) for(const o of [out.rho, g.rho]) (o[name] || (o[name] = [])).push(r); }
     const n = nOf(C); if(!(n>0)) continue;
     const bestProj = sbSorted(S, 'Proj Score').slice(0, n).reduce((s,r)=>s+(proj[r.i]||0), 0);
     const salTop = S._salTop || (S._salTop = S.sb.cols.Salary ? Uint8Array.from(sbPctl(S.sb.cols.Salary), x=>x >= 100-SB_SAL_TOP ? 1 : 0) : null);
