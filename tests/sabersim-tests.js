@@ -1,0 +1,41 @@
+// SaberSim file checks.   node tests/sabersim-tests.js
+const SB = require('../js/sabersim-core.js'), PC = require('../js/picker-core.js'), B = require('../js/backtest-core.js'), C = require('../js/dupe-core.js');
+let pass=0, fail=0; const t=(n,c,x)=>{ if(c){pass++;console.log('  ok  ',n);} else {fail++;console.log('  FAIL',n,x!==undefined?JSON.stringify(x):'');} };
+const csv = rows => C.toCSV(rows);
+// DraftKings showdown pool: captain IDs 101..104, flex 1..8; one contest added in SaberSim
+const H = ['CPT','FLEX','FLEX','FLEX','FLEX','FLEX','','Proj Score','25th','50th','75th','85th','95th','99th','Ownership','Salary','Sim Optimals','Actual','CASH','Geomean','Single Game','Saber Score',
+  'NFL Showdown $5K Big [$1K to 1st] (A @ B) ROI','NFL Showdown $5K Big [$1K to 1st] (A @ B) Sim Dupes','NFL Showdown $5K Big [$1K to 1st] (A @ B) Win Rate','NFL Showdown $5K Big [$1K to 1st] (A @ B) Cash Rate','NFL Showdown $5K Big [$1K to 1st] (A @ B) ROI StDev'];
+const L = (c, f, proj, own, roi) => [String(c+100), ...f.map(String), '', proj, 50, proj-5, proj+5, proj+8, proj+12, proj+20, own, 49000, 1, '', 20, 10, 150, '', roi, 2, 0.001, 0.2, 5];
+const poolText = csv([H, L(1,[2,3,4,5,6],80,200,0.5), L(2,[1,3,4,5,7],78,150,1.2), L(3,[1,2,4,5,8],76,120,-0.2), L(4,[1,2,3,5,6],70,90,0.1)]);
+t('pool recognised, projections and Sim Savant pools are not', SB.isPool(poolText) && !SB.isProj(poolText) && !SB.isPool('CPT,FLEX,Proj,Top 1% (displayed)\n'));
+const pool = SB.parsePool(poolText);
+t('parse: slots, captain, rows, columns', pool.slots.length===6 && pool.capIdx===0 && pool.rows.length===4 && pool.cols['Proj Score'][1]===78 && isNaN(pool.rows[0].top1));
+t('contest columns grouped', pool.contests.length===1 && pool.contests[0].roi && pool.contests[0].dupes && pool.contests[0].win && /Big/.test(pool.contests[0].name), pool.contests);
+const ms = SB.metrics(pool).map(m=>m.key);
+t('metrics: varying columns only (Sim Optimals, CASH, Saber Score constant/empty out), contest ROI in', ms.includes('Proj Score') && ms.includes('Ownership') && ms.includes('@roi') && !ms.includes('Sim Optimals') && !ms.includes('CASH') && !ms.includes('Saber Score'), ms);
+const mp = SB.metricPool(pool, 'Proj Score'), mo = SB.metricPool(pool, 'Ownership'), mr = SB.metricPool(pool, '@roi');
+t('metric pools: top1 = column (ownership lowest first), ranks', mp.rows[0].top1===80 && mp.rows[0].rank===1 && mo.rows[3].rank===1 && mr.rows[1].rank===1 && SB.metricPool(pool, 'Proj Score')===mp);
+// DK projections: captain rows have their own IDs
+const projText = csv([['DFS ID','Name','Pos','Salary','My Own','Adj Own'], ...[1,2,3,4,5,6,7,8].flatMap(i=>[[String(i+100),'P'+i,'WR','15000', String(i*2),'1'], [String(i),'P'+i,'WR','10000', String(i*5),'1']])]);
+t('projections recognised', SB.isProj(projText) && !SB.isPool(projText));
+const EH=['Entry ID','Contest Name','Contest ID','Entry Fee','CPT','FLEX','FLEX','FLEX','FLEX','FLEX','','Instructions'];
+const plist = []; for(let i=1;i<=8;i++){ plist.push(['','','','','','','','','','','','CPT','P'+i+' ('+(i+100)+')','P'+i,String(i+100),'CPT']); plist.push(['','','','','','','','','','','','FLEX','P'+i+' ('+i+')','P'+i,String(i),'FLEX']); }
+const entText = csv([EH, ['11','NFL Showdown $5K Big [$1K to 1st] (A @ B)','900','$5','','','','','','','',''], ...plist]);
+const ent = PC.parseEntries(entText), key = PC.identity(pool, ent).key;
+const own = SB.ownFn(projText, pool, key, PC);
+t('DK projections: captain row -> cpt, flex row -> flex', own(key('101')).cpt===2 && own(key('1')).flex===5 && own(key('103')).cpt===6, own(key('101')));
+const fdProj = csv([['DFS ID','Name','MVP Own','AnyFLEX Own'],['5-1','A','10','40']]);
+t('FD projections use MVP / AnyFLEX Own', SB.ownFn(fdProj, null, k=>k, PC)('5-1').cpt===10 && SB.ownFn(fdProj, null, k=>k, PC)('5-1').flex===40);
+t('file IDs for slate matching', SB.fileIds(poolText).has('101') && SB.fileIds(projText).has('8') && SB.fileIds('a,b\n1,2')===null);
+t('spearman', Math.abs(SB.spearman([1,2,3,4],[10,20,30,40])-1)<1e-9 && Math.abs(SB.spearman([1,2,3,4],[4,3,2,1])+1)<1e-9);
+// Backtest plumbing
+const S = B.prepareSaberSim({poolText, entText, projText, sport:'NFL'});
+t('prepareSaberSim: names, ownership, metrics', !S.skip && !!S.own && S.metrics.length>=5 && S.sport==='NFL', S.skip);
+const sl = B.sbSlate(S, 'Proj Score');
+t('sbSlate is cached per column and scores share the pool', B.sbSlate(S, 'Proj Score')===sl && sl.ptsKey===S.sb);
+const r = B.sbRules('NFL', {cap:50, uniques:1, maxDupes:3});
+t('sbRules: sport defaults, quality and floor off, SE gets the dupe cap', r.cap===50 && r.uniques===1 && r.maxDupes===3 && r.quality===0 && r.floor===0 && r.se.maxDupes===3 && r.se.quality===0);
+t('grid size', B.sbGrid(['a','b']).length===2*3*3*5);
+const res = PC.pick(sl.pool, ent, {n:2, quality:0, capPct:100, playerPct:100, uniques:0});
+t('Picker runs on a SaberSim ranking', res.picks.map(x=>x.i).join()==='0,1', res.picks.map(x=>x.i));
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

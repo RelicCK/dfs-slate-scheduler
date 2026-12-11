@@ -40,7 +40,8 @@ const addDays = (ymd, n) => { const d = new Date(ymd+'T12:00Z'); d.setUTCDate(d.
 const dayLabel = ymd => new Date(ymd+'T12:00Z').toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric', timeZone:'UTC'});
 const timeStr = t => new Date(t).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
 const kb = n => n >= 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.max(1, Math.round(n/1e3))+' KB';
-const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV'};
+const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV', sb_pool:'SaberSim pool', sb_proj:'SaberSim projections'};
+const SB_KINDS = ['sb_pool','sb_proj']; // SaberSim lineup pool + projections exports (Backtest: SaberSim analysis)
 /* Sim Savant lineup sets (DraftKings upload files filled by Sim Savant), kept per slate for backtests. */
 const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','Coverage + rec dupes','Coverage + rec dupes'],
   ['ss_lowest','Diversified, lowest penalty','Lowest'], ['ss_low','Diversified, low penalty','Low'],
@@ -585,10 +586,11 @@ function createSlate({date, sport, label, site}){
 }
 /* Add a pool, projections or entries file to a saved slate (e.g. re-exported from Sim Savant afterwards).
    An entries file also fills in contest names, fees and your entry IDs. */
-const KIND_CHECK = {pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
+const sbc = () => root.SaberSimCore;
+const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
 async function addSlateFile(key, kind, file){
   const text = await file.text();
-  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)'})[kind]}.`);
+  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)'})[kind]}.`);
   const f = await storeBytes(file.name, enc(text));
   const L = load(), r = L.slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const out = {...r, files:{...r.files, [kind]: f}, updatedAt: Date.now()};
@@ -671,6 +673,38 @@ async function savePending(key){
   const left = pending.filter(p=>p.key===key).length;
   if(left) msgs.push(`${left} file${left===1?'':'s'} still need${left===1?'s':''} a set chosen.`);
   say(msgs.join(' ') || 'Choose a set for each file.', bad || !!left);
+}
+/* SaberSim files for any saved slates: each file goes to the slate whose entries file lists its player IDs (DraftKings
+   and FanDuel IDs are unique to a slate). Slates closest to the date in the file name are checked first. */
+const idCache = new Map(); // entries file hash -> Set of player IDs
+async function slatePlayerIds(r){
+  const f = (r.files||{}).entries; if(!f) return null;
+  if(!idCache.has(f.hash)){ let ids = null; try{ const t = new TextDecoder().decode(await fileBytes(f)); ids = new Set(root.PickerCore.parseEntries(t).idName.keys()); }catch(e){}
+    idCache.set(f.hash, ids); }
+  return idCache.get(f.hash);
+}
+function nameDate(name){ const n = String(name||''); let m = /(20\d\d)-(\d\d)-(\d\d)/.exec(n); if(m) return m[1]+'-'+m[2]+'-'+m[3];
+  m = /(\d\d)-(\d\d)-(20\d\d)/.exec(n); return m ? m[3]+'-'+m[1]+'-'+m[2] : null; }
+async function addSaberSimFiles(files, onStep){
+  const SBC = sbc(); if(!SBC || !root.PickerCore) throw new Error('Reload the page and try again.');
+  const msgs = []; let ok = 0, bad = 0;
+  for(let fi=0; fi<files.length; fi++){ const file = files[fi];
+    if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
+    const text = await file.text(), kind = SBC.isPool(text) ? 'sb_pool' : SBC.isProj(text) ? 'sb_proj' : null;
+    if(!kind){ msgs.push(`${file.name}: not a SaberSim lineup pool or projections export.`); bad++; continue; }
+    let ids; try{ ids = SBC.fileIds(text); }catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; continue; }
+    const fd = [...ids].slice(0, 20).some(x=>/-/.test(x)), day = nameDate(file.name);
+    const dist = r => day ? Math.abs(new Date(r.date+'T12:00Z') - new Date(day+'T12:00Z')) : 0;
+    const cands = Object.entries(load().slates).filter(([, r])=>(r.files||{}).entries && (r.site==='FD')===fd).sort((a,b)=>dist(a[1])-dist(b[1]) || (b[1].date > a[1].date ? 1 : -1));
+    let hit = null;
+    for(const [k, r] of cands){ const have = await slatePlayerIds(r); if(!have || !have.size) continue;
+      let n = 0; for(const x of ids) if(have.has(x)) n++;
+      if(n/ids.size >= 0.95){ hit = [k, r]; break; } }
+    if(!hit){ msgs.push(`${file.name}: no saved slate's entries file has these players. Add that slate's DraftKings or FanDuel entries file first.`); bad++; continue; }
+    try{ await addSlateFile(hit[0], kind, file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label} (${KINDS[kind].toLowerCase()})`); }
+    catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; }
+  }
+  return {ok, bad, msgs};
 }
 function skipSets(key, on=true){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, setsSkip: on ? Date.now() : 0, updatedAt: Date.now()}; save(L); }
 /* Start (or update) a slate from a DraftKings / FanDuel entries file, for slates never loaded on the Picker:
@@ -826,7 +860,8 @@ function setsRow(key, r, due){
     <div class="row" style="margin-top:4px">${anyMissing ? `<button class="sm${due && !coreDone && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && !coreDone ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && !coreDone ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
 }
 function filesRow(key, r, standings){
-  return `<div class="row" style="gap:4px;margin-top:2px">${['pool','proj','entries'].map(x=>{ const f = (r.files||{})[x];
+  const kinds = ['pool','proj','entries'].concat(formatOf(r)==='showdown' || SB_KINDS.some(k=>(r.files||{})[k]) ? SB_KINDS : []);
+  return `<div class="row" style="gap:4px;margin-top:2px">${kinds.map(x=>{ const f = (r.files||{})[x];
       return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(key)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
         : `<button class="sm chip" data-addf="${esc(key)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(key)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
     <div class="tiny muted" style="margin-top:2px">Tap a ✓ file to replace it, ↓ to download.${standings && Object.values(r.contests||{}).length ? ` <a href="#" data-add="${esc(key)}|">+ contest standings</a>` : ''}</div>`;
@@ -868,7 +903,7 @@ function paint(){
     h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
   if(note.text) h += `<div class="msg ${note.bad?'warn':'good'}">${esc(note.text)}</div>`;
   h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
-  h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgEnt">Start a slate from an entries file</a><a href="#" id="lgNew">${showNew?'Cancel':'…or from standings'}</a></div>`;
+  h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgEnt">Start a slate from an entries file</a><a href="#" id="lgSB" title="SaberSim lineup pool and projections exports for any saved slates, many at once. Each file goes to the slate whose entries file has its players.">Add SaberSim files</a><a href="#" id="lgNew">${showNew?'Cancel':'…or from standings'}</a></div>`;
   if(showNew){ const sp = ['NFL','NBA','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','F1','OTHER'];
     h += `<div class="lgs"><div class="note" style="margin:0 0 6px">For a slate that wasn't loaded here. Pick the day the games were played, then choose its DraftKings contest standings files (one per contest). Your entries are found by your DraftKings name (${esc(myName())}). You can add the pool, projections and entries file to it afterwards under Show all slates.</div>
       <div class="row"><input type="date" id="lgD" value="${addDays(etDate(), -1)}" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
@@ -899,6 +934,8 @@ function paint(){
   const al = box.querySelector('#lgAll'); if(al) al.onclick = e=>{ e.preventDefault(); showAll = !showAll; paint(); };
   const ne = box.querySelector('#lgEnt'); if(ne) ne.onclick = e=>{ e.preventDefault(); pick('.csv,text/csv', false, async ([f])=>{ if(!f) return;
     try{ say(await startFromEntries(f)); showAll = false; }catch(err){ say(err.message, true); } }); };
+  const sbl = box.querySelector('#lgSB'); if(sbl) sbl.onclick = e=>{ e.preventDefault(); pick('.csv,text/csv', true, async files=>{ if(!files.length) return;
+    try{ const r = await addSaberSimFiles(files, t=>say(t)); say(`SaberSim: ${r.ok} file${r.ok===1?'':'s'} added${r.bad ? ', '+r.bad+' not added' : ''}. `+r.msgs.join(' · '), !!r.bad); }catch(err){ say(err.message, true); } }); };
   const nw = box.querySelector('#lgNew'); if(nw) nw.onclick = e=>{ e.preventDefault(); showNew = !showNew; paint(); };
   const pick = (accept, multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
   const go = box.querySelector('#lgGo'); if(go) go.onclick = ()=>{
@@ -934,7 +971,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {addSaberSimFiles, nameDate, SB_KINDS, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
