@@ -12,8 +12,10 @@ const pool = SB.parsePool(poolText);
 t('parse: slots, captain, rows, columns', pool.slots.length===6 && pool.capIdx===0 && pool.rows.length===4 && pool.cols['Proj Score'][1]===78 && isNaN(pool.rows[0].top1));
 t('contest columns grouped', pool.contests.length===1 && pool.contests[0].roi && pool.contests[0].dupes && pool.contests[0].win && /Big/.test(pool.contests[0].name), pool.contests);
 const ms = SB.metrics(pool).map(m=>m.key);
-t('metrics: varying columns only (Sim Optimals, CASH, Saber Score constant/empty out), contest ROI in', ms.includes('Proj Score') && ms.includes('Ownership') && ms.includes('@roi') && !ms.includes('Sim Optimals') && !ms.includes('CASH') && !ms.includes('Saber Score'), ms);
+t('metrics: varying columns only (Sim Optimals, CASH, Saber Score constant/empty out), contest ROI in', ms.includes('Proj Score') && ms.includes('Ownership') && ms.includes('@c:roi') && ms.includes('@c:dupes') && !ms.includes('Sim Optimals') && !ms.includes('CASH') && !ms.includes('Saber Score'), ms);
 const mp = SB.metricPool(pool, 'Proj Score'), mo = SB.metricPool(pool, 'Ownership'), mr = SB.metricPool(pool, '@roi');
+const cc = pool.contests[0], kr = SB.contestKey('@c:roi', cc), kd = SB.contestKey('@c:dupes', cc);
+t('per-contest metrics: raw column keys, Sim Dupes lowest first', kr==='raw:hi:'+cc.roi && kd==='raw:lo:'+cc.dupes && SB.contestKey('@c:roi', null)===null && SB.metricValues(pool, kr)===pool.cols[cc.roi] && SB.metricPool(pool, kd).rows.every(r=>isNaN(r.top1) || r.top1===-pool.cols[cc.dupes][r.i]));
 t('metric pools: top1 = column (ownership lowest first), ranks', mp.rows[0].top1===80 && mp.rows[0].rank===1 && mo.rows[3].rank===1 && mr.rows[1].rank===1 && SB.metricPool(pool, 'Proj Score')===mp);
 // DK projections: captain rows have their own IDs
 const projText = csv([['DFS ID','Name','Pos','Salary','My Own','Adj Own'], ...[1,2,3,4,5,6,7,8].flatMap(i=>[[String(i+100),'P'+i,'WR','15000', String(i*2),'1'], [String(i),'P'+i,'WR','10000', String(i*5),'1']])]);
@@ -38,7 +40,7 @@ t('sbRules: sport defaults, quality and floor off, SE gets the dupe cap', r.cap=
 t('grid size', B.sbGrid(['a','b']).length===2*3*3*5);
 const res = PC.pick(sl.pool, ent, {n:2, quality:0, capPct:100, playerPct:100, uniques:0});
 t('Picker runs on a SaberSim ranking', res.picks.map(x=>x.i).join()==='0,1', res.picks.map(x=>x.i));
-t('combo ids', JSON.stringify(B.sbComboOf('Proj Score|own|5'))==='{"metric":"Proj Score","pred":"own","limit":5,"sal":false}' && B.sbComboOf('Proj Score|sim|3|s').sal===true && B.sbComboOf('Proj Score|-|').pred===null && B.sbComboOf('Proj Score|-|').limit===null);
+t('combo ids', JSON.stringify(B.sbComboOf('Proj Score|own|5|'))==='{"metric":"Proj Score","pred":"own","limit":5,"sal":false}' && B.sbComboOf('Proj Score|sim|3|s').sal===true && B.sbComboOf('Proj Score|-||').pred===null && B.sbComboOf('Proj Score|-||').limit===null && B.sbComboOf('Small Slate | 1k-10k|own|1|s').metric==='Small Slate | 1k-10k' && B.sbComboOf('Small Slate | 1k-10k|own|1|s').sal===true);
 { const S = {sb:{contests:[{name:'NFL Showdown $20 Spy', dupes:'a'}, {name:'NFL Showdown $3 Flea Flicker', dupes:'b'}], cols:{a:[1], b:[2]}}};
   const m = B.sbSimColumn(S, {name:'NFL Showdown $3 Flea Flicker (MIN @ NE)'});
   t('Sim Dupes column: closest contest name', m && m.name==='NFL Showdown $3 Flea Flicker', m); }

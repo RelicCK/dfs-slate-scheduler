@@ -408,7 +408,7 @@ function sbPreds(S, C){
 function sbSorted(S, metric){ const m = S._srt || (S._srt = new Map()); if(!m.has(metric)) m.set(metric, sbSlate(S, metric).pool.rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i)); return m.get(metric); }
 /* One slate. nOf(C) = lineups to play in C (0 = skip). Returns
    {calib: {own|sim: [{n, sum, le5, ge10}] per SB_BUCKETS}, rho: {column: [per contest]}, by: {single|small|large: {calib, rho}}, combos: Map(id -> rows), preds: Set, simNames}
-   combo id = metric|pred|limit ('-' / '' for no limit); each row {slate, key, C, played, picker} with picker.proj / .projBest
+   combo id = metric|pred|limit|sal ('-' / '' for no limit, 's' for salary top 30%); each row {slate, key, C, played, picker} with picker.proj / .projBest
    (summed projections of the picks and of the top n by projection) for the cost of the limit. */
 function sbDupeStudy(S, contests, slateKey, nOf, metrics){
   const proj = SB.metricValues(S.sb, 'Proj Score'), out = {calib:{}, rho:{}, by:{}, combos: new Map(), preds: new Set(), simNames: new Set()};
@@ -424,19 +424,20 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics){
         const c = real[i]; for(const b of bs){ const q = b[j]; q.n++; q.sum += c; if(c<=5) q.le5++; if(c>=10) q.ge10++; } } }
     // which columns go with real copies (rank correlation over the top lineups)
     const sub = a => Float64Array.from(top, i=>a[i]), realT = sub(real);
-    const cols = S.metrics.map(m=>[m.label, SB.metricValues(S.sb, m.key)]).concat(S.sb.cols.Salary ? [['Salary', S.sb.cols.Salary]] : [], P.own ? [['Predicted copies (ownership)', P.own]] : [], P.sim ? [['SaberSim Sim Dupes', P.sim]] : []);
+    const cc = sbContestCols(S, C), mkey = m => m.perContest ? SB.contestKey(m.key, cc) : m.key;
+    const cols = S.metrics.filter(m=>mkey(m)).map(m=>[m.label, SB.metricValues(S.sb, mkey(m))]).concat(S.sb.cols.Salary ? [['Salary', S.sb.cols.Salary]] : [], P.own ? [['Predicted copies (ownership)', P.own]] : [], P.sim ? [['SaberSim Sim Dupes', P.sim]] : []);
     for(const [name, v] of cols){ const r = SB.spearman(sub(v), realT); if(r!=null) for(const o of [out.rho, g.rho]) (o[name] || (o[name] = [])).push(r); }
     const n = nOf(C); if(!(n>0)) continue;
     const bestProj = sbSorted(S, 'Proj Score').slice(0, n).reduce((s,r)=>s+(proj[r.i]||0), 0);
     const salTop = S._salTop || (S._salTop = S.sb.cols.Salary ? Uint8Array.from(sbPctl(S.sb.cols.Salary), x=>x >= 100-SB_SAL_TOP ? 1 : 0) : null);
     const played = playedResult(C), sl0 = sbSlate(S, S.metrics[0] ? S.metrics[0].key : 'Proj Score');
-    for(const metric of metrics){ const sorted = sbSorted(S, metric);
+    for(const metric of metrics){ const mk = metric.startsWith('@c:') ? SB.contestKey(metric, cc) : metric; if(!mk) continue; const sorted = sbSorted(S, mk);
       const run = (id, keep) => { const picks = []; for(const r of sorted){ if(picks.length>=n) break; if(keep(r.i)) picks.push(r); }
         if(!picks.length) return;
         const sc = scoreRows(picks.map(r=>rowPoints(r, sl0, C)), C, true); sc.proj = picks.reduce((s,r)=>s+(proj[r.i]||0), 0) * n/picks.length; sc.projBest = bestProj; sc.short = n - picks.length;
         add(id, {slate: slateKey, key: slateKey+'|'+C.id, C, played, picker: sc}); };
       // each limit alone, and again keeping only the pool's top 30% by salary (near the cap: NBA, Dec 11)
-      for(const sal of [false, true]){ const ok = sal && salTop ? i=>salTop[i] : sal ? null : ()=>true; if(!ok) continue; const tag = sal ? '|s' : '';
+      for(const sal of [false, true]){ const ok = sal && salTop ? i=>salTop[i] : sal ? null : ()=>true; if(!ok) continue; const tag = sal ? '|s' : '|'; // ids are always metric|pred|limit|sal
         run(metric+'|-|'+tag, ok);
         for(const k of ['own','sim','real']){ const v = P[k]; if(!v) continue; for(const L of SB_LIMITS) run(metric+'|'+k+'|'+L+tag, i=>v[i] <= L && ok(i)); } }
     }
@@ -489,7 +490,8 @@ function sbLineupRows(S, C, limit){
     out.push({players: r.ids.map(id=>names.get(id) || id), copies: R.copies[r.i], points: p, rank: rk, finishPct: rk==null ? null : rk/field*100, top1: rk!=null && rk<=cut, vals: cols.map(([, v])=>v[r.i])}); }
   return {cols: cols.map(([k])=>k), slots: S.sb.slots, rows: out};
 }
-const sbComboOf = id => { const [metric, pred, lim, s] = id.split('|'); return {metric, pred: pred==='-' ? null : pred, limit: lim==='' ? null : Number(lim), sal: s==='s'}; };
+// parsed from the right: some column names contain '|' (SaberSim's "Small Slate | 1k-10k" ratings)
+const sbComboOf = id => { const p = id.split('|'), s = p.pop(), lim = p.pop(), pred = p.pop(), metric = p.join('|'); return {metric, pred: pred==='-' ? null : pred, limit: lim==='' ? null : Number(lim), sal: s==='s'}; };
 
 /* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
 const DUPE_CAPS = [20, 10, 5, 3, 2, 1];

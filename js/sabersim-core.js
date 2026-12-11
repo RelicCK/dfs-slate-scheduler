@@ -29,7 +29,7 @@ function isProj(text){ const h = firstLine(text); return /(^|,)\s*"?DFS ID"?\s*(
 /* Ranking columns: [column, label, higher is better]. Ownership is ranked lowest first. */
 const METRIC_COLS = [['Saber Score','Saber Score',true], ['Proj Score','Projection',true], ['50th','50th pct score',true], ['75th','75th pct score',true],
   ['85th','85th pct score',true], ['95th','95th pct score',true], ['99th','99th pct score',true], ['Sim Optimals','Sim Optimals',true],
-  ['Geomean','Geomean',true], ['CASH','Cash rating',true], ['Single Game','Single Game rating',true],
+  ['Geomean','Geomean ownership (lowest first)',false], ['Geomean^','Geomean ownership (highest first)',true,'Geomean'], ['CASH','Cash rating',true], ['Single Game','Single Game rating',true],
   ['Small Slate | 100-1k','Small slate 100-1k rating',true], ['Small Slate | 1k-10k','Small slate 1k-10k rating',true],
   ['Small Slate | 10k-50k','Small slate 10k-50k rating',true], ['Small Slate | 50k+','Small slate 50k+ rating',true],
   ['Large Slate | 100-1k','Large slate 100-1k rating',true], ['Large Slate | 1k-10k','Large slate 1k-10k rating',true],
@@ -72,15 +72,23 @@ const varies = a => { let lo = Infinity, hi = -Infinity; for(const v of a){ if(i
 /* The ranking columns this pool has (with values that differ), plus the contest averages when contests were added. */
 function metrics(pool){
   const out = [];
-  for(const [c, label, hi] of METRIC_COLS){ const a = pool.cols[c]; if(a && varies(a)) out.push({key:c, label, hi}); }
-  if(pool.contests.some(c=>c.roi)) out.push({key:'@roi', label:'Contest ROI (avg of added contests)', hi:true});
-  if(pool.contests.some(c=>c.win)) out.push({key:'@win', label:'Contest win rate (avg)', hi:true});
+  for(const [k, label, hi, col] of METRIC_COLS){ const a = pool.cols[col||k]; if(a && varies(a)) out.push({key:k, label, hi}); }
+  // the contest's own columns (the added contest whose name is closest; resolved per contest with contestKey)
+  for(const [st, label, hi] of CONTEST_METRICS) if(pool.contests.some(c=>c[st])) out.push({key:'@c:'+st, label, hi, perContest:true});
   return out;
+}
+const CONTEST_METRICS = [['roi','Your contest: ROI',true], ['win','Your contest: Win Rate',true], ['cash','Your contest: Cash Rate',true], ['dupes','Your contest: Sim Dupes (lowest first)',false]];
+/* A per-contest metric ('@c:roi' ...) for one added SaberSim contest: a raw column key 'raw:hi|lo:<column>'. */
+function contestKey(key, contest){
+  const def = CONTEST_METRICS.find(x=>'@c:'+x[0]===key); if(!def) return key;
+  const col = contest && contest[def[0]]; return col ? 'raw:'+(def[2] ? 'hi' : 'lo')+':'+col : null;
 }
 function metricValues(pool, key){
   const m = pool._mv || (pool._mv = new Map()); if(m.has(key)) return m.get(key);
-  let v;
-  if(key==='@roi' || key==='@win'){ const st = key.slice(1), cs = pool.contests.filter(c=>c[st]);
+  let v; const def = METRIC_COLS.find(x=>x[0]===key);
+  if(key.startsWith('raw:')) v = pool.cols[key.slice(7)] || new Float64Array(pool.rows.length).fill(NaN);
+  else if(def && def[3]) v = metricValues(pool, def[3]);
+  else if(key==='@roi' || key==='@win'){ const st = key.slice(1), cs = pool.contests.filter(c=>c[st]);
     v = new Float64Array(pool.rows.length); for(let i=0;i<v.length;i++){ let s = 0, k = 0; for(const c of cs){ const x = pool.cols[c[st]][i]; if(!isNaN(x)){ s += x; k++; } } v[i] = k ? s/k : NaN; } }
   else v = pool.cols[key] || new Float64Array(pool.rows.length).fill(NaN);
   m.set(key, v); return v;
@@ -89,7 +97,7 @@ function metricValues(pool, key){
    sorts and diversifies on it. Copies are kept per column. */
 function metricPool(pool, key){
   const c = pool._mp || (pool._mp = new Map()); if(c.has(key)) return c.get(key);
-  const def = METRIC_COLS.find(x=>x[0]===key), hi = def ? def[2] : true, v = metricValues(pool, key);
+  const def = METRIC_COLS.find(x=>x[0]===key), hi = key.startsWith('raw:') ? key.slice(4,6)==='hi' : def ? def[2] : true, v = metricValues(pool, key);
   const rows = pool.rows.map((r, i)=>({...r, top1: isNaN(v[i]) ? NaN : hi ? v[i] : -v[i]}));
   const sorted = rows.map(r=>r.top1).filter(x=>!isNaN(x)).sort((a,b)=>b-a);
   for(const r of rows){ let lo=0, hi2=sorted.length; while(lo<hi2){ const m=(lo+hi2)>>1; if(sorted[m]>r.top1) lo=m+1; else hi2=m; } r.rank = lo+1; }
@@ -139,6 +147,6 @@ function fileIds(text){
   return null;
 }
 
-const api = {projNames, isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
+const api = {contestKey, CONTEST_METRICS, projNames, isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
 if(isNode) module.exports = api; else root.SaberSimCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
