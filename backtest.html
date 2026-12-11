@@ -166,13 +166,30 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div id="fout"></div>
   </section>
 
+  <section class="card" id="sbCard">
+    <h3>SaberSim analysis <span class="muted tiny" style="font-weight:400">showdown</span></h3>
+    <div class="small" id="sbData"></div>
+    <div class="row" style="margin-top:8px">
+      <label class="small">Sport <select id="sbSport"></select></label>
+      <label class="small">Site <select id="sbSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
+      <label class="small">Contest size <select id="sbSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
+      <label class="small">Rank by <select id="sbRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating you</option><option value="roi">Plain ROI</option></select></label>
+      <button class="primary" id="sbRun">Analyze</button>
+    </div>
+    <div class="prog" id="sbprog" hidden><i></i></div>
+    <div class="msg" id="sbmsg"></div>
+    <div id="sbout"></div>
+    <div class="note">Uses every showdown slate in your contest ledger that has a SaberSim lineup pool and finished standings. Add the SaberSim files on the Picker page: Contest ledger, Add SaberSim files (or drop them anywhere on the Picker page). Each file goes to the slate whose entries file has its players. Every SaberSim column is tried as the ranking (best first; ownership lowest first), each with the Picker's rules: captain cap 25 / 50 / 100%, 0 / 1 / 2 uniques, and max projected copies off / 10 / 5 / 3 / 2 (needs the SaberSim or Sim Savant projections file on the slate). The sport's other Picker defaults stay (player cap, field rule); the quality and Uniqueness floors are off (SaberSim has no Top 1% or Uniqueness). Lineups per contest follow the Picker rules box above (your entries or contest max).</div>
+  </section>
+
   <div id="out"></div>
 </main>
 
 <script src="js/dupe-core.js?v=24"></script>
-<script src="js/picker-core.js?v=36"></script>
-<script src="js/ledger.js?v=17"></script>
-<script src="js/backtest-core.js?v=20"></script>
+<script src="js/picker-core.js?v=37"></script>
+<script src="js/sabersim-core.js?v=1"></script>
+<script src="js/ledger.js?v=18"></script>
+<script src="js/backtest-core.js?v=21"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1036,6 +1053,141 @@ $('fout').addEventListener('click', ev=>{ const b = ev.target.closest('[data-use
 });
 renderSportPick(); renderGrid(); syncGrids();
 $('fSite').onchange = renderFind; $('fSize').onchange = renderFind; $('fGames').onchange = renderFind; $('fRank').onchange = renderFind; $('fSport').onchange = gridCount; $('fFmt').onchange = renderGrid;
+
+/* ---------- SaberSim analysis ---------- */
+let SBR = null;
+function sbEligible(sport){
+  const L = Ledger.load(), out = [];
+  for(const [key, r] of Object.entries(L.slates)){ const res = Object.values(r.contests||{}).filter(c=>c.result);
+    if(!res.length || !(r.files||{}).sb_pool || Ledger.formatOf(r)!=='showdown' || (sport && r.sport && r.sport!==sport)) continue; out.push({key, r, res}); }
+  return out.sort((a,b)=>a.r.date<b.r.date?-1:a.r.date>b.r.date?1:0);
+}
+function renderSbData(){
+  const L = Ledger.load(), all = Object.values(L.slates).filter(r=>Ledger.formatOf(r)==='showdown' && Object.values(r.contests||{}).some(c=>c.result));
+  const have = all.filter(r=>(r.files||{}).sb_pool), sp = {}; for(const r of have) sp[r.sport||'?'] = (sp[r.sport||'?']||0)+1;
+  $('sbData').innerHTML = `<b>${have.length}</b> of ${all.length} showdown slates with standings have a SaberSim pool${have.length ? ' ('+Object.entries(sp).map(([k,v])=>esc(k)+' '+v).join(', ')+')' : ''}. ${have.filter(r=>(r.files||{}).sb_proj).length} also have SaberSim projections.`;
+  const cur = $('sbSport').value, sports = [...new Set(have.map(r=>r.sport).filter(Boolean))].sort();
+  $('sbSport').innerHTML = (sports.length ? sports : ['NFL','NBA']).map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
+  $('sbRun').disabled = !have.length;
+}
+const sbMetricName = (k, labels) => (labels && labels[k]) || ((window.SaberSimCore.METRIC_COLS.find(x=>x[0]===k)||[])[1]) || k;
+const sbRuleTxt = (r, labels) => `${sbMetricName(r.metric, labels)} · CPT ${r.cap}% · ${r.uniques} uniq · ${r.maxDupes==null ? 'no dupe cap' : 'max '+r.maxDupes+' copies'}`;
+$('sbRun').onclick = async ()=>{
+  if(busy) return; busy = true; $('sbRun').disabled = true;
+  const sport = $('sbSport').value, mode = $('mode').value, bar = $('sbprog'), fill = bar.querySelector('i'); bar.hidden = false;
+  const say = (t, f) => { $('sbmsg').textContent = t; fill.style.width = (f*100)+'%'; };
+  try{
+    const list = sbEligible(sport), items = [], notes = [];
+    for(let i=0;i<list.length;i++){ const {key, r, res} = list[i]; say(`Loading ${r.label} (${r.date}, ${r.site})…`, i/list.length*0.15); await tick();
+      try{
+        const k = 'sb|'+r.files.sb_pool.hash+'|'+((r.files.entries||{}).hash||'')+'|'+((r.files.sb_proj||{}).hash||'')+'|'+((r.files.proj||{}).hash||'');
+        if(!prepCache.has(k)) prepCache.set(k, BC.prepareSaberSim({poolText: await text(r.files.sb_pool), poolName: r.files.sb_pool.name, entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.sb_proj ? await text(r.files.sb_proj) : '', altProjText: r.files.proj ? await text(r.files.proj) : '', sport: r.sport}));
+        const S = prepCache.get(k); if(S.skip){ notes.push(`${r.date} ${r.label}: skipped, ${S.skip}.`); continue; }
+        const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label}: standings unreadable.`); } }
+        let ss = null; if(r.files.pool){ try{ const x = await slateOf(r); if(!x.skip) ss = x; }catch(e){} }
+        if(cs.length) items.push({key, r, S, cs, recs: Object.values(r.contests||{}), ss});
+        if(!S.own) notes.push(`${r.date} ${r.label}: no projections file, so the dupe cap and field rule are off there.`);
+      }catch(err){ console.error(err); notes.push(`${r.date} ${r.label}: ${err.message}`); }
+    }
+    if(!items.length){ $('sbmsg').textContent = 'No '+sport+' showdown slates with a SaberSim pool and standings yet.'; $('sbout').innerHTML = ''; return; }
+    // rankings every slate has (a column only some pools carry would be tested on fewer slates)
+    const labels = {}, cnt = new Map(); for(const it of items) for(const m of it.S.metrics){ labels[m.key] = m.label; cnt.set(m.key, (cnt.get(m.key)||0)+1); }
+    const metrics = [...cnt].filter(([, n])=>n===items.length).map(([k])=>k);
+    const tag = (it, x) => ({slate: it.key, key: it.key+'|'+x.C.id, site: it.r.site||'DK', size: BC.sizeOf(x.C), played: x.played, picker: x.picker});
+    // 1. each column straight down the pool (top 20 per contest, no rules)
+    const cols = {};
+    for(let i=0;i<items.length;i++){ const it = items[i]; say(`Scoring every SaberSim column on ${it.r.label}…`, 0.15+0.1*i/items.length); await tick();
+      const st = BC.sbColumnStats(it.S, it.cs, 20, it.key);
+      for(const [m, v] of Object.entries(st)){ const c = cols[m] || (cols[m] = {rows:[], rho:[]}); for(const x of v.rows) c.rows.push({slate: x.slate, key: x.key, site: it.r.site||'DK', size: BC.sizeOf(x.C), played: BC.playedOf(x.C), picker: x.picker}); if(v.rho!=null) c.rho.push(v.rho); } }
+    // 2. every ranking with the Picker's rules
+    const combos = BC.sbGrid(metrics), results = []; let t0 = Date.now(); const tStart = t0;
+    for(let i=0;i<combos.length;i++){ const c = combos[i], rules = BC.sbRules(sport, {cap:c.cap, uniques:c.uniques, maxDupes:c.maxDupes}), rows = [];
+      for(const it of items){ const sl = BC.sbSlate(it.S, c.metric); if(sl.cache.size > 3000) sl.cache.clear(); for(const x of BC.runSlate(sl, it.cs, it.recs, rules, mode, sl.cache)) rows.push(tag(it, x)); }
+      results.push({rules: c, rows});
+      if(Date.now()-t0 > 120){ const left = (Date.now()-tStart)/(i+1)*(combos.length-i-1)/1000; say(`Testing ${(i+1).toLocaleString()} of ${combos.length.toLocaleString()} SaberSim settings on ${items.length} slates… ${left>90?'about '+Math.round(left/60)+' min left':left>5?Math.round(left)+' s left':''}`, 0.25+0.73*i/combos.length); await tick(); t0 = Date.now(); }
+    }
+    // 3. the Picker defaults on the slate's Sim Savant pool, where there is one
+    const def = BC.defaults(sport, 'showdown'), ssRows = [];
+    for(const it of items) if(it.ss) for(const x of BC.runSlate(it.ss, it.cs, it.recs, {...def, se: BC.seDefaults(sport)}, mode)) ssRows.push(tag(it, x));
+    SBR = {sport, mode, items: items.length, slateList: items.map(it=>({key: it.key, date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, cols, results, ssRows, notes,
+      contests: items.reduce((n, it)=>n+it.cs.length, 0)};
+    say('', 1); renderSb();
+  }catch(err){ console.error(err); $('sbmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
+  finally{ busy = false; $('sbRun').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
+};
+// the analysis limited to a site / contest size; ranking reference = your real entries
+function sbView(R, site, size, meth){
+  const keep = rows => rows.filter(x=>(site==='all' || x.site===site) && (size==='all' || x.size===size));
+  const any = R.results[0] ? keep(R.results[0].rows) : [];
+  const youRows = any.map(x=>({...x, picker: x.played})), youAgg = BC.slateAgg(youRows), you = BC.aggStats(youAgg, youAgg);
+  const cands = R.results.map(Q=>{ const rows = keep(Q.rows), agg = BC.slateAgg(rows); return {rules: Q.rules, rows, agg, st: BC.aggStats(agg, youAgg)}; });
+  const sc = c => BC.scoreOf(c.st, meth); cands.sort((a,b)=>sc(b)-sc(a));
+  const H = BC.holdout(cands, youAgg, meth, null);
+  const ssRows = keep(R.ssRows), ssKeys = new Set(ssRows.map(x=>x.key));
+  const ss = ssRows.length ? BC.aggStats(BC.slateAgg(ssRows), youAgg) : null;
+  const same = rows => BC.aggStats(BC.slateAgg(rows.filter(x=>ssKeys.has(x.key))), youAgg);
+  const cols = Object.entries(R.cols).map(([m, c])=>{ const rows = keep(c.rows); return {m, st: BC.aggStats(BC.slateAgg(rows), youAgg), rho: c.rho.length ? c.rho.reduce((a,b)=>a+b,0)/c.rho.length : null, n: c.rho.length, every: R.metrics.includes(m)}; })
+    .sort((a,b)=>(b.rho==null?-9:b.rho)-(a.rho==null?-9:a.rho));
+  return {R, site, size, meth, any, you, youAgg, cands, H, ss, ssRows, same, cols};
+}
+function renderSb(){
+  if(!SBR) return;
+  const V = sbView(SBR, $('sbSite').value, $('sbSize').value, $('sbRank').value), L = SBR.labels;
+  if(!V.any.length){ $('sbout').innerHTML = '<div class="small" style="margin-top:8px">No contests in this view.</div>'; return; }
+  const top = V.cands[0], H = V.H, rk = $('sbRank').value;
+  const row = (name, st, extra='') => `<tr><td>${name}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${st.slatesOf ? st.slatesBeat+'/'+st.slatesOf : '–'}</td><td class="n">${st.top1}</td><td class="n">${st.top01||0}</td><td class="n">${cpy(st)}</td><td class="n">${hvy(st)}</td>${extra}</tr>`;
+  const head = (first, extra='') => `<thead><tr><th>${first}</th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n" title="Slates where it beat your real entries">Slates beat you</th><th class="n">Top 1%</th><th class="n">Top 0.1%</th><th class="n" title="Other entries in the contest with exactly the same lineup">Avg copies</th><th class="n">With ${BC.HEAVY}+ copies</th>${extra}</tr></thead>`;
+  const verdict = H.slates < 2 ? 'Needs 2 or more slates for the holdout check.' :
+    `Holdout (choose the best SaberSim setting on the other slates, play it on the slate left out): <b class="${cls(H.roi)}">${pct(H.roi)}</b> vs <b class="${cls(H.def.roi)}">${pct(H.def.roi)}</b> for your real entries, better on ${H.beat} of ${H.of} slates.`+(V.ss ? ` Picker defaults on the Sim Savant pool: ${pct(V.ss.roi)} on the ${V.ss.contests} contests that have one (SaberSim top setting there: ${pct(V.same(top.rows).roi)}).` : '');
+  const nSl = new Set(V.any.map(x=>x.slate)).size;
+  let h = `<div class="verdict ${H.slates>=2 && H.roi > H.def.roi ? 'switch' : 'keep'}"><div class="vh">${esc(SBR.sport)} showdown, ${V.any.length} contest${V.any.length===1?'':'s'} on ${nSl} slate${nSl===1?'':'s'}</div>
+    <div class="vset"><span>Top SaberSim setting: <b>${esc(sbRuleTxt(top.rules, L))}</b></span></div><ul><li>${verdict}</li>
+    <li>Top setting: ${pct(top.st.roi)} ROI (${pct(top.st.trim)} without its best contest), ${top.st.top1} top 1%, ${top.st.top01||0} top 0.1%, ${cpy(top.st)} copies per lineup. You: ${pct(V.you.roi)}, ${V.you.top1} top 1%, ${cpy(V.you)} copies.</li></ul></div>`;
+  if(nSl < 10) h += `<div class="note warn">Only ${nSl} slate${nSl===1?'':'s'}: one big finish can decide these rankings. Give it 10+ slates before trusting a switch.</div>`;
+  h += `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">ranked by ${esc(methName(rk==='slates' ? 'slates' : rk)).replace('the defaults','you')}</span></h3>
+    <div class="tw"><table>${head('Ranking · captain cap · uniques · dupe cap')}<tbody>${V.cands.slice(0, 15).map((c,i)=>row((i+1)+'. '+esc(sbRuleTxt(c.rules, L)), c.st)).join('')}
+    ${row('<b>You</b> <span class="tiny">your real entries</span>', V.you)}${V.ss ? row('<b>Picker defaults, Sim Savant pool</b> <span class="tiny">'+V.ss.contests+' contests</span>', V.ss) : ''}</tbody></table></div>`;
+  // best setting for each ranking column
+  const best = new Map(); for(const c of V.cands) if(!best.has(c.rules.metric)) best.set(c.rules.metric, c);
+  h += `<h3 style="margin-top:16px">Best setting for each SaberSim column</h3><div class="tw"><table>${head('Column (its best captain cap · uniques · dupe cap)')}<tbody>${[...best.values()].map(c=>row('<b>'+esc(sbMetricName(c.rules.metric, L))+'</b> <span class="tiny">CPT '+c.rules.cap+'% · '+c.rules.uniques+' uniq · '+(c.rules.maxDupes==null?'no dupe cap':'max '+c.rules.maxDupes+' copies')+'</span>', c.st)).join('')}</tbody></table></div>`;
+  // dupe cap on the top setting
+  const dc = V.cands.filter(c=>c.rules.metric===top.rules.metric && c.rules.cap===top.rules.cap && c.rules.uniques===top.rules.uniques).sort((a,b)=>(b.rules.maxDupes??1e9)-(a.rules.maxDupes??1e9)); // off first, then the cap tightening
+  h += `<h3 style="margin-top:16px">Dupe cap on the top setting <span class="muted tiny" style="font-weight:400">${esc(sbMetricName(top.rules.metric, L))} · CPT ${top.rules.cap}% · ${top.rules.uniques} uniq</span></h3><div class="tw"><table>${head('Max projected copies')}<tbody>${dc.map(c=>row(c.rules.maxDupes==null ? 'off' : String(c.rules.maxDupes), c.st)).join('')}</tbody></table></div>`;
+  // the columns themselves, no rules
+  h += `<h3 style="margin-top:16px">What each SaberSim column says <span class="muted tiny" style="font-weight:400">top 20 lineups by the column in every contest, no rules</span></h3><div class="tw"><table>${head('Column', '<th class="n" title="Rank correlation with the real points of every lineup in the pool (1 = perfect order, 0 = none), average over slates">Points corr.</th>')}<tbody>${V.cols.map(c=>row(esc(sbMetricName(c.m, L))+(c.every ? '' : ' <span class="tiny">only '+c.n+' slates</span>'), c.st, `<td class="n">${c.rho==null ? '–' : c.rho.toFixed(2)}</td>`)).join('')}</tbody></table></div>`;
+  h += `<div class="row" style="margin-top:12px"><button class="sm primary" id="sbCopy">Copy results</button><span class="tiny muted" id="sbCopyMsg"></span></div>`;
+  if(SBR.notes.length) h += `<details class="more"><summary>Notes (${SBR.notes.length})</summary><div class="small">${SBR.notes.map(esc).join('<br>')}</div></details>`;
+  h += `<div class="note">Settings tested: ${SBR.results.length.toLocaleString()} (${SBR.metrics.length} columns found in every pool × captain cap × uniques × dupe cap). ROI = estimated payout / fees - 1 (13% rake model). Copies = other entries in the contest with exactly that lineup. The holdout check is the honest number: the in-sample top setting always looks better than it will play.</div>`;
+  $('sbout').innerHTML = h;
+  $('sbCopy').onclick = async ()=>{ const t = sbText(), ok = await copyText(t); $('sbCopyMsg').innerHTML = ok ? `<span class="good">Copied (${t.split('\n').length} lines). Paste it into the chat.</span>` : `<span class="warn">Couldn't copy automatically.</span><textarea class="exptxt" readonly>${esc(t)}</textarea>`; };
+}
+function sbText(){
+  const R = SBR, L = R.labels, out = [], meth = $('sbRank').value;
+  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat you ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, top0.1 ${st.top01||0}, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}`;
+  out.push(`SABERSIM ANALYSIS ${R.sport} SHOWDOWN | lineups: ${R.mode==='max'?'contest max entries':'your entries'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
+  out.push(`${R.items} slates, ${R.contests} contests, ${R.results.length} settings. Columns in every pool: ${R.metrics.map(m=>sbMetricName(m, L)).join(', ')}.`);
+  out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
+  const groups = [['all','all']].concat([['DK','all'],['FD','all']], BC.SIZES.map(([g])=>['all', g]));
+  const nAll = sbView(R, 'all', 'all', meth).any.length;
+  for(const [site, size] of groups){ const V = sbView(R, site, size, meth); if(!V.any.length) continue;
+    if((site!=='all' || size!=='all') && V.any.length===nAll){ out.push('', `== ${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size} == same contests as above.`); continue; }
+    out.push('', `== ${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size} | ${V.any.length} contests ==`);
+    out.push(`You: ${s(V.you)}`); if(V.ss) out.push(`Picker defaults on Sim Savant pool (${V.ss.contests} contests): ${s(V.ss)}`);
+    if(V.H.slates>=2) out.push(`Holdout: ${p0(V.H.roi)} vs you ${p0(V.H.def.roi)}, better on ${V.H.beat}/${V.H.of} slates`);
+    out.push('Top settings:'); V.cands.slice(0, size==='all' && site==='all' ? 15 : 5).forEach((c,i)=>out.push(`  ${i+1}. ${sbRuleTxt(c.rules, L)} | ${s(c.st)}`));
+    if(size==='all' && site==='all'){
+      const best = new Map(); for(const c of V.cands) if(!best.has(c.rules.metric)) best.set(c.rules.metric, c);
+      out.push('Best per column:'); for(const c of best.values()) out.push(`  - ${sbRuleTxt(c.rules, L)} | ${s(c.st)}`);
+      const top = V.cands[0]; out.push(`Dupe cap on the top setting (${sbMetricName(top.rules.metric, L)}, CPT ${top.rules.cap}%, ${top.rules.uniques} uniq):`);
+      for(const c of V.cands.filter(c=>c.rules.metric===top.rules.metric && c.rules.cap===top.rules.cap && c.rules.uniques===top.rules.uniques).sort((a,b)=>(b.rules.maxDupes??1e9)-(a.rules.maxDupes??1e9))) out.push(`  - ${c.rules.maxDupes==null?'off':c.rules.maxDupes}: ${s(c.st)}`);
+      out.push('Columns straight (top 20 per contest, no rules) | points corr:'); for(const c of V.cols) out.push(`  - ${sbMetricName(c.m, L)}${c.every?'':' (only '+c.n+' slates)'}: ${s(c.st)} | rho ${c.rho==null?'-':c.rho.toFixed(3)}`);
+    }
+  }
+  if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n));
+  return out.join('\n');
+}
+$('sbSite').onchange = renderSb; $('sbSize').onchange = renderSb; $('sbRank').onchange = renderSb;
+renderSbData(); window.addEventListener('ledger-change', renderSbData);
 
 renderRules(); renderData();
 let shownSports = sportsInLedger().join();

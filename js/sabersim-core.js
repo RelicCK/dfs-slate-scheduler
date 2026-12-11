@@ -1,0 +1,137 @@
+/* SaberSim files: lineup pool and projections exports, read for the Backtest's SaberSim analysis (no DOM).
+   Loaded by backtest.html, picker.html (ledger) and tests/sabersim-tests.js.
+
+   Pool export (lineups_<site>_<sport>_<type>_<date>.csv): the roster columns (DraftKings showdown CPT + 5 FLEX with
+   their own captain IDs; FanDuel "MVP - 1.5X Points" + AnyFLEX, IDs like 137700-85671), a blank column, then per lineup:
+   Proj Score, 25th..99th percentile scores, Ownership (summed %), Salary, Sim Optimals, Actual, CASH, Geomean, ratings
+   per contest type (Large/Small Slate | field size, Single Game), Saber Score, and for every contest added in SaberSim
+   "<contest> ROI / Sim Dupes / Win Rate / Cash Rate / ROI StDev". No Top 1% column.
+   Projections export: DFS ID, Name, Pos, Salary, ... DraftKings showdown lists every player twice (the captain row has
+   its own ID and 1.5x salary) with "My Own"; FanDuel single game has one row per player with "MVP Own" + "AnyFLEX Own".
+
+   A SaberSim pool parses into the same shape as a Sim Savant pool (PickerCore.parsePool), with top1 = NaN; the Backtest
+   ranks it by one SaberSim column at a time (metricPool puts that column in top1, so the Picker's rules run on it).
+*/
+(function(root){
+'use strict';
+const isNode = typeof module!=='undefined' && module.exports;
+const DCx = () => isNode ? require('./dupe-core.js') : root.DupeCore; // read when used: some pages load dupe-core after this file
+const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
+const CAP_RE = /^(CPT|MVP|CAPTAIN|STAR|PRO)\b/i;
+const STATS = [['ROI','roi'], ['Sim Dupes','dupes'], ['Win Rate','win'], ['Cash Rate','cash'], ['ROI StDev','sd']];
+
+const firstLine = text => String(text||'').slice(0, 20000).split(/\r?\n/)[0] || '';
+/* A SaberSim lineup pool: SaberSim's own columns and no Sim Savant Top 1%. */
+function isPool(text){ const h = firstLine(text); return !/Top\s*1\s*%/i.test(h) && /(^|,)\s*"?(Sim Optimals|Saber Score|Proj Score)"?\s*(,|$)/i.test(h) && /Geomean|Sim Optimals|Sim Dupes/i.test(h); }
+/* A SaberSim projections export. */
+function isProj(text){ const h = firstLine(text); return /(^|,)\s*"?DFS ID"?\s*(,|$)/i.test(h) && /(My Own|AnyFLEX Own|Saber Total|SS Proj)/i.test(h); }
+
+/* Ranking columns: [column, label, higher is better]. Ownership is ranked lowest first. */
+const METRIC_COLS = [['Saber Score','Saber Score',true], ['Proj Score','Projection',true], ['50th','50th pct score',true], ['75th','75th pct score',true],
+  ['85th','85th pct score',true], ['95th','95th pct score',true], ['99th','99th pct score',true], ['Sim Optimals','Sim Optimals',true],
+  ['Geomean','Geomean',true], ['CASH','Cash rating',true], ['Single Game','Single Game rating',true],
+  ['Small Slate | 100-1k','Small slate 100-1k rating',true], ['Small Slate | 1k-10k','Small slate 1k-10k rating',true],
+  ['Small Slate | 10k-50k','Small slate 10k-50k rating',true], ['Small Slate | 50k+','Small slate 50k+ rating',true],
+  ['Large Slate | 100-1k','Large slate 100-1k rating',true], ['Large Slate | 1k-10k','Large slate 1k-10k rating',true],
+  ['Large Slate | 10k-50k','Large slate 10k-50k rating',true], ['Large Slate | 50k+','Large slate 50k+ rating',true],
+  ['Ownership','Lowest ownership',false]];
+
+function parsePool(text){
+  const rows = DCx().parseCSV(text).filter(r=>r.some(c=>String(c).trim()!==''));
+  if(!rows.length) throw new Error('The SaberSim pool file is empty.');
+  const h = rows[0].map(x=>String(x).trim());
+  let iEnd = h.findIndex(x=>x===''); const iProj = h.findIndex(x=>/^proj score$/i.test(x));
+  if(iEnd<0 || (iProj>=0 && iProj<iEnd)) iEnd = iProj;
+  if(!(iEnd>=2)) throw new Error('Could not find the roster columns of the SaberSim pool.');
+  const slots = h.slice(0, iEnd).map(s=>CAP_RE.test(s) ? s.split(/\s/)[0].toUpperCase() : s);
+  const capIdx = CAP_RE.test(h[0]) ? 0 : -1;
+  const col = name => h.findIndex(x=>x.toLowerCase()===name.toLowerCase());
+  const n = rows.length-1, cols = {}, out = [];
+  // every numeric column after the roster, kept as one array per column
+  const keep = []; for(let j=iEnd;j<h.length;j++) if(h[j]) keep.push(j);
+  for(const j of keep) cols[h[j]] = new Float64Array(n).fill(NaN);
+  const iOwn = col('Ownership'), iSal = col('Salary'), iP = col('Proj Score');
+  for(let r=1;r<rows.length;r++){
+    const x = rows[r], ids = slots.map((_,j)=>String(x[j]==null?'':x[j]).trim());
+    if(ids.some(v=>v==='')) continue;
+    const i = out.length;
+    for(const j of keep) cols[h[j]][i] = num(x[j]);
+    out.push({i, ids, top1:NaN, top01:NaN, proj: iP>=0?num(x[iP]):NaN, uniq:NaN, own: iOwn>=0?num(x[iOwn]):NaN, roi:NaN, sal: iSal>=0?num(x[iSal]):NaN});
+  }
+  if(!out.length) throw new Error('No complete lineups in the SaberSim pool file.');
+  for(const k in cols) cols[k] = cols[k].subarray(0, out.length);
+  // per-contest columns: "<contest> ROI" etc.
+  const contests = new Map();
+  for(const k of Object.keys(cols)){ for(const [suf, st] of STATS){ if(k.length > suf.length+1 && k.endsWith(' '+suf)){ const c = k.slice(0, -suf.length-1);
+    if(st==='roi' && /StDev$/.test(k)) continue; (contests.get(c) || contests.set(c, {name:c}).get(c))[st] = k; break; } } }
+  for(const c of contests.values()) if(!c.roi){ const k = c.name+' ROI'; if(cols[k]) c.roi = k; }
+  return {sabersim:true, header:h, slots, capIdx, rows:out, cols, contests:[...contests.values()].filter(c=>c.roi || c.dupes)};
+}
+
+const varies = a => { let lo = Infinity, hi = -Infinity; for(const v of a){ if(isNaN(v)) continue; if(v<lo) lo=v; if(v>hi) hi=v; } return hi > lo; };
+/* The ranking columns this pool has (with values that differ), plus the contest averages when contests were added. */
+function metrics(pool){
+  const out = [];
+  for(const [c, label, hi] of METRIC_COLS){ const a = pool.cols[c]; if(a && varies(a)) out.push({key:c, label, hi}); }
+  if(pool.contests.some(c=>c.roi)) out.push({key:'@roi', label:'Contest ROI (avg of added contests)', hi:true});
+  if(pool.contests.some(c=>c.win)) out.push({key:'@win', label:'Contest win rate (avg)', hi:true});
+  return out;
+}
+function metricValues(pool, key){
+  const m = pool._mv || (pool._mv = new Map()); if(m.has(key)) return m.get(key);
+  let v;
+  if(key==='@roi' || key==='@win'){ const st = key.slice(1), cs = pool.contests.filter(c=>c[st]);
+    v = new Float64Array(pool.rows.length); for(let i=0;i<v.length;i++){ let s = 0, k = 0; for(const c of cs){ const x = pool.cols[c[st]][i]; if(!isNaN(x)){ s += x; k++; } } v[i] = k ? s/k : NaN; } }
+  else v = pool.cols[key] || new Float64Array(pool.rows.length).fill(NaN);
+  m.set(key, v); return v;
+}
+/* The pool ranked by one column: a copy whose top1 is that column (negated for lower-is-better), so PickerCore.pick
+   sorts and diversifies on it. Copies are kept per column. */
+function metricPool(pool, key){
+  const c = pool._mp || (pool._mp = new Map()); if(c.has(key)) return c.get(key);
+  const def = METRIC_COLS.find(x=>x[0]===key), hi = def ? def[2] : true, v = metricValues(pool, key);
+  const rows = pool.rows.map((r, i)=>({...r, top1: isNaN(v[i]) ? NaN : hi ? v[i] : -v[i]}));
+  const sorted = rows.map(r=>r.top1).filter(x=>!isNaN(x)).sort((a,b)=>b-a);
+  for(const r of rows){ let lo=0, hi2=sorted.length; while(lo<hi2){ const m=(lo+hi2)>>1; if(sorted[m]>r.top1) lo=m+1; else hi2=m; } r.rank = lo+1; }
+  const p = {sabersim:true, metric:key, header:pool.header, slots:pool.slots, capIdx:pool.capIdx, rows, cols:pool.cols, contests:pool.contests};
+  c.set(key, p); return p;
+}
+
+/* Ownership per player key -> {cpt, flex} (percent), from a SaberSim projections export.
+   FanDuel (MVP Own + AnyFLEX Own) and Sim Savant-style files go through PickerCore.parseProjections. DraftKings showdown
+   lists captain and flex rows under different IDs with one "My Own" column: an ID seen in the pool's captain slot is a
+   captain row. pool / key: the slate's pool and player-key function (PickerCore.identity). */
+function ownFn(text, pool, key, PC){
+  const rows = DCx().parseCSV(text).filter(r=>r.some(c=>String(c).trim()!==''));
+  const h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase());
+  if(h.some(x=>/^(cpt|mvp|captain) own$/.test(x)) || h.includes('anyflex own') || h.includes('flex own') || h.includes('util own')) return PC.parseProjections(text, key);
+  const iId = h.indexOf('dfs id'), iO = ['my own','adj own','own','ownership'].map(n=>h.indexOf(n)).find(i=>i>=0);
+  if(iId<0 || iO==null) throw new Error('No DFS ID and My Own columns. Use the SaberSim projections export.');
+  const capIds = new Set(pool && pool.capIdx===0 ? pool.rows.map(r=>r.ids[0]) : []), by = new Map();
+  for(const r of rows.slice(1)){ const id = String(r[iId]||'').trim(); if(!id) continue; const v = num(r[iO]), k = key(id);
+    const o = by.get(k) || {cpt:NaN, flex:NaN}; if(capIds.has(id)) o.cpt = v; else o.flex = v; by.set(k, o); }
+  return k => by.get(k) || null;
+}
+
+/* Spearman rank correlation of two equal-length arrays (NaN pairs skipped). */
+function spearman(a, b){
+  const idx = []; for(let i=0;i<a.length;i++) if(!isNaN(a[i]) && !isNaN(b[i])) idx.push(i);
+  const n = idx.length; if(n < 3) return null;
+  const rank = vals => { const o = idx.map((i,k)=>[vals[i], k]).sort((x,y)=>x[0]-y[0]), r = new Float64Array(n);
+    for(let s=0;s<n;){ let e=s; while(e+1<n && o[e+1][0]===o[s][0]) e++; const avg = (s+e)/2+1; for(let q=s;q<=e;q++) r[o[q][1]] = avg; s=e+1; } return r; };
+  const ra = rank(a), rb = rank(b), m = (n+1)/2; let num_ = 0, da = 0, db = 0;
+  for(let k=0;k<n;k++){ const x = ra[k]-m, y = rb[k]-m; num_ += x*y; da += x*x; db += y*y; }
+  return da && db ? num_/Math.sqrt(da*db) : null;
+}
+
+/* Player IDs in a SaberSim pool or projections file (for matching a file to a ledger slate). */
+function fileIds(text){
+  if(isPool(text)){ const p = parsePool(text); return new Set(p.rows.slice(0, 3000).flatMap(r=>r.ids)); }
+  if(isProj(text)){ const rows = DCx().parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase()), i = h.indexOf('dfs id');
+    return new Set(rows.slice(1).map(r=>String(r[i]||'').trim()).filter(Boolean)); }
+  return null;
+}
+
+const api = {isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
+if(isNode) module.exports = api; else root.SaberSimCore = api;
+})(typeof window!=='undefined' ? window : globalThis);

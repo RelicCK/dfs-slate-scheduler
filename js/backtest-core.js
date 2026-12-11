@@ -23,6 +23,7 @@
 const isNode = typeof module!=='undefined' && module.exports;
 const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
+const SB = isNode ? require('./sabersim-core.js') : root.SaberSimCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
 const BASE = {cap:35, player:90, uniques:2, floor:20, fieldMult:3, fieldPlus:null, fieldFloor:5, minSal:null, sort:null, cptField:null, quality:PC.QUALITY, ownSum:null, ownProd:null, seCap:null, maxDupes:null};
@@ -171,7 +172,9 @@ function pickCached(slate, o, cache, extra){
   const k = effKey(slate, o)+(extra ? '|'+extra : ''); if(!cache.has(k)) cache.set(k, PC.pick(slate.pool, slate.ent, o)); return cache.get(k);
 }
 // lineup points per pool row, kept on the contest (the same row is scored many times in a search)
-function rowPoints(r, slate, C){ const m = C._pts || (C._pts = new Map()); if(!m.has(r.i)) m.set(r.i, lineupPoints(r, slate, C)); return m.get(r.i); }
+// (kept per pool: a SaberSim pool's row numbers aren't the Sim Savant pool's; every SaberSim ranking of one file shares one cache)
+function rowPoints(r, slate, C){ const w = C._ptsW || (C._ptsW = new WeakMap()), owner = slate.ptsKey || slate.pool;
+  let m = w.get(owner); if(!m) w.set(owner, m = new Map()); if(!m.has(r.i)) m.set(r.i, lineupPoints(r, slate, C)); return m.get(r.i); }
 /* Single-entry contests get their own pick (as in the Picker since PR 56/59): rules.se when given (the defaults run
    passes the Picker's single-entry defaults), else the same rules with the single-entry treatment (seOpts). */
 function runSlate(slate, contests, allRecs, rules, mode, cache){
@@ -327,8 +330,47 @@ const GAMES = [['2','2 games'], ['3-4','3-4 games'], ['5-7','5-7 games'], ['8+',
 function gamesGroup(n){ n = Number(n)||0; return n<=1 ? '' : n===2 ? '2' : n<=4 ? '3-4' : n<=7 ? '5-7' : '8+'; }
 function sizeOf(C){ return C.maxN <= 1 ? 'single' : C.std.entries.length < 5000 ? 'small' : 'large'; }
 
+/* ---------- SaberSim ----------
+   A slate's SaberSim pool (ledger file sb_pool) with the slate's entries file (names) and SaberSim projections (sb_proj;
+   else the Sim Savant projections) for ownership. Each SaberSim column becomes a ranking (SB.metricPool) that the
+   Picker's rules run on, scored like any Picker run. */
+function prepareSaberSim({poolText, entText, projText, altProjText, sport, poolName}){
+  const sb = SB.parsePool(poolText);
+  if(!entText) return {skip:'no entries file saved, so the pool IDs have no player names'};
+  const ent = PC.parseEntries(entText), idf = PC.identity(sb, ent);
+  if(idf.how!=='names') return {skip:'the entries file\'s player list doesn\'t cover the SaberSim pool'};
+  let own = null, projErr = '';
+  for(const t of [projText, altProjText]){ if(own || !t) continue; try{ own = SB.ownFn(t, sb, idf.key, PC); }catch(e){ projErr = e.message; } }
+  return {sb, ent, own, projErr, sport: sport || PC.detectSport(poolName, sb, ent), key: idf.key, metrics: SB.metrics(sb), _m: new Map()};
+}
+// the slate as runSlate wants it, ranked by one SaberSim column
+function sbSlate(S, metric){ let x = S._m.get(metric); if(!x){ x = {pool: SB.metricPool(S.sb, metric), ent: S.ent, own: S.own, sport: S.sport, key: S.key, ptsKey: S.sb, cache: new Map()}; S._m.set(metric, x); } return x; }
+// Picker rules for a SaberSim run: the sport's showdown defaults with no quality floor or Uniqueness floor (SaberSim has
+// neither Top 1% nor Uniqueness), then o = {cap, uniques, player, maxDupes}; single entry the same on the SE defaults
+function sbRules(sport, o){
+  const off = {quality:0, floor:0, minSal:null};
+  return {...defaults(sport, 'showdown'), ...off, ...o, se: {...seDefaults(sport), ...off, maxDupes: o.maxDupes==null ? null : o.maxDupes}};
+}
+const SB_GRID = {cap:[25,50,100], uniques:[0,1,2], maxDupes:[null,10,5,3,2]};
+function sbGrid(metrics, g){ g = Object.assign({}, SB_GRID, g||{}); const out = [];
+  for(const metric of metrics) for(const cap of g.cap) for(const uniques of g.uniques) for(const maxDupes of g.maxDupes) out.push({metric, cap, uniques, maxDupes});
+  return out; }
+/* Each column straight down the pool, no rules: the top k lineups by it in every contest, each scored as one entry. Also
+   how well it ranks the whole pool by real points (Spearman, per slate). Returns {metric: {rows:[{slate,key,C,picker}], rho:[...]}} */
+function sbColumnStats(S, contests, k, slateKey){
+  const out = {}, pts = new Float64Array(S.sb.rows.length).fill(NaN), C0 = contests[0];
+  if(C0){ const base = sbSlate(S, S.metrics[0] ? S.metrics[0].key : 'Proj Score'); for(const r of base.pool.rows) pts[r.i] = rowPoints(r, base, C0).points; }
+  for(const m of S.metrics){
+    const sl = sbSlate(S, m.key), sorted = sl.pool.rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i);
+    const vals = SB.metricValues(S.sb, m.key), rho = SB.spearman(m.hi ? vals : vals.map(v=>-v), pts);
+    const rows = contests.map(C=>({slate: slateKey, key: slateKey+'|'+C.id, C, picker: scoreRows(sorted.slice(0, k).map(r=>rowPoints(r, sl, C)), C, true)}));
+    out[m.key] = {rows, rho};
+  }
+  return out;
+}
+
 /* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
 const DUPE_CAPS = [20, 10, 5, 3, 2, 1];
-const api = {DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
