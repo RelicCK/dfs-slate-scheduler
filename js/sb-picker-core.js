@@ -10,7 +10,7 @@ const isNode = typeof module!=='undefined' && module.exports;
 const SB = isNode ? require('./sabersim-core.js') : root.SaberSimCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 
-const DEFAULTS = {metric:'Geomean^', pred:'own', limit:1, salTop:30, uniques:1, capPct:0};
+const DEFAULTS = {metric:'Geomean^', pred:'own', limit:1, perK:false, salTop:30, uniques:1, capPct:0};
 /* One rule per contest size, same cutoffs as the Dupe study: single entry (max 1 entry), small multi-entry
    (field < 5,000), large GPP (5,000+). Defaults from the NBA showdown study (27 slates, Dec 11). */
 const GROUPS = ['small', 'large', 'se'];
@@ -28,7 +28,7 @@ function ruleFor(rules, g){
   return byGroup ? Object.assign({}, GROUP_DEFAULTS[g], rules[g]||{}) : Object.assign({}, DEFAULTS, rules||{});
 }
 const LADDER = [1, 2, 3, 5, 10, 20, Infinity];
-const PREDS = {own:'Predicted copies (ownership)', sim:'SaberSim Sim Dupes', off:'No copies limit'};
+const PREDS = {own:'Predicted copies (ownership)', ownP:'Predicted copies (ownership, pair-aware)', sim:'SaberSim Sim Dupes', off:'No copies limit'};
 
 const words = s => new Set(String(s||'').toLowerCase().replace(/[^a-z0-9$.]+/g,' ').split(' ').filter(w=>w.length>1));
 // the contest added in SaberSim whose name is closest to this contest (word overlap)
@@ -59,7 +59,8 @@ function pickContest(S, C, opt){
   const sorted = SB.metricPool(sb, mkey).rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i);
   // predicted copies
   let pred = null, predName = PREDS[o.pred];
-  if(o.pred==='own'){ if(S.own && C.field>0) pred = PC.projCopies(sb, S.ent, S.own, C.field);
+  if(o.pred==='own' || o.pred==='ownP'){ if(S.own && C.field>0) pred = PC.projCopies(sb, S.ent, S.own, C.field);
+    if(pred && o.pred==='ownP'){ const pp = poolPairs(S), own = pred; pred = Float64Array.from(own, (x, i)=>x*Math.exp(SB.PAIR_BETA*pp.logSum[i])); }
     if(!pred) notes.push(!S.own ? 'no SaberSim projections, so no ownership-predicted copies (copies limit off)' : 'contest size unknown, so no predicted copies (copies limit off): type the field size'); }
   else if(o.pred==='sim'){ if(cc && cc.dupes){ pred = sb.cols[cc.dupes]; predName += ' ('+cc.name+')'; } else notes.push('the pool has no Sim Dupes column (add the contest in SaberSim before exporting), so the copies limit is off'); }
   const sal = sb.cols.Salary, salP = o.salTop>0 && o.salTop<100 && sal ? pctl(sal) : null;
@@ -74,7 +75,9 @@ function pickContest(S, C, opt){
     return true; };
   const take = r => { const k = keyOf(r); picks.push(r); sets.push(new Set(k)); caps.set(k[0], (caps.get(k[0])||0)+1); };
   // steps: the limit as set, then looser limits, then without the salary filter
-  const L0 = pred && o.limit>0 ? Number(o.limit) : Infinity;
+  // per 1,000 entries: the limit grows with the field, never under 1 copy
+  let L0 = pred && o.limit>0 ? Number(o.limit) : Infinity;
+  if(pred && o.perK && L0 < Infinity){ if(C.field>0){ L0 = Math.max(1, L0*C.field/1000); predName += ` ≤ ${o.limit} per 1,000 entries = ${+L0.toFixed(1)} here`; } else notes.push('contest size unknown, so the per-1,000 limit is used as a plain copies limit: type the field size'); }
   const steps = []; for(const sOn of salP ? [true, false] : [false]){ steps.push({limit: L0, sal: sOn}); if(pred) for(const L of LADDER) if(L > L0) steps.push({limit: L, sal: sOn}); }
   let step = steps[0], strict = 0;
   const picked = new Set();
@@ -87,10 +90,27 @@ function pickContest(S, C, opt){
     notes.push(`only ${strict} of ${N} lineups passed the rule; the other ${picks.length - strict} were picked ${how}`); }
   if(picks.length < N) notes.push(`${N - picks.length} entries left blank: the pool ran out of lineups different enough from the picks`);
   const proj = sb.cols['Proj Score'], avg = (a, f) => a.length ? a.reduce((s,r)=>s+(f(r)||0), 0)/a.length : null;
-  return {picks, strict, metric: o.metric, metricKey: mkey, contest: cc ? cc.name : null, predName, step, short: N - picks.length, notes,
+  return {picks, strict, limit: L0, metric: o.metric, metricKey: mkey, contest: cc ? cc.name : null, predName, step, short: N - picks.length, notes,
     avgPred: pred ? avg(picks, r=>pred[r.i]) : null, avgProj: proj ? avg(picks, r=>proj[r.i]) : null, avgSal: sal ? avg(picks, r=>sal[r.i]) : null};
 }
 
+
+/* The pool's player pairs (cached on S): lineups as player keys, pair lift, summed log lift per row. */
+function poolPairs(S){
+  if(S._sbpp) return S._sbpp;
+  const L = SB.poolLineups(S.sb, S.key), st = SB.pairStats(L);
+  const logSum = Float64Array.from(L, x=>{ const u = [...new Set(x)]; let v = 0; for(let i=0;i<u.length;i++) for(let j=i+1;j<u.length;j++) v += Math.log(Math.min(4, Math.max(0.25, st.lift(u[i], u[j])))); return v; });
+  return S._sbpp = {L, st, logSum};
+}
+/* Pairs most worth breaking up for uniqueness: pairs the pool puts together more often than their ownership says,
+   ranked by the extra share of the field expected to hold both (own_a x own_b x (lift - 1)). picks = your lineups
+   (pool rows) to show how many hold each pair. kind 'own' = high-owned pairs that aren't often paired instead. */
+function pairsToBreak(S, picks, K, kind){
+  const pp = poolPairs(S), names = new Map(); for(const [id, nm] of S.ent.idName || []) names.set(S.key(id), nm);
+  const list = SB.breakPairs(pp.st, S.own, kind || 'lift', K || 15), pk = (picks||[]).map(r=>new Set(r.ids.map(S.key)));
+  return list.map(p=>({a: names.get(p.a) || p.a.replace(/^n:/,''), b: names.get(p.b) || p.b.replace(/^n:/,''), ownA: p.ownA, ownB: p.ownB, lift: p.lift,
+    poolShare: p.n/pp.st.N, indep: p.ownA*p.ownB, together: p.together, mine: pk.length ? pk.filter(s=>s.has(p.a) && s.has(p.b)).length/pk.length : null, n: pk.length}));
+}
 /* Every contest of the entries file, each with its size group's rule (opt = one rule or {small, large, se}). over = {contestId: field size} typed by you. Returns {contests: [{...C, res}], upload}. */
 function pickAll(S, opt, over){
   const cs = contestsOf(S.ent).map(c=>({...c, field: over && over[c.id] > 0 ? Number(over[c.id]) : c.field}));
@@ -138,6 +158,6 @@ function lineupStats(S, contests){
   return out;
 }
 
-const api = {GROUPS, GROUP_NAME, GROUP_DEFAULTS, LARGE, groupOf, ruleFor, lineupStats, exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
+const api = {poolPairs, pairsToBreak, GROUPS, GROUP_NAME, GROUP_DEFAULTS, LARGE, groupOf, ruleFor, lineupStats, exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
 if(isNode) module.exports = api; else root.SbPickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

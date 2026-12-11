@@ -146,8 +146,9 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
     <div class="row" style="margin-bottom:8px"><label class="small">Rule for <select id="rGroup"><option value="small">Small multi-entry (field under 5,000)</option><option value="large">Large GPP (field 5,000+)</option><option value="se">Single entry</option></select></label></div>
     <div class="sel">
       <label class="f">Rank by <select id="rMetric"></select></label>
-      <label class="f">Copies predicted by <select id="rPred"><option value="own">Ownership (SaberSim projections)</option><option value="sim">SaberSim Sim Dupes</option><option value="off">No copies limit</option></select></label>
-      <label class="f">Max predicted copies <input type="number" id="rLimit" min="0" step="0.5"></label>
+      <label class="f">Copies predicted by <select id="rPred"><option value="own">Ownership (SaberSim projections)</option><option value="ownP">Ownership, pair-aware (SaberSim projections + pool pairings)</option><option value="sim">SaberSim Sim Dupes</option><option value="off">No copies limit</option></select></label>
+      <label class="f">Max predicted copies <input type="number" id="rLimit" min="0" step="0.05"></label>
+      <label class="f"><span><input type="checkbox" id="rPerK"> per 1,000 entries (never under 1)</span></label>
       <label class="f">Salary: pool's top % <input type="number" id="rSal" min="0" max="100" step="5"></label>
       <label class="f">Players different from every pick <select id="rUni"><option value="1">1 (no exact copies or captain swaps)</option><option value="2">2</option><option value="3">3</option></select></label>
       <label class="f">Max % per captain <input type="number" id="rCap" min="0" max="100" step="5" placeholder="off"></label>
@@ -167,6 +168,10 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
     <div class="row"><label class="small">Entries <select id="expView"></select></label></div>
     <h4 style="margin:12px 0 4px">Lineup numbers <span class="muted tiny" style="font-weight:400">your picks vs the whole SaberSim pool</span></h4>
     <div id="statOut"></div>
+    <h4 style="margin:14px 0 4px">Pairs worth breaking up <span class="muted tiny" style="font-weight:400">from the SaberSim pool's pairings and projected ownership</span></h4>
+    <div class="row"><label class="small">Show <select id="pairKind"><option value="lift">Pairs that go together more than their ownership says</option><option value="own">High-owned pairs that aren't often paired</option></select></label></div>
+    <div id="pairOut"></div>
+    <div class="note">Lift = how often the pool puts the two players in the same lineup ÷ (how often it uses each, multiplied): 1.3 = together 30% more often than independent picks would be. Field with both = projected own A × own B × lift, the share of the field expected to hold both; if independent = own A × own B. Pairs that go together are ranked by the extra share (field with both − if independent): those are the pairs that make the plain ownership product underestimate copies. Yours = share of your lineups (in the Entries view above) holding both.</div>
     <h4 style="margin:14px 0 4px">Exposures vs projected ownership</h4>
     <label class="small"><input type="checkbox" id="expAll"> Show players you don't have</label>
     <div id="expOut"></div>
@@ -176,9 +181,9 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/sabersim-core.js?v=3"></script>
-<script src="js/backtest-core.js?v=27"></script>
-<script src="js/sb-picker-core.js?v=5"></script>
+<script src="js/sabersim-core.js?v=4"></script>
+<script src="js/backtest-core.js?v=28"></script>
+<script src="js/sb-picker-core.js?v=6"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -200,7 +205,7 @@ const RULE_WHY = {
 };
 function ruleShort(r){
   const m = (SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1] || (SB.CONTEST_METRICS.find(x=>'@c:'+x[0]===r.metric)||[])[1] || r.metric;
-  return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : 'own-pred.')+' ≤ '+r.limit, r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : ''].filter(Boolean).join(', ');
+  return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : r.pred==='ownP' ? 'pair-aware own-pred.' : 'own-pred.')+' ≤ '+r.limit+(r.perK ? ' per 1,000 entries (min 1)' : ''), r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : ''].filter(Boolean).join(', ');
 }
 function metricOptions(){
   const ms = S ? S.metrics : SB.METRIC_COLS.map(([k, label, hi])=>({key:k, label, hi})).concat(SB.CONTEST_METRICS.map(([st, label, hi])=>({key:'@c:'+st, label, hi})));
@@ -209,15 +214,15 @@ function metricOptions(){
 function showRule(){
   const r = ruleNow(); $('rMetric').innerHTML = metricOptions();
   if(![...$('rMetric').options].some(o=>o.value===r.metric)) $('rMetric').insertAdjacentHTML('afterbegin', `<option value="${esc(r.metric)}">${esc(((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)} (not in this pool)</option>`);
-  $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : '';
+  $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : ''; $('rPerK').checked = !!r.perK;
   $('ruleFor').textContent = S ? `saved for ${S.sport}, per contest size` : 'saved per sport and contest size';
-  $('rLimit').disabled = r.pred==='off';
-  const d = SP.GROUP_DEFAULTS[group()], isDef = ['metric','pred','limit','salTop','uniques','capPct'].every(k=>String(r[k])===String(d[k]));
+  $('rLimit').disabled = $('rPerK').disabled = r.pred==='off';
+  const d = SP.GROUP_DEFAULTS[group()], isDef = ['metric','pred','limit','perK','salTop','uniques','capPct'].every(k=>String(r[k])===String(d[k]));
   $('rNote').textContent = isDef ? 'Defaults.' : 'Your rule (default: '+ruleShort(d)+').';
   $('ruleTxt').innerHTML = `${group()==='se' ? '<b>Thin data.</b> ' : ''}${esc(RULE_WHY[group()])} Size = field from the contest's prize pool and fee, or the field you type under Picks. Other sports use the NBA defaults until they have enough slates.${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so.<div class="tiny" style="margin-top:6px">${SP.GROUPS.map(g=>`<div><b>${esc(SP.GROUP_NAME[g])}</b>: ${esc(ruleShort(rulesNow()[g]))}${g==='se' ? ' <span class="muted">(thin data)</span>' : ''}</div>`).join('')}</div>`;
 }
-function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0}; }
-for(const id of ['rMetric','rPred','rLimit','rSal','rUni','rCap']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
+function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, perK: $('rPerK').checked, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0}; }
+for(const id of ['rMetric','rPred','rLimit','rPerK','rSal','rUni','rCap']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
 $('rReset').onclick = ()=>{ const all = loadRules(), x = sportRules(); delete x[group()]; all[sport()] = x; localStorage.setItem(RULES_KEY, JSON.stringify(all)); showRule(); run(); };
 $('rGroup').onchange = showRule;
 
@@ -272,6 +277,7 @@ function renderExp(){
   $('expView').value = groups.some(g=>g.id===cur) ? cur : 'all';
   const E = SP.exposures(S, groups), v = $('expView').value;
   renderStats(v==='all' ? RES.contests : RES.contests.filter(c=>c.id===v));
+  renderPairs(groups.find(g=>g.id===v).picks);
   if(!S.own) $('expOut').innerHTML = '<div class="small warn" style="margin-top:6px">Add the SaberSim projections to compare with projected ownership.</div>';
   const f = x => x==null ? '–' : x.toFixed(x>0 && x<10 ? 1 : 0)+'%';
   const dc = x => x==null ? '' : x >= 0.05 ? 'good' : x <= -0.05 ? 'warn' : '';
@@ -290,6 +296,12 @@ function renderExp(){
   $('expOut').querySelectorAll('th[data-k]').forEach(t=>t.onclick = ()=>{ const st = EXP_SORT[t.dataset.slot], k = t.dataset.k;
     if(st.k===k) st.dir = -st.dir; else { st.k = k; st.dir = k==='name' ? 1 : -1; } renderExp(); });
 }
+function renderPairs(picks){
+  const kind = $('pairKind').value, P = SP.pairsToBreak(S, picks, 15, kind), f = x => x==null ? '–' : (x*100).toFixed(x*100 < 10 ? 1 : 0)+'%';
+  if(!P.length){ $('pairOut').innerHTML = '<div class="small muted">No pairs to show.</div>'; return; }
+  $('pairOut').innerHTML = `${S.own ? '' : '<div class="small warn">No SaberSim projections: ownership here is how often the pool uses each player.</div>'}<div class="tw"><table><thead><tr><th>Pair</th><th class="n">Own A</th><th class="n">Own B</th><th class="n">Lift</th><th class="n">Field with both</th><th class="n">If independent</th><th class="n">Yours</th></tr></thead><tbody>${P.map(p=>`<tr><td>${esc(p.a)} + ${esc(p.b)}</td><td class="n">${f(p.ownA)}</td><td class="n">${f(p.ownB)}</td><td class="n"><b>${p.lift.toFixed(2)}</b></td><td class="n">${f(p.together)}</td><td class="n">${f(p.indep)}</td><td class="n">${f(p.mine)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+$('pairKind').onchange = renderExp;
 // min / avg / max of every per-lineup number, picks vs pool
 function renderStats(cs){
   const T = SP.lineupStats(S, cs);

@@ -170,9 +170,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/sabersim-core.js?v=3"></script>
+<script src="js/sabersim-core.js?v=4"></script>
 <script src="js/ledger.js?v=21"></script>
-<script src="js/backtest-core.js?v=27"></script>
+<script src="js/backtest-core.js?v=28"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -224,10 +224,13 @@ function renderSbData(){
   $('sbRun').disabled = !have.length;
 }
 const SB_UNPLAYED = 20; // lineups per contest you didn't enter ("your entries" mode)
-const PRED = {own:'predicted copies (ownership)', sim:'SaberSim Sim Dupes', real:'real copies (hindsight)'};
-const PRED_SHORT = {own:'own-predicted', sim:'Sim Dupes', real:'real (hindsight)'};
+const PRED = {own:'predicted copies (ownership)', ownP:'predicted copies (ownership, pair-aware)', sim:'SaberSim Sim Dupes', real:'real copies (hindsight)',
+  fieldI:'hindsight: real field ownership, players independent', fieldP:'hindsight: real field ownership + real field pairs'};
+const PRED_SHORT = {own:'own-predicted', ownP:'pair-aware own-predicted', ownK:'own-predicted', sim:'Sim Dupes', simK:'Sim Dupes', real:'real (hindsight)', brkL:'break the top pairs by lift', brkO:'break the top high-owned unpaired pairs'};
+// the limit of a combo in words
+const limTxt = c => !c.pred ? 'no limit' : /K$/.test(c.pred) ? `${PRED_SHORT[c.pred]} ≤ ${c.limit} per 1,000 entries (min 1)` : /^brk/.test(c.pred) ? `${c.pred==='brkL' ? 'no top-'+c.limit+' pairs by lift' : 'no top-'+c.limit+' high-owned unpaired pairs'}` : `${PRED_SHORT[c.pred]} ≤ ${c.limit}`;
 const sbMetricName = (k, labels) => (labels && labels[k]) || ((window.SaberSimCore.METRIC_COLS.find(x=>x[0]===k)||[])[1]) || k;
-const comboTxt = (c, L) => sbMetricName(c.metric, L)+(c.pred ? ` · ${PRED_SHORT[c.pred]} ≤ ${c.limit}` : ' · no dupe limit')+(c.sal ? ` · salary top ${BC.SB_SAL_TOP}%` : '');
+const comboTxt = (c, L) => sbMetricName(c.metric, L)+(c.pred ? ' · '+limTxt(c) : ' · no dupe limit')+(c.sal ? ` · salary top ${BC.SB_SAL_TOP}%` : '');
 const bucketTxt = ([lo, hi]) => hi===Infinity ? lo+'+' : lo===0 ? 'under '+hi : lo+' to '+hi;
 $('sbRun').onclick = async ()=>{
   if(busy) return; busy = true; $('sbRun').disabled = true;
@@ -253,7 +256,7 @@ $('sbRun').onclick = async ()=>{
     const nOf = C => mode==='max' ? C.maxN : C.entries > 0 ? C.entries : Math.min(SB_UNPLAYED, C.maxN||SB_UNPLAYED);
     const combos = new Map(), calib = {}, rho = {}, predSlates = {own:0, sim:0}, simNames = new Set(), dl = [];
     const grp = {}; // per site|size (size 'all' only for patterns): calib, rho, pat
-    const G = k => grp[k] || (grp[k] = {calib:{}, rho:{}, pat:{counts:{lowWin:0, highWin:0, lowRest:0, highRest:0}, cols:{}, slates:0}});
+    const G = k => grp[k] || (grp[k] = {calib:{}, rho:{}, pairs: BC.sbPairAcc(), pat:{counts:{lowWin:0, highWin:0, lowRest:0, highRest:0}, cols:{}, slates:0}});
     const addPat = (pat, P) => { pat.slates++; for(const g of BC.SB_GROUPS) pat.counts[g] += P.counts[g];
       for(const [k, c] of Object.entries(P.cols)){ const a = pat.cols[k] || (pat.cols[k] = {sums:{}, ns:{}, dec:{top:{n:0, low:0, lowWin:0}, bot:{n:0, low:0, lowWin:0}}, slates:0}); a.slates++;
         for(const g of BC.SB_GROUPS){ a.sums[g] = (a.sums[g]||0)+c.sums[g]; a.ns[g] = (a.ns[g]||0)+c.ns[g]; }
@@ -267,25 +270,57 @@ $('sbRun').onclick = async ()=>{
       const patOf = C => { if(!pc.has(C)) pc.set(C, BC.sbPatterns(it.S, C)); return pc.get(C); };
       const big = bigOf(it.cs); dl.push({r: it.r, S: it.S, C: big}); addPat(G(site+'|all').pat, patOf(big));
       for(const [g] of BC.SIZES){ const cs = it.cs.filter(C=>BC.sizeOf(C)===g); if(cs.length) addPat(G(site+'|'+g).pat, patOf(bigOf(cs))); }
-      for(const [g, b] of Object.entries(st.by)){ addCalib(G(site+'|'+g).calib, b.calib); addRho(G(site+'|'+g).rho, b.rho); }
+      for(const [g, b] of Object.entries(st.by)){ addCalib(G(site+'|'+g).calib, b.calib); addRho(G(site+'|'+g).rho, b.rho); if(b.pairs) addPairs(G(site+'|'+g).pairs, b.pairs); }
       for(const k of st.preds) predSlates[k]++; for(const n of st.simNames) simNames.add(n);
       addCalib(calib, st.calib); addRho(rho, st.rho);
       for(const [id, rows] of st.combos){ const a = combos.get(id) || []; for(const x of rows) a.push({...x, site: it.r.site||'DK', size: BC.sizeOf(x.C)}); combos.set(id, a); }
     }
     // a predictor counts only when every slate has it (so its rows cover the same contests)
     const preds = ['own','sim'].filter(k=>predSlates[k]===items.length).concat(['real']);
-    const results = [...combos].map(([id, rows])=>({c: BC.sbComboOf(id), rows})).filter(x=>!x.c.pred || preds.includes(x.c.pred));
+    const results = [...combos].map(([id, rows])=>({c: BC.sbComboOf(id), rows})).filter(x=>!x.c.pred || BC.SB_PRED_BASE[x.c.pred]===null || preds.includes(BC.SB_PRED_BASE[x.c.pred]));
     SBR = {sport, mode, items: items.length, slateList: items.map(it=>({date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, results, calib, rho, preds, predSlates, simNames: [...simNames], notes, grp, dl,
       contests: items.reduce((n, it)=>n+it.cs.length, 0)};
     say('', 1); renderSb();
   }catch(err){ console.error(err); $('sbmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('sbRun').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
 };
+// pair checks summed (see BC.sbPairCheck)
+function addPairs(to, from){
+  for(const [k, m] of Object.entries(from.miss)){ const a = to.miss[k] || (to.miss[k] = {sum:0, n:0}); a.sum += m.sum; a.n += m.n; }
+  for(const [b, m] of Object.entries(from.beta)){ const a = to.beta[b] || (to.beta[b] = {sum:0, n:0}); a.sum += m.sum; a.n += m.n; }
+  for(const [w, h] of Object.entries(from.hold)){ to.hold[w].n += h.n; to.hold[w].sum += h.sum; }
+  to.cmp.n += from.cmp.n; to.cmp.rho.push(...from.cmp.rho); to.cmp.overlap.push(...from.cmp.overlap);
+}
+const missX = m => m && m.n ? Math.exp(m.sum/m.n) : null;
+const avgOf = a => a.length ? a.reduce((x,y)=>x+y, 0)/a.length : null;
+function pairHtml(Pp){
+  if(!Pp || !Object.keys(Pp.miss).length) return '';
+  const order = ['own','ownP','sim','fieldI','fieldP'].filter(k=>Pp.miss[k] && Pp.miss[k].n);
+  const bs = Object.entries(Pp.beta).filter(([, m])=>m.n).map(([b, m])=>[Number(b), missX(m)]).sort((a,b)=>a[0]-b[0]), best = bs.reduce((a,b)=>!a || b[1] < a[1] ? b : a, null);
+  const hv = w => Pp.hold[w].n ? (Pp.hold[w].sum/Pp.hold[w].n).toFixed(1) : '–';
+  let h = `<h3 style="margin-top:16px">Player pairings <span class="muted tiny" style="font-weight:400">does who-goes-with-whom change the copies estimate?</span></h3>
+    <div class="small">Pair lift = how often two players are in the same lineup ÷ (how often each is, multiplied). 1 = independent, 1.3 = together 30% more often than their ownership says. Typical miss = how far the estimate is from the real copies, as a factor (1.0 = exact), over the best ${BC.SB_CALIB_TOP.toLocaleString()} pool lineups by projection.</div>
+    <div class="tw" style="margin-top:6px"><table><thead><tr><th>Copies estimate</th><th class="n">Typical miss (×)</th><th class="n">Lineups</th></tr></thead><tbody>${order.map(k=>`<tr><td>${esc(PRED[k])}</td><td class="n"><b>${missX(Pp.miss[k]).toFixed(2)}</b></td><td class="n">${Pp.miss[k].n.toLocaleString()}</td></tr>`).join('')}</tbody></table></div>`;
+  if(bs.length) h += `<div class="small" style="margin-top:6px">Pair weight (ownership product × pool pair lift<sup>w</sup>; 0 = no pairs, 1 = full pairs): ${bs.map(([b, x])=>`${b===best[0] ? '<b>' : ''}w ${b}: ${x.toFixed(2)}×${b===best[0] ? '</b>' : ''}`).join(' · ')}. The pair-aware estimate above uses w ${window.SaberSimCore.PAIR_BETA}.</div>`;
+  h += `<div class="small" style="margin-top:6px">Real copies of the top lineups by projection: holding one of the slate's top 5 pairs by lift <b>${hv('lift')}</b> (${Pp.hold.lift.n.toLocaleString()} lineups) · holding one of the top 5 high-owned pairs that aren't often paired <b>${hv('own')}</b> (${Pp.hold.own.n.toLocaleString()}) · neither <b>${hv('none')}</b> (${Pp.hold.none.n.toLocaleString()}).</div>`;
+  if(Pp.cmp.rho.length) h += `<div class="small" style="margin-top:6px">SaberSim pool vs the real field (${Pp.cmp.n} contests): pair lift rank correlation <b>${avgOf(Pp.cmp.rho).toFixed(2)}</b> (1 = the pool pairs players exactly like the field); of the pool's top 10 pairs by lift, <b>${avgOf(Pp.cmp.overlap).toFixed(1)}</b> were in the field's top 10.</div>`;
+  h += `<div class="note">The two hindsight rows use the contest's real ownership: if adding the real pairs doesn't shrink the miss, pairings don't matter much for copies on these slates. The break-up settings ("no top-N pairs by lift" vs "no top-N high-owned unpaired pairs") are in the tables below, with their copies, ROI and top 1% finishes.</div>`;
+  return h;
+}
+function pairText(Pp){
+  if(!Pp || !Object.keys(Pp.miss).length) return [];
+  const out = ['PAIRS: typical miss (x, 1 = exact) of each copies estimate: '+['own','ownP','sim','fieldI','fieldP'].filter(k=>Pp.miss[k] && Pp.miss[k].n).map(k=>`${k} ${missX(Pp.miss[k]).toFixed(2)}`).join(' | ')];
+  out.push('Pair weight w (own x lift^w) typical miss: '+Object.entries(Pp.beta).filter(([, m])=>m.n).map(([b, m])=>`${b}: ${missX(m).toFixed(2)}`).join(' | '));
+  const hv = w => Pp.hold[w].n ? (Pp.hold[w].sum/Pp.hold[w].n).toFixed(1)+' (n '+Pp.hold[w].n+')' : '-';
+  out.push(`Real copies of top lineups holding a top-5 lift pair ${hv('lift')} | a top-5 high-owned unpaired pair ${hv('own')} | neither ${hv('none')}`);
+  if(Pp.cmp.rho.length) out.push(`Pool vs field pair lift: rank corr ${avgOf(Pp.cmp.rho).toFixed(2)}, top-10 overlap ${avgOf(Pp.cmp.overlap).toFixed(1)}/10 (${Pp.cmp.n} contests)`);
+  return out;
+}
 // calibration, correlations and patterns for one site / contest size (sums the per site|size groups)
 function sbGroup(R, site, size){
-  const out = {calib:{}, rho:{}, pat:{counts:{lowWin:0, highWin:0, lowRest:0, highRest:0}, cols:{}, slates:0}};
+  const out = {calib:{}, rho:{}, pairs: BC.sbPairAcc(), pat:{counts:{lowWin:0, highWin:0, lowRest:0, highRest:0}, cols:{}, slates:0}};
   for(const [key, g] of Object.entries(R.grp)){ const [st, sz] = key.split('|'); if(site!=='all' && st!==site) continue;
-    if(sz!=='all' && (size==='all' || sz===size)){
+    if(sz!=='all' && (size==='all' || sz===size)){ if(g.pairs) addPairs(out.pairs, g.pairs);
       for(const [k, b] of Object.entries(g.calib)){ const a = out.calib[k] || (out.calib[k] = b.map(()=>({n:0, sum:0, le5:0, ge10:0}))); b.forEach((q,j)=>{ a[j].n += q.n; a[j].sum += q.sum; a[j].le5 += q.le5; a[j].ge10 += q.ge10; }); }
       for(const [k, v] of Object.entries(g.rho)) (out.rho[k] || (out.rho[k] = [])).push(...v); }
     if(sz===size){ const P = g.pat, o = out.pat; o.slates += P.slates; for(const x of BC.SB_GROUPS) o.counts[x] += P.counts[x];
@@ -336,10 +371,11 @@ function renderSb(){
       <div class="tw"><table><thead><tr><th>Predicted copies</th><th class="n">Lineups</th><th class="n">Real copies (avg)</th><th class="n">Really ≤ 5</th><th class="n">Really 10+</th></tr></thead><tbody>${b.map((q,j)=>q.n ? `<tr><td>${bucketTxt(BC.SB_BUCKETS[j])}</td><td class="n">${q.n.toLocaleString()}</td><td class="n">${(q.sum/q.n).toFixed(1)}</td><td class="n">${Math.round(q.le5/q.n*100)}%</td><td class="n">${Math.round(q.ge10/q.n*100)}%</td></tr>` : '').join('')}</tbody></table></div>`; }
   const rh = Object.entries(Gv.rho).map(([k, v])=>[k, v.reduce((a,b)=>a+b,0)/v.length, v.length]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
   h += `<h3 style="margin-top:16px">Which columns go with real copies <span class="muted tiny" style="font-weight:400">rank correlation, average over contests (+ = more copies)</span></h3><div class="tw"><table><thead><tr><th>Column</th><th class="n">Correlation with real copies</th><th class="n">Contests</th></tr></thead><tbody>${rh.map(([k, v, n])=>`<tr><td>${esc(k)}</td><td class="n">${v.toFixed(2)}</td><td class="n">${n}</td></tr>`).join('')}</tbody></table></div>`;
+  h += pairHtml(Gv.pairs);
   h += patHtml(Gv.pat, V.size);
   // 2. the cost of low-dupe lineups, on the best low-dupe setting's column
   if(top){ const m = top.c.metric, rows = V.all.filter(c=>c.c.metric===m).sort(limSort);
-    h += `<h3 style="margin-top:16px">Low-dupe lineups: what they cost <span class="muted tiny" style="font-weight:400">ranked by ${esc(sbMetricName(m, L))}, top lineups that pass the limit</span></h3><div class="tw"><table>${head('Limit')}<tbody>${rows.map(c=>row((c.c.pred ? `${esc(PRED_SHORT[c.c.pred])} ≤ ${c.c.limit}` : 'no limit')+(c.c.sal ? ` <span class="tiny">+ salary top ${BC.SB_SAL_TOP}%</span>` : ''), c.st)).join('')}${V.played ? row('<b>You</b> <span class="tiny">your real entries</span>', V.you) : ''}</tbody></table></div>
+    h += `<h3 style="margin-top:16px">Low-dupe lineups: what they cost <span class="muted tiny" style="font-weight:400">ranked by ${esc(sbMetricName(m, L))}, top lineups that pass the limit</span></h3><div class="tw"><table>${head('Limit')}<tbody>${rows.map(c=>row(esc(limTxt(c.c))+(c.c.sal ? ` <span class="tiny">+ salary top ${BC.SB_SAL_TOP}%</span>` : ''), c.st)).join('')}${V.played ? row('<b>You</b> <span class="tiny">your real entries</span>', V.you) : ''}</tbody></table></div>
       <div class="note">"real (hindsight)" filters on the copies each lineup really had: the best any dupe predictor could do. If it isn't better than "no limit", avoiding dupes doesn't pay on these slates.</div>`; }
   // 3. all playable settings
   h += `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">column · dupe limit, no hindsight</span></h3><div class="tw"><table>${head('Setting')}<tbody>${V.real.slice(0, 15).map((c,i)=>row((i+1)+'. '+esc(comboTxt(c.c, L)), c.st)).join('')}</tbody></table></div>`;
@@ -395,6 +431,7 @@ function groupText(Gv, size, n){
     out.push(`PATTERNS (each slate's biggest ${size==='all' ? '' : SIZE_NAME[size]+' '}contest, ${P.slates} slates, every pool lineup; low dupe = <=${BC.SB_LOW} copies, did well = top 1%): lowWin ${P.counts.lowWin}, highWin ${P.counts.highWin}, lowRest ${P.counts.lowRest}, highRest ${P.counts.highRest}. Base low-dupe top1 per 1000: ${per1k(base)}`);
     out.push('Avg pool percentile: column | low-dupe top1 | duped top1 | low-dupe missed | duped missed | top10% lowWin/1000 | top10% <=5 share | bottom10% lowWin/1000 | bottom10% <=5 share');
     for(const r of cut(rows.filter(r=>r.lw!=null && r.lr!=null).sort((a,b)=>Math.abs(b.lw-b.lr)-Math.abs(a.lw-a.lr)))) out.push(`  ${r.k} | ${pc0(r.lw)} | ${pc0(r.hw)} | ${pc0(r.lr)} | ${pc0(r.hr)} | ${per1k(r.top)} | ${r.topLow==null?'-':Math.round(r.topLow*100)+'%'} | ${per1k(r.bot)} | ${r.botLow==null?'-':Math.round(r.botLow*100)+'%'}`); }
+  out.push(...pairText(Gv.pairs));
   out.push('Correlation with real copies:'); for(const [k, v] of cut(Object.entries(Gv.rho).map(([k, v])=>[k, v.reduce((a,b)=>a+b,0)/v.length]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])))) out.push(`  ${k}: ${v.toFixed(3)}`);
   return out;
 }
@@ -414,7 +451,7 @@ function sbText(){
     if(V.H2.slates>=2) out.push(`Holdout (low-dupe settings only): ${p0(V.H2.roi)} vs ref ${p0(V.H2.def.roi)}, better on ${V.H2.beat}/${V.H2.of} slates`);
     const top = V.limited[0];
     if(top){ out.push(`Cost of the limit on ${sbMetricName(top.c.metric, L)}:`);
-      for(const c of V.all.filter(c=>c.c.metric===top.c.metric).sort(limSort)) out.push(`  - ${c.c.pred ? PRED_SHORT[c.c.pred]+' <= '+c.c.limit : 'no limit'}${c.c.sal ? ' + salary top '+BC.SB_SAL_TOP+'%' : ''}: ${s(c.st)}`); }
+      for(const c of V.all.filter(c=>c.c.metric===top.c.metric).sort(limSort)) out.push(`  - ${limTxt(c.c).replace(/≤/g, '<=')}${c.c.sal ? ' + salary top '+BC.SB_SAL_TOP+'%' : ''}: ${s(c.st)}`); }
     out.push('Top settings:'); V.real.slice(0, size==='all' && site==='all' ? 15 : 5).forEach((c,i)=>out.push(`  ${i+1}. ${comboTxt(c.c, L)} | ${s(c.st)}`));    if(size!=='all' || site!=='all') out.push(...groupText(sbGroup(R, site, size), size, 8));
   }
   if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n));

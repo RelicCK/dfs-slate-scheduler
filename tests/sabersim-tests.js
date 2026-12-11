@@ -72,4 +72,14 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
   const g2 = SP.pickAll(Sx, {small:{metric:'Proj Score', pred:'off', salTop:0}, large:{metric:'Proj Score', pred:'off', salTop:0}, se:{metric:'Proj Score', pred:'off', salTop:0}}, {});
   const gc = g2.contests[0];
   t('picker groups: each contest carries its group and rule', SP.GROUPS.includes(gc.group) && gc.rule.metric==='Proj Score' && gc.res.picks.length>0, gc.group); }
+{ // player pairs
+  const L = [['a','b','c'],['a','b','d'],['a','b','e'],['c','d','e'],['a','c','e'],['b','d','c']];
+  const st = SB.pairStats(L);
+  t('pairs: share and lift (smoothed)', Math.abs(st.share('a')-4/6)<1e-9 && Math.abs(st.lift('a','b') - (3.5)/(6*(4/6)*(4/6)+0.5))<1e-9 && st.lift('a','b') > 1 && st.lift('a','d') < 1);
+  const bl = SB.breakPairs(st, null, 'lift', 2), bo = SB.breakPairs(st, null, 'own', 2);
+  t('pairs: break lists (lift > 1 by extra share; own = unpaired by own product)', bl.length===1 && bl[0].a==='a' && bl[0].b==='b' && bl.every(p=>p.lift>1) && bo.length===2 && bo.every(p=>p.lift<=1), [bl, bo]);
+  const h = SB.holdsPairs(L, [{a:'a', b:'b'}]);
+  t('pairs: rows holding a pair', [...h].join('')==='111000');
+  const f0 = SB.pairFactor(L, st, 0), f1 = SB.pairFactor(L, st, 1);
+  t('pairs: pair factor (w 0 = 1, w 1 = product of the lineup pairs\' lift)', f0.every(x=>x===1) && Math.abs(f1[0] - st.lift('a','b')*st.lift('a','c')*st.lift('b','c')) < 1e-9); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

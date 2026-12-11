@@ -380,6 +380,10 @@ function sbColumnStats(S, contests, k, slateKey){
    this contest's. 'real' = the true copies (hindsight: the best a perfect predictor could do).
    Then: rank by a SaberSim column, keep only lineups predicted at or under a copies limit, play the top n. */
 const SB_LIMITS = [10, 5, 3, 2, 1];
+const SB_PER_K = [1, 0.5, 0.2, 0.1, 0.05]; // limits per 1,000 entries (never under 1 copy): bigger fields allow more copies
+const SB_BREAK_K = [3, 5, 10];            // pairs broken up: the top 3 / 5 / 10
+const SB_BETAS = [0, 0.1, 0.25, 0.5, 0.75, 1]; // pair-aware copies: ownership product x pool pair lift^beta
+const SB_PRED_BASE = {own:'own', ownK:'own', ownP:'own', sim:'sim', simK:'sim', real:'real', brkL:null, brkO:null};
 const SB_SAL_TOP = 30; // "near the cap": the pool's top 30% by salary
 const SB_BUCKETS = [[0,0.5],[0.5,1],[1,2],[2,5],[5,10],[10,20],[20,Infinity]];
 const SB_CALIB_TOP = 1000; // calibration and correlations use the pool's best 1,000 lineups by projection
@@ -398,14 +402,59 @@ function sbReal(S, C){
   for(const r of sl.pool.rows){ const p = rowPoints(r, sl, C); copies[r.i] = p.copies||0; pts[r.i] = p.points; }
   x = {copies, pts}; w.set(S.sb, x); return x;
 }
+// the slate's pool pairs (cached): lineups as player keys, pair lift, summed log lift per row, rows holding the pairs to break
+function sbPoolPairs(S){
+  if(S._pairs) return S._pairs;
+  const L = SB.poolLineups(S.sb, S.key), st = SB.pairStats(L);
+  const logSum = Float64Array.from(L, x=>{ const u = [...new Set(x)]; let v = 0; for(let i=0;i<u.length;i++) for(let j=i+1;j<u.length;j++) v += Math.log(Math.min(4, Math.max(0.25, st.lift(u[i], u[j])))); return v; });
+  const brk = {}; for(const kind of ['lift','own']){ const all = SB.breakPairs(st, S.own, kind, Math.max(...SB_BREAK_K)); brk[kind] = {pairs: all, hold: Object.fromEntries(SB_BREAK_K.map(K=>[K, SB.holdsPairs(L, all.slice(0, K))]))}; }
+  return S._pairs = {L, st, logSum, brk};
+}
+// the field's lineups in one contest as player keys (same keys as the pool: 'n:' + lower-case name)
+const fieldKey = nm => 'n:'+String(nm||'').trim().toLowerCase();
+function sbFieldLineups(C){ return C._fl || (C._fl = C.std.entries.filter(e=>e.slots).map(e=>e.slots.map(x=>fieldKey(x.name)))); }
+// hindsight: the field's real ownership (by slot) and its real pair lift, for the ceiling of a pair-aware estimate
+function sbFieldPreds(S, C){
+  const FL = sbFieldLineups(C), N = FL.length; if(N < 50) return null;
+  const cap = new Map(), flex = new Map();
+  for(const e of C.std.entries){ if(!e.slots) continue; e.slots.forEach(x=>{ const k = fieldKey(x.name), m = /^(CPT|MVP|CAPTAIN|STAR)/i.test(x.role) ? cap : flex; m.set(k, (m.get(k)||0)+1); }); }
+  const fs = SB.pairStats(FL), sb = S.sb, ci = sb.capIdx, nCap = sb.capIdx===0 ? 1 : 0, nFlex = sb.slots.length - nCap;
+  const ind = new Float64Array(sb.rows.length), pr = new Float64Array(sb.rows.length);
+  sb.rows.forEach((r, i)=>{ let lp = 0; const ks = r.ids.map(S.key);
+    // captain share of lineups; a flex player's share of lineups (flex own), as in the ownership product
+    ks.forEach((k, j)=>{ const c = j===ci && nCap ? (cap.get(k)||0)/N : (flex.get(k)||0)/N; lp += Math.log(Math.max(c, 0.5/N)); });
+    let ls = 0; const u = [...new Set(ks)]; for(let a=0;a<u.length;a++) for(let b=a+1;b<u.length;b++) ls += Math.log(Math.min(4, Math.max(0.25, fs.lift(u[a], u[b]))));
+    ind[i] = N*Math.exp(lp); pr[i] = ind[i]*Math.exp(ls); });
+  return {fieldI: ind, fieldP: pr, fs};
+}
 function sbPreds(S, C){
   const out = {real: sbReal(S, C).copies}, field = C.std.entries.length;
-  if(S.own){ const v = PC.projCopies(S.sb, S.ent, S.own, field); if(v) out.own = v; }
+  if(S.own){ const v = PC.projCopies(S.sb, S.ent, S.own, field); if(v){ out.own = v; const pp = sbPoolPairs(S); out.ownP = Float64Array.from(v, (x, i)=>x*Math.exp(SB.PAIR_BETA*pp.logSum[i])); } }
   const sc = sbSimColumn(S, C); if(sc){ out.sim = sc.vals; out.simName = sc.name; }
   return out;
 }
 // rows sorted best first by a SaberSim column (cached per slate)
 function sbSorted(S, metric){ const m = S._srt || (S._srt = new Map()); if(!m.has(metric)) m.set(metric, sbSlate(S, metric).pool.rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i)); return m.get(metric); }
+/* Pair checks for one contest, added into each accumulator in accs:
+   miss[pred] = sum of |log((real+0.5)/(pred+0.5))| over the top lineups (typical miss = exp(sum/n));
+   beta[b] = the same for ownership x pool lift^b; hold = real copies of top lineups holding a top-5 lift pair,
+   a top-5 high-owned unpaired pair, or neither; cmp = rank correlation of pool vs field pair lift and how many of
+   the pool's top 10 pairs by lift are in the field's top 10. */
+function sbPairAcc(){ return {miss:{}, beta: Object.fromEntries(SB_BETAS.map(b=>[b, {sum:0, n:0}])), hold:{lift:{n:0, sum:0}, own:{n:0, sum:0}, none:{n:0, sum:0}}, cmp:{rho:[], overlap:[], n:0}}; }
+function sbPairCheck(P, real, top, pp, FP, accs){
+  const lm = (r, p) => Math.abs(Math.log((r+0.5)/(p+0.5)));
+  for(const k of ['own','ownP','sim','fieldI','fieldP']){ const v = P[k]; if(!v) continue; let s = 0, n = 0; for(const i of top){ if(isNaN(v[i])) continue; s += lm(real[i], v[i]); n++; }
+    for(const a of accs){ const m = a.miss[k] || (a.miss[k] = {sum:0, n:0}); m.sum += s; m.n += n; } }
+  if(P.own) for(const b of SB_BETAS){ let s = 0, n = 0; for(const i of top){ if(isNaN(P.own[i])) continue; s += lm(real[i], P.own[i]*Math.exp(b*pp.logSum[i])); n++; } for(const a of accs){ a.beta[b].sum += s; a.beta[b].n += n; } }
+  const hl = pp.brk.lift.hold[5], ho = pp.brk.own.hold[5];
+  for(const i of top){ const w = hl && hl[i] ? 'lift' : ho && ho[i] ? 'own' : hl && ho ? 'none' : null; if(!w) continue; for(const a of accs){ a.hold[w].n++; a.hold[w].sum += real[i]; } }
+  if(FP){ const fs = FP.fs, xs = [], ys = [];
+    for(const x of fs.pairs.values()){ if(fs.share(x.a) < SB.PAIR_MIN || fs.share(x.b) < SB.PAIR_MIN || pp.st.share(x.a) < SB.PAIR_MIN || pp.st.share(x.b) < SB.PAIR_MIN) continue; xs.push(Math.log(pp.st.lift(x.a, x.b))); ys.push(Math.log(x.lift)); }
+    const r = xs.length >= 5 ? SB.spearman(Float64Array.from(xs), Float64Array.from(ys)) : null;
+    const fTop = new Set(SB.breakPairs(fs, null, 'lift', 10).map(p=>SB.pairKey(p.a, p.b))), pTop = pp.brk.lift.pairs.slice(0, 10);
+    const ov = pTop.length ? pTop.filter(p=>fTop.has(SB.pairKey(p.a, p.b))).length : null;
+    for(const a of accs){ a.cmp.n++; if(r!=null) a.cmp.rho.push(r); if(ov!=null) a.cmp.overlap.push(ov); } }
+}
 /* One slate. nOf(C) = lineups to play in C (0 = skip). Returns
    {calib: {own|sim: [{n, sum, le5, ge10}] per SB_BUCKETS}, rho: {column: [per contest]}, by: {single|small|large: {calib, rho}}, combos: Map(id -> rows), preds: Set, simNames}
    combo id = metric|pred|limit|sal ('-' / '' for no limit, 's' for salary top 30%); each row {slate, key, C, played, picker} with picker.proj / .projBest
@@ -414,18 +463,23 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics){
   const proj = SB.metricValues(S.sb, 'Proj Score'), out = {calib:{}, rho:{}, by:{}, combos: new Map(), preds: new Set(), simNames: new Set()};
   const top = S._top || (S._top = sbSorted(S, 'Proj Score').slice(0, SB_CALIB_TOP).map(r=>r.i));
   const add = (id, row) => { let a = out.combos.get(id); if(!a) out.combos.set(id, a = []); a.push(row); };
+  const pp = sbPoolPairs(S);
   for(const C of contests){
     const P = sbPreds(S, C), real = P.real; if(P.simName) out.simNames.add(P.simName);
     // also kept per contest size (single / small / large) so each group can be judged on its own
     const g = out.by[sizeOf(C)] || (out.by[sizeOf(C)] = {calib:{}, rho:{}});
-    for(const k of ['own','sim']){ if(!P[k]) continue; out.preds.add(k);
+    // pairs: hindsight field estimates, how far each estimate misses, the best pair weight, pool vs field lift
+    const FP = sbFieldPreds(S, C); if(FP){ P.fieldI = FP.fieldI; P.fieldP = FP.fieldP; }
+    sbPairCheck(P, real, top, pp, FP, [out.pairs || (out.pairs = sbPairAcc()), g.pairs || (g.pairs = sbPairAcc())]);
+    for(const k of ['own','ownP','sim','fieldI','fieldP']){ if(!P[k]) continue; out.preds.add(k);
       const bs = [out.calib, g.calib].map(o=>o[k] || (o[k] = SB_BUCKETS.map(()=>({n:0, sum:0, le5:0, ge10:0}))));
       for(const i of top){ const v = P[k][i]; if(isNaN(v)) continue; const j = SB_BUCKETS.findIndex(([lo, hi])=>v>=lo && v<hi); if(j<0) continue;
         const c = real[i]; for(const b of bs){ const q = b[j]; q.n++; q.sum += c; if(c<=5) q.le5++; if(c>=10) q.ge10++; } } }
     // which columns go with real copies (rank correlation over the top lineups)
     const sub = a => Float64Array.from(top, i=>a[i]), realT = sub(real);
     const cc = sbContestCols(S, C), mkey = m => m.perContest ? SB.contestKey(m.key, cc) : m.key;
-    const cols = S.metrics.filter(m=>mkey(m)).map(m=>[m.label, SB.metricValues(S.sb, mkey(m))]).concat(S.sb.cols.Salary ? [['Salary', S.sb.cols.Salary]] : [], P.own ? [['Predicted copies (ownership)', P.own]] : [], P.sim ? [['SaberSim Sim Dupes', P.sim]] : []);
+    const cols = S.metrics.filter(m=>mkey(m)).map(m=>[m.label, SB.metricValues(S.sb, mkey(m))]).concat(S.sb.cols.Salary ? [['Salary', S.sb.cols.Salary]] : [], P.own ? [['Predicted copies (ownership)', P.own]] : [], P.ownP ? [['Predicted copies (ownership, pair-aware)', P.ownP]] : [], P.sim ? [['SaberSim Sim Dupes', P.sim]] : [],
+        P.fieldI ? [['Hindsight: real field ownership', P.fieldI]] : [], P.fieldP ? [['Hindsight: real field ownership + real pairs', P.fieldP]] : []);
     for(const [name, v] of cols){ const r = SB.spearman(sub(v), realT); if(r!=null) for(const o of [out.rho, g.rho]) (o[name] || (o[name] = [])).push(r); }
     const n = nOf(C); if(!(n>0)) continue;
     const bestProj = sbSorted(S, 'Proj Score').slice(0, n).reduce((s,r)=>s+(proj[r.i]||0), 0);
@@ -439,7 +493,14 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics){
       // each limit alone, and again keeping only the pool's top 30% by salary (near the cap: NBA, Dec 11)
       for(const sal of [false, true]){ const ok = sal && salTop ? i=>salTop[i] : sal ? null : ()=>true; if(!ok) continue; const tag = sal ? '|s' : '|'; // ids are always metric|pred|limit|sal
         run(metric+'|-|'+tag, ok);
-        for(const k of ['own','sim','real']){ const v = P[k]; if(!v) continue; for(const L of SB_LIMITS) run(metric+'|'+k+'|'+L+tag, i=>v[i] <= L && ok(i)); } }
+        for(const k of ['own','ownP','sim','real']){ const v = P[k]; if(!v) continue; for(const L of SB_LIMITS) run(metric+'|'+k+'|'+L+tag, i=>v[i] <= L && ok(i)); }
+        // limits that grow with the field: L copies per 1,000 entries, never under 1
+        const fld = C.std.entries.length;
+        for(const k of ['own','sim']){ const v = P[k]; if(!v) continue; for(const L of SB_PER_K){ const t = Math.max(1, L*fld/1000); run(metric+'|'+k+'K|'+L+tag, i=>v[i] <= t && ok(i)); } }
+        // break up pairs: no lineup with any of the top K pairs by lift, or of the top K high-owned unpaired pairs
+        for(const K of SB_BREAK_K){ const hl = pp.brk.lift.hold[K], ho = pp.brk.own.hold[K];
+          if(pp.brk.lift.pairs.length >= K) run(metric+'|brkL|'+K+tag, i=>!hl[i] && ok(i));
+          if(pp.brk.own.pairs.length >= K) run(metric+'|brkO|'+K+tag, i=>!ho[i] && ok(i)); } }
     }
   }
   return out;
@@ -495,6 +556,6 @@ const sbComboOf = id => { const p = id.split('|'), s = p.pop(), lim = p.pop(), p
 
 /* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
 const DUPE_CAPS = [20, 10, 5, 3, 2, 1];
-const api = {sbColumns, SB_SAL_TOP, sbContestCols, sbPatterns, sbLineupRows, sbPctl, SB_LOW, SB_GROUPS, sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {SB_PER_K, SB_BREAK_K, SB_BETAS, SB_PRED_BASE, sbPoolPairs, sbFieldPreds, sbPairAcc, sbPairCheck, sbColumns, SB_SAL_TOP, sbContestCols, sbPatterns, sbLineupRows, sbPctl, SB_LOW, SB_GROUPS, sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

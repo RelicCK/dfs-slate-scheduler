@@ -147,6 +147,54 @@ function fileIds(text){
   return null;
 }
 
-const api = {contestKey, CONTEST_METRICS, projNames, isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
+
+/* ---------- player pairs ----------
+   The copies estimate field x product of ownership treats players as picked independently. Some pairs go together
+   far more often (a captain and his teammate, a value pairing), so lineups holding them are more common than the
+   product says. Pair lift = how often two players are in the same lineup / (how often each is) multiplied together;
+   1 = independent, 2 = twice as often. lineups = arrays of player keys (one lineup per array, any slot). */
+const PAIR_MIN = 0.02; // pairs where either player is in under 2% of lineups are too thin to judge
+function pairStats(lineups){
+  const N = lineups.length, pc = new Map(), pp = new Map();
+  for(const L of lineups){ const u = [...new Set(L)].sort();
+    for(const a of u) pc.set(a, (pc.get(a)||0)+1);
+    for(let i=0;i<u.length;i++) for(let j=i+1;j<u.length;j++){ const k = u[i]+'\t'+u[j]; pp.set(k, (pp.get(k)||0)+1); } }
+  const pairs = new Map(), share = a => (pc.get(a)||0)/Math.max(1, N);
+  for(const [k, n] of pp){ const [a, b] = k.split('\t'), e = N*share(a)*share(b); pairs.set(k, {a, b, n, exp: e, lift: (n + 0.5)/(e + 0.5)}); }
+  return {N, players: pc, share, pairs, lift(a, b){ const k = a < b ? a+'\t'+b : b+'\t'+a, x = pairs.get(k); if(x) return x.lift; const e = N*share(a)*share(b); return 0.5/(e + 0.5); }};
+}
+const pairKey = (a, b) => a < b ? a+'\t'+b : b+'\t'+a;
+// the pool's lineups as player keys (captain and flex share a key)
+function poolLineups(pool, key){ return pool.rows.map(r=>r.ids.map(key)); }
+/* Pairs most worth breaking up, from the pool's pair lift and projected ownership (own(key) -> {cpt, flex} in %):
+   kind 'lift' = pairs that go together more than their ownership says, ranked by the extra share of the field
+   expected to hold both (own_a x own_b x (lift - 1)); kind 'own' = high-owned pairs that are NOT often paired
+   (pool lift <= 1), ranked by own_a x own_b. Without projections, pool shares stand in for ownership. */
+function breakPairs(st, own, kind, K){
+  const o = a => { const w = own ? own(a) : null; return w ? ((w.cpt||0) + (w.flex||0))/100 : st.share(a); };
+  const out = [];
+  for(const x of st.pairs.values()){ if(st.share(x.a) < PAIR_MIN || st.share(x.b) < PAIR_MIN) continue;
+    const oo = o(x.a)*o(x.b);
+    if(kind==='lift'){ if(x.lift > 1) out.push({...x, ownA: o(x.a), ownB: o(x.b), score: oo*(x.lift-1), together: oo*x.lift}); }
+    else if(x.lift <= 1) out.push({...x, ownA: o(x.a), ownB: o(x.b), score: oo, together: oo*x.lift}); }
+  out.sort((a,b)=>b.score-a.score || a.a.localeCompare(b.a));
+  return K ? out.slice(0, K) : out;
+}
+// per pool row: does it hold any of these pairs (1 = yes)
+function holdsPairs(lineups, pairs){
+  const set = new Set(pairs.map(p=>pairKey(p.a, p.b)));
+  return Uint8Array.from(lineups, L=>{ const u = [...new Set(L)]; for(let i=0;i<u.length;i++) for(let j=i+1;j<u.length;j++) if(set.has(pairKey(u[i], u[j]))) return 1; return 0; });
+}
+/* Pair-aware factor per pool row: product over the lineup's pairs of lift^beta (lift clamped 0.25..4). Multiply the
+   ownership-predicted copies by it. beta = 1 is the second-order correction; the pool is built to pair players, so
+   a smaller beta guards against its pairings being stronger than the field's. */
+const PAIR_BETA = 0.25;
+function pairFactor(lineups, st, beta){
+  const b = beta==null ? PAIR_BETA : beta;
+  return Float64Array.from(lineups, L=>{ const u = [...new Set(L)]; let s = 0;
+    for(let i=0;i<u.length;i++) for(let j=i+1;j<u.length;j++) s += Math.log(Math.min(4, Math.max(0.25, st.lift(u[i], u[j]))));
+    return Math.exp(b*s); });
+}
+const api = {PAIR_MIN, PAIR_BETA, pairStats, pairKey, poolLineups, breakPairs, holdsPairs, pairFactor, contestKey, CONTEST_METRICS, projNames, isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
 if(isNode) module.exports = api; else root.SaberSimCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
