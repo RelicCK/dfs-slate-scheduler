@@ -320,5 +320,6 @@ fillContests();
 $('user').value = ST.user;
 (async()=>{ busy = true; try{ await loadContest(); }finally{ busy = false; } if(ST.user && q.get('u')) lookUp(); })();
 </script>
+<script src="js/version.js?v=1"></script>
 </body>
 </html>

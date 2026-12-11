@@ -318,5 +318,6 @@ dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragl
 dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) addFiles(f); };
 prepare();
 </script>
+<script src="js/version.js?v=1"></script>
 </body>
 </html>

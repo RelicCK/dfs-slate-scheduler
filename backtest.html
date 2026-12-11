@@ -1053,5 +1053,6 @@ renderRules(); renderData();
 let shownSports = sportsInLedger().join();
 window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInLedger().join(); if(s!==shownSports){ shownSports = s; renderRules(); renderSportPick(); } gridCount(); });
 </script>
+<script src="js/version.js?v=1"></script>
 </body>
 </html>
