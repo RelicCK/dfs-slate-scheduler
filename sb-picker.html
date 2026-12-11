@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaberSim Picker · DFS</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:600px){.apptabs a{font-size:14px;padding:5px 6px}}
+@media (max-width:480px){.apptabs{max-width:100%;overflow-x:auto;scrollbar-width:none;gap:0}.apptabs a{font-size:11px;padding:5px 3px}}
+@media (max-width:385px){.apptabs a{font-size:10.5px;padding:4px 2px}}
+/* wide screens: tab bar sits top-left like the other pages; content stays a readable width under it */
+@media (min-width:1000px){main{max-width:none;padding:14px 24px 60px}.hdr{margin:-14px -24px 12px;padding:12px 24px 8px}main>:not(.hdr){max-width:1100px}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button.sm{padding:4px 9px;font-size:13px}
+input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.warn{color:var(--warn)}.good{color:var(--good)}
+.upl{display:flex;align-items:center;gap:8px;min-width:0;border:1px dashed var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px}
+.upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
+.upl .fn{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upl b{font-size:13px;flex:none;width:62px}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+input.lim{width:58px;padding:3px 5px;font-size:13px;text-align:right}
+input.lim.set{border-color:var(--accent);background:var(--soft)}
+td.capped{color:var(--warn)}
+@media (max-width:600px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.over main{outline:3px dashed var(--accent);outline-offset:-6px}
+.msg{font-size:13px;margin-top:8px}.msg:empty{display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
+.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media (max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.tw{overflow:auto;max-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted);font-weight:600;border-top:none;box-shadow:inset 0 -1px 0 var(--line);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 90px 52px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t{height:9px;background:var(--soft);border-radius:5px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+.gbox{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.gbox summary,details.more summary{cursor:pointer;font-size:14px;font-weight:600}
+.gbox .opts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+input[type=text]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+input.bad{border-color:var(--warn)}
+.m3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:760px){.m3{grid-template-columns:minmax(0,1fr)}}
+.mcol{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.mcol.on{border-color:var(--accent)}
+.mcol .mh{font-weight:700;font-size:13.5px}
+.mcall{font-size:13px;font-weight:600;margin-top:4px}.mcall.switch{color:var(--good)}.mcall.few{color:var(--warn)}
+.mcol ol{margin:6px 0 0;padding-left:20px;font-size:12px}
+.mcol li{margin:4px 0}.mcol .mr{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.mcol .mr em{font-style:normal;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mcol li.star{background:var(--soft);border-radius:4px}
+textarea.exptxt{display:block;width:100%;height:220px;margin-top:6px;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px}
+details.more{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+details.more[open] summary{margin-bottom:8px}
+.verdict{margin-top:12px;border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:10px;padding:10px 12px;background:var(--card)}
+.verdict.switch{border-left-color:var(--good)}.verdict.keep,.verdict.same{border-left-color:var(--accent)}.verdict.few{border-left-color:var(--amber)}
+.verdict .vh{font-size:16px;font-weight:700}
+.verdict .vset{margin-top:6px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.verdict ul{margin:8px 0 0;padding-left:18px;font-size:13px}.verdict li{margin:3px 0}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+tr.hi td{background:var(--soft)}tr.ref td{color:var(--muted)}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+.lgs{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.lgdue{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:10px;padding:9px 11px;margin-top:4px}
+.lgdue .lgs:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.lgc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;padding:5px 0;font-size:13px}
+.lgc .lgn{min-width:0;flex:1 1 220px}
+a.fdbtn,a.fdbtn:visited{display:inline-block;background:var(--fd,#1493ff);color:#fff!important;border-radius:8px;padding:7px 12px;font-size:14px;font-weight:600;text-decoration:none}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sp{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.sp:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.sp h4{margin:0;font-size:14px}
+td.g1{font-weight:600}
+td.g2{padding-left:20px}
+.pos{color:var(--good)}.neg{color:var(--warn)}
+td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
+.prog{height:6px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;background:var(--accent);width:0}
+.nw{white-space:nowrap}
+.runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
+
+.chip{font-size:12px;padding:3px 7px;border-radius:7px}
+.chip.ok{border-color:color-mix(in srgb,var(--good) 50%,var(--line));color:var(--good)}
+.chipw{display:inline-flex;align-items:center;gap:2px}
+.chipdl{font-size:13px;padding:2px 4px;text-decoration:none}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;font-size:14px;color:var(--muted);cursor:pointer}
+.drop.over{border-color:var(--accent);color:var(--accent)}
+.lgsite{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:5px;color:#fff}.lgsite.DK{background:var(--dk)}.lgsite.FD{background:var(--fd)}
+.sel{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;margin-top:8px}
+.sel input[type=number]{width:72px;font:inherit;font-size:14px;padding:5px 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sel label.f{flex:0 0 auto}.sel select{width:auto;max-width:300px}
+td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:right;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.subnav{font-size:14px;margin-top:4px}.subnav a,.subnav b{margin-right:12px}
+</style>
+</head>
+<body>
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html" class="on">SaberSim</a></nav>
+    </div>
+    <div class="subnav"><a href="sabersim.html">Slates &amp; Dupe study</a><b>SaberSim Picker</b></div>
+    <div class="small muted statusline">Fill your DraftKings or FanDuel entries file from a SaberSim lineup pool, keeping lineups that won't be heavily duplicated.</div>
+  </header>
+
+  <section class="card">
+    <h3>1. Files</h3>
+    <div class="drop" id="drop">Drop or tap to choose all three at once: the SaberSim lineup pool, the SaberSim projections, and your DK or FD entries file (exported before you fill it).</div>
+    <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
+    <div id="files" class="small" style="margin-top:8px"></div>
+    <div class="msg" id="fmsg"></div>
+  </section>
+
+  <section class="card">
+    <h3>2. Rule <span class="muted tiny" style="font-weight:400" id="ruleFor"></span></h3>
+    <div class="sel">
+      <label class="f">Rank by <select id="rMetric"></select></label>
+      <label class="f">Copies predicted by <select id="rPred"><option value="own">Ownership (SaberSim projections)</option><option value="sim">SaberSim Sim Dupes</option><option value="off">No copies limit</option></select></label>
+      <label class="f">Max predicted copies <input type="number" id="rLimit" min="0" step="0.5"></label>
+      <label class="f">Salary: pool's top % <input type="number" id="rSal" min="0" max="100" step="5"></label>
+      <label class="f">Players different from every pick <select id="rUni"><option value="1">1 (no exact copies or captain swaps)</option><option value="2">2</option><option value="3">3</option></select></label>
+      <label class="f">Max % per captain <input type="number" id="rCap" min="0" max="100" step="5" placeholder="off"></label>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="sm" id="rReset">Back to defaults</button><span class="tiny muted" id="rNote"></span></div>
+    <div class="note" id="ruleTxt"></div>
+  </section>
+
+  <section class="card">
+    <h3>3. Picks</h3>
+    <div id="out" class="small muted">Add the files first.</div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload file</button><span class="tiny muted" id="dlMsg"></span></div>
+  </section>
+</main>
+
+<script src="js/dupe-core.js?v=24"></script>
+<script src="js/picker-core.js?v=37"></script>
+<script src="js/sabersim-core.js?v=3"></script>
+<script src="js/backtest-core.js?v=27"></script>
+<script src="js/sb-picker-core.js?v=1"></script>
+<script>
+const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const F = {pool:null, proj:null, ent:null}; let S = null, RES = null; const fieldOver = {};
+/* Rules per sport (localStorage sbPickerRules). Default for every sport = the NBA showdown study's best rule. */
+const RULES_KEY = 'sbPickerRules';
+const loadRules = () => { try{ return JSON.parse(localStorage.getItem(RULES_KEY)||'{}'); }catch(e){ return {}; } };
+const sport = () => S ? S.sport : 'NBA';
+const ruleNow = () => Object.assign({}, SP.DEFAULTS, loadRules()[sport()] || {});
+function saveRule(r){ const all = loadRules(); all[sport()] = r; localStorage.setItem(RULES_KEY, JSON.stringify(all)); }
+function metricOptions(){
+  const ms = S ? S.metrics : SB.METRIC_COLS.map(([k, label, hi])=>({key:k, label, hi})).concat(SB.CONTEST_METRICS.map(([st, label, hi])=>({key:'@c:'+st, label, hi})));
+  return ms.map(m=>`<option value="${esc(m.key)}">${esc(m.label)}${m.hi ? '' : ''}</option>`).join('');
+}
+function showRule(){
+  const r = ruleNow(); $('rMetric').innerHTML = metricOptions();
+  if(![...$('rMetric').options].some(o=>o.value===r.metric)) $('rMetric').insertAdjacentHTML('afterbegin', `<option value="${esc(r.metric)}">${esc(((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)} (not in this pool)</option>`);
+  $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : '';
+  $('ruleFor').textContent = S ? `saved for ${S.sport}` : 'saved per sport';
+  $('rLimit').disabled = r.pred==='off';
+  const d = SP.DEFAULTS, isDef = ['metric','pred','limit','salTop','uniques','capPct'].every(k=>String(r[k])===String(d[k]));
+  $('rNote').textContent = isDef ? 'Defaults.' : 'Your rule (defaults: Geomean ownership highest first, ownership-predicted copies ≤ 1, salary top 30%, 1 player different).';
+  $('ruleTxt').innerHTML = `Default from the NBA showdown Dupe study (23 slates, Dec 11): rank by Geomean ownership (highest first), keep lineups predicted at ≤ 1 copy from SaberSim ownership and in the pool's top 30% by salary. It made +50% ROI (+31% without its best contest) and beat the top lineups by projection on 17 of 23 slates, at 2.6 copies per lineup. NFL and other sports use the same default until they have enough slates (NFL had only 5).${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so.`;
+}
+function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0}; }
+for(const id of ['rMetric','rPred','rLimit','rSal','rUni','rCap']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
+$('rReset').onclick = ()=>{ const all = loadRules(); delete all[sport()]; localStorage.setItem(RULES_KEY, JSON.stringify(all)); showRule(); run(); };
+
+const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result)); r.onerror = ()=>bad(r.error); r.readAsText(f); });
+async function addFiles(list){
+  const msgs = [];
+  for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
+    if(SB.isPool(t)) F.pool = {name: f.name, text: t};
+    else if(SB.isProj(t)) F.proj = {name: f.name, text: t};
+    else if(/(^|,)\s*"?entry[\s_]*id"?\s*(,|$)/im.test(t.split(/\r?\n/)[0]||'')) F.ent = {name: f.name, text: t};
+    else msgs.push(f.name+": not a SaberSim pool, SaberSim projections or entries file."); }
+  prepare(msgs);
+}
+function prepare(msgs){
+  S = null; RES = null; const m = msgs || [];
+  const row = (lab, x) => `<div class="upl"><b>${lab}</b><span class="fn">${x ? esc(x.name) : '<span class="muted">missing</span>'}</span></div>`;
+  $('files').innerHTML = row('Pool', F.pool) + row('Proj.', F.proj) + row('Entries', F.ent);
+  if(F.pool && F.ent){
+    try{ const x = BC.prepareSaberSim({poolText: F.pool.text, poolName: F.pool.name, entText: F.ent.text, projText: F.proj ? F.proj.text : '', sport: ''});
+      if(x.skip) m.push('Can\'t use these files: '+x.skip+'. Check that the pool and the entries file are for the same slate.');
+      else{ S = x; if(!S.own && F.proj) m.push('Projections not read: '+(S.projErr||'no ownership column')+'.'); if(!F.proj) m.push('Add the SaberSim projections for ownership-predicted copies (or switch to Sim Dupes).'); }
+    }catch(e){ m.push(e.message); }
+  }
+  $('fmsg').innerHTML = m.map(esc).join('<br>');
+  showRule(); run();
+}
+const n1 = v => v==null ? '–' : v.toFixed(v < 10 ? 2 : 1);
+function run(){
+  $('dl').disabled = true; $('dlMsg').textContent = '';
+  if(!S){ $('out').innerHTML = F.pool && F.ent ? 'These files can\'t be used together (see above).' : 'Add the files first.'; return; }
+  const r = readRule(); RES = SP.pickAll(S, r, fieldOver);
+  const L = Object.fromEntries(S.metrics.map(m=>[m.key, m.label]));
+  let h = `<div>${esc(S.sport)} ${esc(S.ent.site)} showdown, ${RES.contests.length} contest${RES.contests.length===1?'':'s'}, ${S.ent.entries.length} entries. Pool: ${S.sb.rows.length.toLocaleString()} lineups.</div>`;
+  h += `<div class="tw" style="margin-top:6px"><table><thead><tr><th>Contest</th><th class="n">Entries</th><th class="n" title="Estimated from the prize pool and fee; type the real size if you know it">Field</th><th class="n">Picked</th><th class="n" title="Average predicted copies of the picks in this contest">Pred. copies</th><th class="n">Avg proj.</th><th class="n">Avg salary</th><th>Notes</th></tr></thead><tbody>`;
+  for(const c of RES.contests){ const x = c.res;
+    h += `<tr><td>${esc(c.name)}${c.se ? ' <span class="tag">SE</span>' : ''}${x.contest && r.pred==='sim' || /^@c:/.test(r.metric) ? `<div class="tiny muted">SaberSim contest: ${esc(x.contest||'none')}</div>` : ''}</td><td class="n">${c.n}</td><td class="n"><input class="fld" data-c="${esc(c.id)}" type="number" min="1" value="${c.field||''}" placeholder="?"></td><td class="n">${x.picks.length}${x.strict < x.picks.length ? ` <span class="warn" title="Picks that passed the rule as set">(${x.strict} by rule)</span>` : ''}</td><td class="n">${n1(x.avgPred)}</td><td class="n">${n1(x.avgProj)}</td><td class="n">${x.avgSal==null ? '–' : Math.round(x.avgSal).toLocaleString()}</td><td class="tiny">${x.notes.map(esc).join('<br>')}</td></tr>`; }
+  h += `</tbody></table></div>`;
+  h += `<div class="note">Ranked by ${esc(L[r.metric] || ((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)}. Every contest is filled on its own, so the same lineup can appear in different contests. Entries in the file that already hold a lineup are replaced.</div>`;
+  $('out').innerHTML = h;
+  $('out').querySelectorAll('input.fld').forEach(i=>i.onchange = ()=>{ const v = Number(i.value); if(v>0) fieldOver[i.dataset.c] = v; else delete fieldOver[i.dataset.c]; run(); });
+  const up = RES.upload; $('dl').disabled = !up.filled;
+  $('dlMsg').textContent = `${up.filled} of ${up.toFill} entries filled${up.toFill > up.filled ? ', '+(up.toFill-up.filled)+' left out (no lineup)' : ''}.`;
+}
+$('dl').onclick = ()=>{ if(!RES) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([RES.upload.csv], {type:'text/csv'}));
+  a.download = (F.ent.name.replace(/\.csv$/i,'') || 'DKEntries')+'-sabersim.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+const dz = $('drop');
+dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
+dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');
+dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) addFiles(f); };
+prepare();
+</script>
+</body>
+</html>

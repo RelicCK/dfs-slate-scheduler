@@ -49,4 +49,17 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
 { const S = {sb:{contests:[{name:'NBA Showdown $15K Zone (HOU @ LAC)', roi:'r1', dupes:'d1'}, {name:'$5K Thu NBA Shot', roi:'r2'}], cols:{'Proj Score':Float64Array.of(1,2), r1:Float64Array.of(3,4), d1:Float64Array.of(1,2), r2:Float64Array.of(5,6)}}};
   const names = B.sbPatterns ? null : null; const C = {name:'NBA Showdown $15K Zone [$5K to 1st] (HOU @ LAC)'};
   t('closest added contest', B.sbContestCols(S, C).roi==='r1'); }
+// SaberSim Picker
+{ const SP = require('../js/sb-picker-core.js');
+  const Sx = B.prepareSaberSim({poolText, entText, projText, sport:'NFL'}), Cn = {name:'NFL Showdown $5K Big [$1K to 1st] (A @ B)', n:4, field:1000};
+  const a = SP.pickContest(Sx, Cn, {metric:'Proj Score', pred:'off', salTop:0});
+  t('picker: ranked by the column, captain swap of a pick skipped, blank entries reported', a.picks.map(r=>r.i).join()==='0,1,2' && a.short===1 && a.notes.some(n=>/left blank/.test(n)), a);
+  const b = SP.pickContest(Sx, Cn, {metric:'Geomean^', pred:'off', salTop:0});
+  t('picker: missing column falls back to projection with a note', b.metricKey==='Proj Score' && b.notes.some(n=>/no Geomean/.test(n)));
+  const c = SP.pickContest(Sx, {...Cn, n:2}, {metric:'Proj Score', pred:'own', limit:0.000001, salTop:0});
+  t('picker: copies limit loosens when too few pass, and says so', c.picks.length===2 && c.strict===0 && c.notes.some(n=>/passed the rule/.test(n)), c.notes);
+  const d = SP.pickContest(Sx, {...Cn, n:2}, {metric:'@c:roi', pred:'sim', limit:3, salTop:0});
+  t('picker: your contest ROI ranking + Sim Dupes limit', d.metricKey.startsWith('raw:hi:') && d.picks[0].i===1 && d.predName.includes('Sim Dupes'), d);
+  const all = SP.pickAll(Sx, {metric:'Proj Score', pred:'off', salTop:0}, {});
+  t('picker: upload file fills the entries', all.upload.filled===1 && all.contests.length===1 && /^Entry ID/.test(all.upload.csv)); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
