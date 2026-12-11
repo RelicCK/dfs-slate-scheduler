@@ -609,10 +609,10 @@ function createSlate({date, sport, label, site}){
 /* Add a pool, projections or entries file to a saved slate (e.g. re-exported from Sim Savant afterwards).
    An entries file also fills in contest names, fees and your entry IDs. */
 const sbc = () => root.SaberSimCore;
-const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
+const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
 async function addSlateFile(key, kind, file){
   const text = await file.text();
-  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'DraftKings or FanDuel entries file with lineups filled in'})[kind]}.`);
+  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'SaberSim lineups export (pool format) or entries file with lineups filled in'})[kind]}.`);
   const f = await storeBytes(file.name, enc(text));
   const L = load(), r = L.slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const out = {...r, files:{...r.files, [kind]: f}, updatedAt: Date.now()};
@@ -710,12 +710,16 @@ async function slatePlayerIds(r){
 }
 function nameDate(name){ const n = String(name||''); let m = /(20\d\d)-(\d\d)-(\d\d)/.exec(n); if(m) return m[1]+'-'+m[2]+'-'+m[3];
   m = /(\d\d)-(\d\d)-(20\d\d)/.exec(n); return m ? m[3]+'-'+m[1]+'-'+m[2] : null; }
+const SB_PLAYED_MAX = 1000;
+const sbRowCount = t => { let n = 0; for(const l of String(t).split(/\r?\n/).slice(1)) if(l.replace(/[,\s"]/g,'')) n++; return n; };
 async function addSaberSimFiles(files, onStep){
   const SBC = sbc(); if(!SBC || !root.PickerCore) throw new Error('Reload the page and try again.');
   const msgs = []; let ok = 0, bad = 0;
   for(let fi=0; fi<files.length; fi++){ const file = files[fi];
     if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
-    const text = await file.text(), kind = SBC.isPool(text) ? 'sb_pool' : SBC.isProj(text) ? 'sb_proj' : null;
+    // a pool-format export with only a few hundred lineups is the lineups you played (SaberSim exports the chosen
+    // lineups with the same columns as the pool, which is 5,000)
+    const text = await file.text(), kind = SBC.isPool(text) ? (sbRowCount(text) <= SB_PLAYED_MAX ? 'sb_played' : 'sb_pool') : SBC.isProj(text) ? 'sb_proj' : null;
     if(!kind && /entry[\s_]*id/i.test(text.split(/\r?\n/)[0]||'')){
       // an entries file: with lineups filled in = the lineups SaberSim assigned (what you played), matched by entry IDs
       // (else contest IDs); empty = the initial entries file, which starts or updates its slate
@@ -739,7 +743,7 @@ async function addSaberSimFiles(files, onStep){
       let n = 0; for(const x of ids) if(have.has(x)) n++;
       if(n/ids.size >= 0.95){ hit = [k, r]; break; } }
     if(!hit){ msgs.push(`${file.name}: no saved slate's entries file has these players. Add that slate's DraftKings or FanDuel entries file first.`); bad++; continue; }
-    try{ await addSlateFile(hit[0], kind, file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label} (${KINDS[kind].toLowerCase()})`); }
+    try{ await addSlateFile(hit[0], kind, file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label} (${kind==='sb_played' ? 'SaberSim lineups you played' : KINDS[kind].toLowerCase()})`); }
     catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; }
   }
   return {ok, bad, msgs};
@@ -1013,7 +1017,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
