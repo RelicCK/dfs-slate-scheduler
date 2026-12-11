@@ -40,8 +40,8 @@ const addDays = (ymd, n) => { const d = new Date(ymd+'T12:00Z'); d.setUTCDate(d.
 const dayLabel = ymd => new Date(ymd+'T12:00Z').toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric', timeZone:'UTC'});
 const timeStr = t => new Date(t).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
 const kb = n => n >= 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.max(1, Math.round(n/1e3))+' KB';
-const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV', sb_pool:'SaberSim pool', sb_proj:'SaberSim projections'};
-const SB_KINDS = ['sb_pool','sb_proj']; // SaberSim lineup pool + projections exports (Backtest: SaberSim analysis)
+const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV', sb_pool:'SaberSim pool', sb_proj:'SaberSim projections', sb_played:'SaberSim lineups'};
+const SB_KINDS = ['sb_pool','sb_proj','sb_played']; // SaberSim lineup pool + projections exports (Backtest: SaberSim analysis) + the entries file with the lineups SaberSim assigned (what you played)
 /* Sim Savant lineup sets (DraftKings upload files filled by Sim Savant), kept per slate for backtests. */
 const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','Coverage + rec dupes','Coverage + rec dupes'],
   ['ss_lowest','Diversified, lowest penalty','Lowest'], ['ss_low','Diversified, low penalty','Low'],
@@ -71,6 +71,12 @@ const formatOf = r => { const n = ((r && r.games) || []).length; return n===1 ? 
 // for the three Top 1% Weighted sets (Sim Savant added them 2026-12-04; older slates ask too, as sets re-run after the
 // slate are fine to backtest).
 const WEIGHTED_ASK = ['ss_w1c','ss_w1m','ss_w1s'];
+/* Sim Savant on hold (person, 2026-12-11: SaberSim only for now). Paused by default on every device: the ledger
+   stops asking for Sim Savant sets, pools and projections and hides them, and asks showdown slates for a SaberSim
+   pool instead. Nothing saved is deleted; "turn on" brings it all back. */
+const SS_PAUSE = 'simSavantPaused';
+const ssPaused = () => LS.get(SS_PAUSE, true) !== false;
+function setSsPaused(on){ LS.set(SS_PAUSE, !!on); markDue(); if(hasDOM) root.dispatchEvent(new CustomEvent('ledger-change')); paint(); }
 const askSets = r => (formatOf(r)==='classic' ? CLASSIC_SETS : SHOWDOWN_ASK).concat(WEIGHTED_ASK);
 for(const [k, name] of SETS) KINDS[k] = 'Sim Savant '+name;
 /* Which set a Sim Savant file is, from its name ("top_1_diversified_-_low_penalty.csv", "regular_top_1_coverage.csv"). */
@@ -237,8 +243,24 @@ function dueList(L, today){
     const noContests = (!own.length || own.every(c=>c.fromStandings)) && !r.skipAll;
     const open = (noContests ? cs.filter(c=>c.extra) : cs).filter(c=>!c.result && !c.skip && c.id!=='unknown' && (!c.extra || extraOpen));
     // the sets for its slate type (askSets), until they're added or you skip them
-    const setsMissing = r.skipAll || r.setsSkip ? [] : askSets(r).filter(k=>!(r.files||{})[k]);
+    const setsMissing = ssPaused() || r.skipAll || r.setsSkip ? [] : askSets(r).filter(k=>!(r.files||{})[k]);
     if(noContests || open.length || setsMissing.length) out.push({key, rec:r, open, noContests, added: noContests ? own : [], setsMissing});
+  }
+  return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
+}
+/* SaberSim tab: showdown slates (DK/FD, the day after the games, up to DUE_DAYS) that still lack any of the five files
+   kept per slate: contest standings, the initial entries file, SaberSim projections, SaberSim pool, and the entries
+   file with the SaberSim lineups you played. Standings and entries are the same records the Picker ledger uses. */
+const SB_FILES = ['entries'].concat(SB_KINDS);
+function sbDueList(L, today){
+  today = today || etDate();
+  const out = [];
+  for(const [key, r] of Object.entries(norm(L).slates)){
+    if((r.site!=='DK' && r.site!=='FD') || formatOf(r)!=='showdown' || !(r.date < today) || r.date < addDays(today, -DUE_DAYS) || r.skipAll) continue;
+    const own = Object.values(r.contests||{}).filter(c=>!c.extra);
+    const open = own.filter(c=>!c.result && !c.skip && c.id!=='unknown');
+    const missing = r.sbSkip ? [] : SB_FILES.filter(k=>!(r.files||{})[k]);
+    if(open.length || missing.length || !own.length) out.push({key, rec:r, open, missing});
   }
   return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
 }
@@ -587,10 +609,10 @@ function createSlate({date, sport, label, site}){
 /* Add a pool, projections or entries file to a saved slate (e.g. re-exported from Sim Savant afterwards).
    An entries file also fills in contest names, fees and your entry IDs. */
 const sbc = () => root.SaberSimCore;
-const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
+const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
 async function addSlateFile(key, kind, file){
   const text = await file.text();
-  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)'})[kind]}.`);
+  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'DraftKings or FanDuel entries file with lineups filled in'})[kind]}.`);
   const f = await storeBytes(file.name, enc(text));
   const L = load(), r = L.slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const out = {...r, files:{...r.files, [kind]: f}, updatedAt: Date.now()};
@@ -632,7 +654,9 @@ async function addSet(key, kind, file){
 function setEntryIds(text){
   const rows = String(text).split(/\r?\n/), h = (rows[0]||'').split(',').map(x=>x.trim().toLowerCase().replace(/"/g,''));
   const i = h.findIndex(x=>/^entry[\s_]*id$/.test(x)); if(i<0) return null;
-  const ids = new Set(); for(const line of rows.slice(1)){ const c = line.split(','); const v = String(c[i]||'').replace(/"/g,'').trim(); if(/^\d+$/.test(v) && c.some((x,j)=>j>i && !/contest|fee/.test(h[j]||'') && /^\d{5,}$|^\d+-\d+(:|$)/.test(String(x).replace(/"/g,'').trim()))) ids.add(v); }
+  // lineup cells only: stop at the blank column before DraftKings' / FanDuel's instructions and player list
+  let end = h.findIndex((x,j)=>j>i && (!x || /instructions/.test(x))); if(end<0) end = h.length;
+  const ids = new Set(); for(const line of rows.slice(1)){ const c = line.split(','); const v = String(c[i]||'').replace(/"/g,'').trim(); if(/^\d+$/.test(v) && c.some((x,j)=>j>i && j<end && !/contest|fee/.test(h[j]||'') && /^\d{5,}$|^\d+-\d+(:|$)|\(\d{5,}\)$/.test(String(x).replace(/"/g,'').trim()))) ids.add(v); }
   return ids.size ? ids : null;
 }
 // entry ID -> contest ID for every row of an upload file that has both
@@ -658,6 +682,7 @@ async function addSetAuto(file){
   let best = null, bn = 0;
   for(const [k, r] of Object.entries(load().slates)){ let n = 0; for(const c of Object.values(r.contests||{})) for(const e of c.entries||[]) if(ids.has(e)) n++; if(n > bn || (n===bn && n && r.date > best[1].date)){ bn = n; best = [k, r]; } }
   const named = !!setKind(file.name);
+  if(ssPaused()) return named ? {ok:false, msg:`${file.name}: Sim Savant is paused, so its sets aren't saved (turn it on in the Contest ledger box).`} : null;
   if(!best){ return named ? {ok:false, msg:`${file.name}: no saved slate has these entry IDs, so the Sim Savant set wasn't added.`} : null; }
   const r = best[1], missing = SETS.some(([k])=>!(r.files||{})[k]);
   if(!named && !(r.date < etDate() && missing)) return null; // today's entries file: the Picker uses it
@@ -691,7 +716,20 @@ async function addSaberSimFiles(files, onStep){
   for(let fi=0; fi<files.length; fi++){ const file = files[fi];
     if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
     const text = await file.text(), kind = SBC.isPool(text) ? 'sb_pool' : SBC.isProj(text) ? 'sb_proj' : null;
-    if(!kind){ msgs.push(`${file.name}: not a SaberSim lineup pool or projections export.`); bad++; continue; }
+    if(!kind && /entry[\s_]*id/i.test(text.split(/\r?\n/)[0]||'')){
+      // an entries file: with lineups filled in = the lineups SaberSim assigned (what you played), matched by entry IDs
+      // (else contest IDs); empty = the initial entries file, which starts or updates its slate
+      const eids = setEntryIds(text);
+      if(!eids){ try{ msgs.push(await startFromEntries(file)); ok++; }catch(e){ msgs.push(e.message); bad++; } continue; }
+      const cids = new Set(setContestIds(text).values()); let best = null, bn = 0;
+      for(const [k, r] of Object.entries(load().slates)){ let n = 0;
+        for(const [cid, c] of Object.entries(r.contests||{})){ if(cids.has(cid)) n += 0.5; for(const e of c.entries||[]) if(eids.has(e)) n++; }
+        if(n > bn){ bn = n; best = [k, r]; } }
+      if(!best){ msgs.push(`${file.name}: no saved slate has these entry or contest IDs. Add the slate's initial entries file first.`); bad++; continue; }
+      try{ await addSlateFile(best[0], 'sb_played', file); ok++; msgs.push(`${file.name} → ${dayLabel(best[1].date)} ${best[1].site} ${best[1].label} (SaberSim lineups you played)`); }
+      catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; }
+      continue; }
+    if(!kind){ msgs.push(`${file.name}: not a SaberSim lineup pool, projections export or entries file.`); bad++; continue; }
     let ids; try{ ids = SBC.fileIds(text); }catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; continue; }
     const fd = [...ids].slice(0, 20).some(x=>/-/.test(x)), day = nameDate(file.name);
     const dist = r => day ? Math.abs(new Date(r.date+'T12:00Z') - new Date(day+'T12:00Z')) : 0;
@@ -706,6 +744,7 @@ async function addSaberSimFiles(files, onStep){
   }
   return {ok, bad, msgs};
 }
+function skipSaberSim(key, on=true){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, sbSkip: on ? Date.now() : 0, updatedAt: Date.now()}; save(L); }
 function skipSets(key, on=true){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, setsSkip: on ? Date.now() : 0, updatedAt: Date.now()}; save(L); }
 /* Start (or update) a slate from a DraftKings / FanDuel entries file, for slates never loaded on the Picker:
    date and matchup from the file's Game Info (FanDuel: the date in the file name), sport from the file name or
@@ -808,7 +847,9 @@ function schedule(ms){ if(!hasDOM || !syncCfg()) return; clearTimeout(timer); ti
 function markDue(){
   if(!hasDOM) return;
   const d = dueList(load()), n = d.reduce((s,x)=>s+(x.noContests ? 1 : x.open.length)+(x.setsMissing.length ? 1 : 0), 0);
-  document.querySelectorAll('.apptabs a[href="picker.html"]').forEach(a=>{ a.classList.toggle('due', n>0); a.title = n ? `Add finished contest results and Sim Savant sets (${n})` : ''; });
+  document.querySelectorAll('.apptabs a[href="picker.html"]').forEach(a=>{ a.classList.toggle('due', n>0); a.title = n ? `Add finished contest results${ssPaused() ? '' : ' and Sim Savant sets'} (${n})` : ''; });
+  const sb = sbDueList(load()).length;
+  document.querySelectorAll('.apptabs a[href="sabersim.html"]').forEach(a=>{ a.classList.toggle('due', sb>0); a.title = sb ? `Add standings and SaberSim files (${sb} slate${sb===1?'':'s'})` : ''; });
 }
 
 // ---------- ledger card on the Picker ----------
@@ -860,7 +901,7 @@ function setsRow(key, r, due){
     <div class="row" style="margin-top:4px">${anyMissing ? `<button class="sm${due && !coreDone && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && !coreDone ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && !coreDone ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
 }
 function filesRow(key, r, standings){
-  const kinds = ['pool','proj','entries'].concat(formatOf(r)==='showdown' || SB_KINDS.some(k=>(r.files||{})[k]) ? SB_KINDS : []);
+  const kinds = ssPaused() ? ['entries'] : ['pool','proj','entries']; // SaberSim files: SaberSim tab
   return `<div class="row" style="gap:4px;margin-top:2px">${kinds.map(x=>{ const f = (r.files||{})[x];
       return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(key)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
         : `<button class="sm chip" data-addf="${esc(key)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(key)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
@@ -881,7 +922,7 @@ function paint(){
   if(dueAll && !v.open) h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▸</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'} waiting${due.length < dueAll ? ` (${dueAll - due.length} more hidden by the filters)` : ''}</span></div>`;
   else if(dueAll && !due.length) h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a><div class="note" style="margin:4px 0 0">No waiting slates match these filters (${dueAll} hidden). <a href="#" data-lgf="clear|">Show all</a></div></div>`;
   if(due.length && v.open){
-    h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'}${due.length < dueAll ? ` (${dueAll - due.length} hidden by the filters)` : ''}</span><div class="note" style="margin:2px 0 6px">Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). Both: the three Top 1% Weighted sets (Concentrated, Moderate, Spread). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).</div>`;
+    h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'}${due.length < dueAll ? ` (${dueAll - due.length} hidden by the filters)` : ''}</span><div class="note" style="margin:2px 0 6px">${ssPaused() ? `Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here. SaberSim files (projections, pool, the lineups you played) go on the SaberSim tab, which shares these standings and entries. Sim Savant is paused, so its sets, pools and projections aren't asked for or shown here.` : `Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). Both: the three Top 1% Weighted sets (Concentrated, Moderate, Spread). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).`}</div>`;
     for(const d of due){
       h += `<div class="lgs"><div class="small">${slateTitle(d.rec)}</div>`;
       if(d.noContests) h += `<div class="note" style="margin:2px 0 4px">This slate was saved without its entries file, so its contests aren't known${backfilling ? ' (looking for the entries file…)' : ''}. Add each contest's standings here; your entries are found by your DraftKings name (${esc(myName())}).</div>
@@ -891,7 +932,7 @@ function paint(){
       const ex = d.open.filter(x=>x.extra);
       if(ex.length) h += `<div class="small" style="margin-top:6px">More contests for backtests <span class="muted tiny">(you didn't enter these; DK keeps their standings until ${esc(dayLabel(addDays(d.rec.date, EXTRA_DAYS+1)))})</span></div>
         ${ex.map(x=>contestRow(d.key, x, false)).join('')}<div class="row"><button class="sm" data-skipextra="${esc(d.key)}">Skip these</button></div>`;
-      h += `<div class="small" style="margin-top:6px">Slate files <span class="muted tiny">(Sim Savant pool and projections, ${d.rec.site==='FD'?'FD':'DK'} entries)</span></div>${filesRow(d.key, d.rec, false)}`;
+      h += `<div class="small" style="margin-top:6px">Slate files <span class="muted tiny">(${ssPaused() ? `${d.rec.site==='FD'?'FD':'DK'} entries` : `Sim Savant pool and projections, ${d.rec.site==='FD'?'FD':'DK'} entries`})</span></div>${filesRow(d.key, d.rec, false)}`;
       if(d.setsMissing.length) h += setsRow(d.key, d.rec, true);
       h += `</div>`;
     }
@@ -899,11 +940,11 @@ function paint(){
   } else if(dueAll){ /* collapsed or filtered out above */ }
   else if(!all.length && (v.site || v.fmt)) h += `<div class="note" style="margin-top:0">No slates match these filters. <a href="#" data-lgf="clear|">Show all</a></div>`;
   else if(!all.length) h += `<div class="note" style="margin-top:0">Each slate you load here (pool with projections or entries) is saved: date, sport, contests and entry IDs, and the files. From the next day you'll be asked here for the finished DraftKings contest standings. A newer file for the same slate replaces the older one.</div>`;
-  else { const r = all[0][1], ns = SETS.filter(([k])=>(r.files||{})[k]).length, fk = Object.keys(r.files||{}).filter(k=>r.files[k] && !/^ss_/.test(k)).map(k=>KINDS[k]||k).concat(ns ? [ns+' Sim Savant set'+(ns===1?'':'s')] : []);
+  else { const r = all[0][1], ns = SETS.filter(([k])=>(r.files||{})[k]).length, fk = Object.keys(r.files||{}).filter(k=>r.files[k] && !/^ss_/.test(k) && !(ssPaused() && (k==='pool' || k==='proj'))).map(k=>KINDS[k]||k).concat(ns && !ssPaused() ? [ns+' Sim Savant set'+(ns===1?'':'s')] : []);
     h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
   if(note.text) h += `<div class="msg ${note.bad?'warn':'good'}">${esc(note.text)}</div>`;
   h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
-  h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgEnt">Start a slate from an entries file</a><a href="#" id="lgSB" title="SaberSim lineup pool and projections exports for any saved slates, many at once. Each file goes to the slate whose entries file has its players.">Add SaberSim files</a><a href="#" id="lgNew">${showNew?'Cancel':'…or from standings'}</a></div>`;
+  h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgEnt">Start a slate from an entries file</a><a href="sabersim.html">SaberSim files →</a><a href="#" id="lgSS" title="${ssPaused() ? 'Sim Savant sets, pools and projections are on hold: not asked for, hidden here and left out of the Backtest. Nothing is deleted.' : 'Put Sim Savant on hold: stop asking for its sets, pools and projections and hide them. Nothing is deleted.'}">${ssPaused() ? 'Sim Savant: paused · turn on' : 'Pause Sim Savant'}</a><a href="#" id="lgNew">${showNew?'Cancel':'…or from standings'}</a></div>`;
   if(showNew){ const sp = ['NFL','NBA','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','F1','OTHER'];
     h += `<div class="lgs"><div class="note" style="margin:0 0 6px">For a slate that wasn't loaded here. Pick the day the games were played, then choose its DraftKings contest standings files (one per contest). Your entries are found by your DraftKings name (${esc(myName())}). You can add the pool, projections and entries file to it afterwards under Show all slates.</div>
       <div class="row"><input type="date" id="lgD" value="${addDays(etDate(), -1)}" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
@@ -912,7 +953,7 @@ function paint(){
       <button class="sm primary" id="lgGo">Choose standings files</button></div></div>`; }
   if(showAll) h += all.map(([k, r])=>`<div class="lgs"><div class="row" style="justify-content:space-between"><div class="small">${slateTitle(r)}</div><button class="sm" data-del="${esc(k)}">Delete</button></div>
     ${filesRow(k, r, true)}
-    ${Object.values(r.contests||{}).map(x=>contestRow(k, x, false)).join('')}${r.site==='DK' || r.site==='FD' || SETS.some(([s])=>(r.files||{})[s]) ? setsRow(k, r, false) : ''}</div>`).join('');
+    ${Object.values(r.contests||{}).map(x=>contestRow(k, x, false)).join('')}${!ssPaused() && (r.site==='DK' || r.site==='FD' || SETS.some(([s])=>(r.files||{})[s])) ? setsRow(k, r, false) : ''}</div>`).join('');
   box.innerHTML = h;
   const split = s => s.split('|');
   const keyOf = parts => parts.slice(0, -1).join('|');
@@ -954,6 +995,7 @@ function paint(){
   box.querySelectorAll('[data-pk]').forEach(sel=>sel.onchange = ()=>{ const p = pending[+sel.dataset.pk]; if(p) p.kind = sel.value; });
   box.querySelectorAll('[data-pdrop]').forEach(a=>a.onclick = e=>{ e.preventDefault(); pending.splice(+a.dataset.pdrop, 1); paint(); });
   box.querySelectorAll('[data-psave]').forEach(b=>b.onclick = ()=>savePending(b.dataset.psave));
+  const ssl = box.querySelector('#lgSS'); if(ssl) ssl.onclick = e=>{ e.preventDefault(); setSsPaused(!ssPaused()); };
   box.querySelectorAll('[data-skipsets]').forEach(b=>b.onclick = ()=>skipSets(b.dataset.skipsets, true));
   box.querySelectorAll('[data-unskipsets]').forEach(a=>a.onclick = e=>{ e.preventDefault(); skipSets(a.dataset.unskipsets, false); });
   box.querySelectorAll('[data-addf]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const p = split(a.dataset.addf), kind = p[p.length-1], key = keyOf(p);
@@ -971,7 +1013,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {addSaberSimFiles, nameDate, SB_KINDS, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

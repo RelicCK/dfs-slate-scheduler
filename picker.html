@@ -100,7 +100,7 @@ a.fdbtn,a.fdbtn:visited{display:inline-block;background:var(--fd,#1493ff);color:
 <main>
   <header class="hdr">
     <div class="top">
-      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html" class="on" aria-current="page">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a></nav>
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html" class="on" aria-current="page">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html">SaberSim</a></nav>
 <script>/* Bankroll tab pulses until yesterday's balances are entered */
 function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
@@ -152,7 +152,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=1"></script>
-<script src="js/ledger.js?v=18"></script>
+<script src="js/ledger.js?v=19"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=1"></script>
 <script>
@@ -265,6 +265,7 @@ let ledgerT = null;
 function rulesNow(){ const o = {sport:S.sport||''}; if(S.se) o.se = true; if(!S.se && keepMulti(kaKey())) o.keepMulti = true; else if(!S.se && keepSmall(S.sport||'')) o.keepSmall = true; for(const k in DEF) o[k] = $(k).value; return o; }
 function queueLedger(){
   if(!window.Ledger || !S.pool || !(S.projText || S.ent)) return;
+  if(Ledger.ssPaused && Ledger.ssPaused()) return; // Sim Savant on hold: its pools aren't saved to the ledger
   clearTimeout(ledgerT);
   ledgerT = setTimeout(async ()=>{
     try{ S.ledgerKey = await Ledger.recordSlate({site: S.ent ? S.ent.site : (/[-_ ]fd[-_ ]/i.test(S.poolName) ? 'FD' : 'DK'), sport: S.sport, poolName: S.poolName, poolText: S.poolText,
@@ -310,6 +311,8 @@ async function readFiles(files, forced){
     if(!forced && window.Ledger && /\.zip$/i.test(f.name)){ try{ const r = await Ledger.addResult(f); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msg)+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
     const t = await f.text();
     // a Sim Savant set (a DraftKings upload file for an earlier slate still missing sets) is queued on its slate in the ledger
+    // Sim Savant paused: an entries file with lineups filled in = the SaberSim lineups you played, saved on its slate
+    if(!forced && window.Ledger && Ledger.ssPaused && Ledger.ssPaused() && Ledger.setEntryIds(t)){ try{ const r = await Ledger.addSaberSimFiles([f]); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msgs.join(' '))+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
     if(!forced && window.Ledger && Ledger.addSetAuto){ try{ const r = await Ledger.addSetAuto(f); if(r && r.ok){ $('msg').innerHTML = '<span class="good">'+esc(r.msg)+'</span>'; continue; } }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; continue; } }
     if(!forced && window.Ledger && /^\uFEFF?"?Rank"?,/i.test(t.slice(0,200)) && /EntryId/i.test(t.slice(0,300))){ try{ const r = await Ledger.addResult(f); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msg)+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
     // SaberSim pool / projections exports go to their slate in the contest ledger (Backtest: SaberSim analysis)
