@@ -143,6 +143,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 
   <section class="card">
     <h3>2. Rule <span class="muted tiny" style="font-weight:400" id="ruleFor"></span></h3>
+    <div class="row" style="margin-bottom:8px"><label class="small">Rule for <select id="rGroup"><option value="small">Small multi-entry (field under 5,000)</option><option value="large">Large GPP (field 5,000+)</option><option value="se">Single entry</option></select></label></div>
     <div class="sel">
       <label class="f">Rank by <select id="rMetric"></select></label>
       <label class="f">Copies predicted by <select id="rPred"><option value="own">Ownership (SaberSim projections)</option><option value="sim">SaberSim Sim Dupes</option><option value="off">No copies limit</option></select></label>
@@ -151,7 +152,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
       <label class="f">Players different from every pick <select id="rUni"><option value="1">1 (no exact copies or captain swaps)</option><option value="2">2</option><option value="3">3</option></select></label>
       <label class="f">Max % per captain <input type="number" id="rCap" min="0" max="100" step="5" placeholder="off"></label>
     </div>
-    <div class="row" style="margin-top:10px"><button class="sm" id="rReset">Back to defaults</button><span class="tiny muted" id="rNote"></span></div>
+    <div class="row" style="margin-top:10px"><button class="sm" id="rReset">Back to defaults (this size)</button><span class="tiny muted" id="rNote"></span></div>
     <div class="note" id="ruleTxt"></div>
   </section>
 
@@ -177,17 +178,30 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=3"></script>
 <script src="js/backtest-core.js?v=27"></script>
-<script src="js/sb-picker-core.js?v=4"></script>
+<script src="js/sb-picker-core.js?v=5"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const F = {pool:null, proj:null, ent:null}; let S = null, RES = null; const fieldOver = {};
-/* Rules per sport (localStorage sbPickerRules). Default for every sport = the NBA showdown study's best rule. */
+/* Rules per sport and contest size (localStorage sbPickerRules: {sport: {small, large, se}}). A rule saved before
+   size groups (one flat rule) counts as the small multi-entry rule. Defaults = the NBA showdown study's best per size. */
 const RULES_KEY = 'sbPickerRules';
 const loadRules = () => { try{ return JSON.parse(localStorage.getItem(RULES_KEY)||'{}'); }catch(e){ return {}; } };
 const sport = () => S ? S.sport : 'NBA';
-const ruleNow = () => Object.assign({}, SP.DEFAULTS, loadRules()[sport()] || {});
-function saveRule(r){ const all = loadRules(); all[sport()] = r; localStorage.setItem(RULES_KEY, JSON.stringify(all)); }
+const group = () => $('rGroup').value || 'small';
+function sportRules(){ const x = loadRules()[sport()]; if(!x) return {}; return SP.GROUPS.some(g=>x[g] && typeof x[g]==='object') ? x : {small: x}; }
+const rulesNow = () => Object.fromEntries(SP.GROUPS.map(g=>[g, SP.ruleFor(sportRules(), g)]));
+const ruleNow = () => rulesNow()[group()];
+function saveRule(r){ const all = loadRules(), x = sportRules(); x[group()] = r; all[sport()] = x; localStorage.setItem(RULES_KEY, JSON.stringify(all)); }
+const RULE_WHY = {
+  small: 'From the NBA showdown Dupe study (27 slates, Dec 11): Geomean ownership highest first, ownership-predicted copies ≤ 1, salary top 30%. In small multi-entry contests it made +46% ROI (+28% without its best contest) with your entry counts and +77% (+24%) at max entries.',
+  large: 'From the same study: in large GPPs the ≤ 1 copies limit lost 55-70%, while no copies limit + salary top 30% was the best or near best (+35% ROI, +16% without its best contest, with your entry counts). Ranked by Geomean ownership highest first.',
+  se: 'Thin data: only 5 slates with single-entry standings. Geomean ownership highest first with no copies limit and no salary filter led there, so it stays simple until more single-entry results come in.'
+};
+function ruleShort(r){
+  const m = (SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1] || (SB.CONTEST_METRICS.find(x=>'@c:'+x[0]===r.metric)||[])[1] || r.metric;
+  return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : 'own-pred.')+' ≤ '+r.limit, r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : ''].filter(Boolean).join(', ');
+}
 function metricOptions(){
   const ms = S ? S.metrics : SB.METRIC_COLS.map(([k, label, hi])=>({key:k, label, hi})).concat(SB.CONTEST_METRICS.map(([st, label, hi])=>({key:'@c:'+st, label, hi})));
   return ms.map(m=>`<option value="${esc(m.key)}">${esc(m.label)}${m.hi ? '' : ''}</option>`).join('');
@@ -196,15 +210,16 @@ function showRule(){
   const r = ruleNow(); $('rMetric').innerHTML = metricOptions();
   if(![...$('rMetric').options].some(o=>o.value===r.metric)) $('rMetric').insertAdjacentHTML('afterbegin', `<option value="${esc(r.metric)}">${esc(((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)} (not in this pool)</option>`);
   $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : '';
-  $('ruleFor').textContent = S ? `saved for ${S.sport}` : 'saved per sport';
+  $('ruleFor').textContent = S ? `saved for ${S.sport}, per contest size` : 'saved per sport and contest size';
   $('rLimit').disabled = r.pred==='off';
-  const d = SP.DEFAULTS, isDef = ['metric','pred','limit','salTop','uniques','capPct'].every(k=>String(r[k])===String(d[k]));
-  $('rNote').textContent = isDef ? 'Defaults.' : 'Your rule (defaults: Geomean ownership highest first, ownership-predicted copies ≤ 1, salary top 30%, 1 player different).';
-  $('ruleTxt').innerHTML = `Default from the NBA showdown Dupe study (23 slates, Dec 11): rank by Geomean ownership (highest first), keep lineups predicted at ≤ 1 copy from SaberSim ownership and in the pool's top 30% by salary. It made +50% ROI (+31% without its best contest) and beat the top lineups by projection on 17 of 23 slates, at 2.6 copies per lineup. NFL and other sports use the same default until they have enough slates (NFL had only 5).${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so.`;
+  const d = SP.GROUP_DEFAULTS[group()], isDef = ['metric','pred','limit','salTop','uniques','capPct'].every(k=>String(r[k])===String(d[k]));
+  $('rNote').textContent = isDef ? 'Defaults.' : 'Your rule (default: '+ruleShort(d)+').';
+  $('ruleTxt').innerHTML = `${group()==='se' ? '<b>Thin data.</b> ' : ''}${esc(RULE_WHY[group()])} Size = field from the contest's prize pool and fee, or the field you type under Picks. Other sports use the NBA defaults until they have enough slates.${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so.<div class="tiny" style="margin-top:6px">${SP.GROUPS.map(g=>`<div><b>${esc(SP.GROUP_NAME[g])}</b>: ${esc(ruleShort(rulesNow()[g]))}${g==='se' ? ' <span class="muted">(thin data)</span>' : ''}</div>`).join('')}</div>`;
 }
 function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0}; }
 for(const id of ['rMetric','rPred','rLimit','rSal','rUni','rCap']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
-$('rReset').onclick = ()=>{ const all = loadRules(); delete all[sport()]; localStorage.setItem(RULES_KEY, JSON.stringify(all)); showRule(); run(); };
+$('rReset').onclick = ()=>{ const all = loadRules(), x = sportRules(); delete x[group()]; all[sport()] = x; localStorage.setItem(RULES_KEY, JSON.stringify(all)); showRule(); run(); };
+$('rGroup').onchange = showRule;
 
 const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result)); r.onerror = ()=>bad(r.error); r.readAsText(f); });
 async function addFiles(list){
@@ -233,14 +248,13 @@ const n1 = v => v==null ? '–' : v.toFixed(v < 10 ? 2 : 1);
 function run(){
   $('dl').disabled = true; $('dlMsg').textContent = '';
   if(!S){ $('out').innerHTML = F.pool && F.ent ? 'These files can\'t be used together (see above).' : 'Add the files first.'; return; }
-  const r = readRule(); RES = SP.pickAll(S, r, fieldOver);
-  const L = Object.fromEntries(S.metrics.map(m=>[m.key, m.label]));
+  const R = rulesNow(); RES = SP.pickAll(S, R, fieldOver);
   let h = `<div>${esc(S.sport)} ${esc(S.ent.site)} showdown, ${RES.contests.length} contest${RES.contests.length===1?'':'s'}, ${S.ent.entries.length} entries. Pool: ${S.sb.rows.length.toLocaleString()} lineups.</div>`;
-  h += `<div class="tw" style="margin-top:6px"><table><thead><tr><th>Contest</th><th class="n">Entries</th><th class="n" title="Estimated from the prize pool and fee; type the real size if you know it">Field</th><th class="n">Picked</th><th class="n" title="Average predicted copies of the picks in this contest">Pred. copies</th><th class="n">Avg proj.</th><th class="n">Avg salary</th><th>Notes</th></tr></thead><tbody>`;
-  for(const c of RES.contests){ const x = c.res;
-    h += `<tr><td>${esc(c.name)}${c.se ? ' <span class="tag">SE</span>' : ''}${x.contest && r.pred==='sim' || /^@c:/.test(r.metric) ? `<div class="tiny muted">SaberSim contest: ${esc(x.contest||'none')}</div>` : ''}</td><td class="n">${c.n}</td><td class="n"><input class="fld" data-c="${esc(c.id)}" type="number" min="1" value="${c.field||''}" placeholder="?"></td><td class="n">${x.picks.length}${x.strict < x.picks.length ? ` <span class="warn" title="Picks that passed the rule as set">(${x.strict} by rule)</span>` : ''}</td><td class="n">${n1(x.avgPred)}</td><td class="n">${n1(x.avgProj)}</td><td class="n">${x.avgSal==null ? '–' : Math.round(x.avgSal).toLocaleString()}</td><td class="tiny">${x.notes.map(esc).join('<br>')}</td></tr>`; }
+  h += `<div class="tw" style="margin-top:6px"><table><thead><tr><th>Contest</th><th>Rule</th><th class="n">Entries</th><th class="n" title="Estimated from the prize pool and fee; type the real size if you know it">Field</th><th class="n">Picked</th><th class="n" title="Average predicted copies of the picks in this contest">Pred. copies</th><th class="n">Avg proj.</th><th class="n">Avg salary</th><th>Notes</th></tr></thead><tbody>`;
+  for(const c of RES.contests){ const x = c.res, r = c.rule;
+    h += `<tr><td>${esc(c.name)}${c.se ? ' <span class="tag">SE</span>' : ''}${x.contest && r.pred==='sim' || /^@c:/.test(r.metric) ? `<div class="tiny muted">SaberSim contest: ${esc(x.contest||'none')}</div>` : ''}</td><td class="tiny"><b>${esc(SP.GROUP_NAME[c.group])}</b>${c.group==='se' ? ' <span class="muted">(thin data)</span>' : ''}<div class="muted">${esc(ruleShort(r))}</div></td><td class="n">${c.n}</td><td class="n"><input class="fld" data-c="${esc(c.id)}" type="number" min="1" value="${c.field||''}" placeholder="?"></td><td class="n">${x.picks.length}${x.strict < x.picks.length ? ` <span class="warn" title="Picks that passed the rule as set">(${x.strict} by rule)</span>` : ''}</td><td class="n">${n1(x.avgPred)}</td><td class="n">${n1(x.avgProj)}</td><td class="n">${x.avgSal==null ? '–' : Math.round(x.avgSal).toLocaleString()}</td><td class="tiny">${x.notes.map(esc).join('<br>')}</td></tr>`; }
   h += `</tbody></table></div>`;
-  h += `<div class="note">Ranked by ${esc(L[r.metric] || ((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)}. Every contest is filled on its own, so the same lineup can appear in different contests. Entries in the file that already hold a lineup are replaced.</div>`;
+  h += `<div class="note">Each contest uses its size's rule (Rule column; edit them in section 2). Every contest is filled on its own, so the same lineup can appear in different contests. Entries in the file that already hold a lineup are replaced.</div>`;
   $('out').innerHTML = h;
   $('out').querySelectorAll('input.fld').forEach(i=>i.onchange = ()=>{ const v = Number(i.value); if(v>0) fieldOver[i.dataset.c] = v; else delete fieldOver[i.dataset.c]; run(); });
   renderExp();
