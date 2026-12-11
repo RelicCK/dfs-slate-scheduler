@@ -138,7 +138,10 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <input type="file" id="file" multiple accept=".csv,.zip,text/csv,application/zip" hidden>
     <div class="msg" id="slmsg"></div>
     <div id="slDue"></div>
-    <div class="row small" style="margin-top:8px;gap:14px"><a href="#" id="slAll">Show all showdown slates</a></div>
+    <div class="row small" style="margin-top:8px;gap:14px"><a href="#" id="slAll">Show all showdown slates</a><a href="#" id="nsTog">Add a slate you didn't play</a></div>
+    <div class="lgs" id="nsBox" hidden><div class="note" style="margin:0 0 6px">For a showdown you didn't enter: no entries file needed (player names come from the SaberSim projections). Pick the game, then choose its files all at once: the contest standings (zip or CSV, as many contests as you like), the SaberSim projections and the SaberSim pool.</div>
+      <div class="row"><input type="date" id="nsD"><select id="nsSite"><option>DK</option><option>FD</option></select><select id="nsSp"><option>NFL</option><option>NBA</option><option>NHL</option><option>CFB</option><option>CBB</option><option>MLB</option><option>SOCCER</option></select>
+      <input type="text" id="nsL" placeholder="Game, e.g. MIN@NE" autocapitalize="characters" spellcheck="false" style="width:140px"><button class="sm primary" id="nsGo">Choose files</button></div></div>
     <div id="slList"></div>
     <div class="tiny muted" id="sync" style="margin-top:6px"></div>
   </section>
@@ -150,7 +153,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="small">Sport <select id="sbSport"></select></label>
       <label class="small">Site <select id="sbSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
       <label class="small">Contest size <select id="sbSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
-      <label class="small">Lineups per contest <select id="sbMode"><option value="entries">Your entries (as you played)</option><option value="max">Contest max entries</option></select></label>
+      <label class="small">Lineups per contest <select id="sbMode"><option value="entries">Your entries (20 where you didn't play)</option><option value="max">Contest max entries</option></select></label>
       <label class="small">Rank by <select id="sbRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating you</option><option value="roi">Plain ROI</option></select></label>
       <button class="primary" id="sbRun">Analyze</button>
     </div>
@@ -164,9 +167,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/sabersim-core.js?v=1"></script>
-<script src="js/ledger.js?v=20"></script>
-<script src="js/backtest-core.js?v=23"></script>
+<script src="js/sabersim-core.js?v=2"></script>
+<script src="js/ledger.js?v=21"></script>
+<script src="js/backtest-core.js?v=24"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -217,6 +220,7 @@ function renderSbData(){
   $('sbSport').innerHTML = (sports.length ? sports : ['NFL','NBA']).map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
   $('sbRun').disabled = !have.length;
 }
+const SB_UNPLAYED = 20; // lineups per contest you didn't enter ("your entries" mode)
 const PRED = {own:'predicted copies (ownership)', sim:'SaberSim Sim Dupes', real:'real copies (hindsight)'};
 const PRED_SHORT = {own:'own-predicted', sim:'Sim Dupes', real:'real (hindsight)'};
 const sbMetricName = (k, labels) => (labels && labels[k]) || ((window.SaberSimCore.METRIC_COLS.find(x=>x[0]===k)||[])[1]) || k;
@@ -242,7 +246,8 @@ $('sbRun').onclick = async ()=>{
     if(!items.length){ $('sbmsg').textContent = 'No '+sport+' showdown slates with a SaberSim pool and standings yet.'; $('sbout').innerHTML = ''; return; }
     const labels = {}, cnt = new Map(); for(const it of items) for(const m of it.S.metrics){ labels[m.key] = m.label; cnt.set(m.key, (cnt.get(m.key)||0)+1); }
     const metrics = [...cnt].filter(([, n])=>n===items.length).map(([k])=>k);
-    const nOf = C => mode==='max' ? C.maxN : C.entries;
+    // contests you didn't enter: the contest max in max mode, else SB_UNPLAYED lineups
+    const nOf = C => mode==='max' ? C.maxN : C.entries > 0 ? C.entries : Math.min(SB_UNPLAYED, C.maxN||SB_UNPLAYED);
     const combos = new Map(), calib = {}, rho = {}, predSlates = {own:0, sim:0}, simNames = new Set(), dl = [];
     const pat = {counts:{lowWin:0, highWin:0, lowRest:0, highRest:0}, cols:{}, slates:0};
     for(let i=0;i<items.length;i++){ const it = items[i]; say(`Checking every lineup's copies on ${it.r.label} (${i+1} of ${items.length})…`, 0.3+0.68*i/items.length); await tick();
@@ -272,14 +277,17 @@ $('sbRun').onclick = async ()=>{
 function sbView(R, site, size, meth){
   const keep = rows => rows.filter(x=>(site==='all' || x.site===site) && (size==='all' || x.size===size));
   const base = R.results.find(x=>!x.c.pred), any = base ? keep(base.rows) : [];
-  const youRows = any.map(x=>({...x, picker: x.played})), youAgg = BC.slateAgg(youRows), you = BC.aggStats(youAgg, youAgg);
+  // reference: your real entries when you played every contest in view, else the top lineups by projection (no limit)
+  const played = any.length && any.every(x=>x.played && x.played.n), projBase = R.results.find(x=>!x.c.pred && x.c.metric==='Proj Score') || base;
+  const refRows = played ? any.map(x=>({...x, picker: x.played})) : keep(projBase.rows), youAgg = BC.slateAgg(refRows), you = BC.aggStats(youAgg, youAgg);
+  const refName = played ? 'your real entries' : 'top lineups by projection (no limit)', refShort = played ? 'you' : 'proj';
   const all = R.results.map(Q=>{ const rows = keep(Q.rows), agg = BC.slateAgg(rows); let p = 0, pb = 0; for(const x of rows){ p += x.picker.proj||0; pb += x.picker.projBest||0; }
     return {c: Q.c, rows, agg, st: Object.assign(BC.aggStats(agg, youAgg), {projLoss: pb ? 1 - p/pb : null})}; });
   const sc = c => BC.scoreOf(c.st, meth); all.sort((a,b)=>sc(b)-sc(a));
   const real = all.filter(c=>c.c.pred!=='real'); // what you could actually play (no hindsight)
   const H = BC.holdout(real, youAgg, meth, null);
   const limited = real.filter(c=>c.c.pred), H2 = BC.holdout(limited, youAgg, meth, null);
-  return {site, size, meth, any, you, youAgg, all, real, limited, H, H2};
+  return {site, size, meth, any, you, youAgg, all, real, limited, H, H2, played, refName, refShort};
 }
 const lossTxt = st => st.projLoss==null ? '–' : (st.projLoss*100).toFixed(1)+'%';
 function renderSb(){
@@ -287,12 +295,12 @@ function renderSb(){
   const V = sbView(SBR, $('sbSite').value, $('sbSize').value, $('sbRank').value), L = SBR.labels, R = SBR;
   if(!V.any.length){ $('sbout').innerHTML = '<div class="small" style="margin-top:8px">No contests in this view.</div>'; return; }
   const row = (name, st) => `<tr><td>${name}</td><td class="n"><b class="${cls(st.trim)}">${pct(st.trim)}</b></td><td class="n">${pct(st.roi)}${jackTag(st)}</td><td class="n">${st.slatesOf ? st.slatesBeat+'/'+st.slatesOf : '–'}</td><td class="n">${st.top1}</td><td class="n">${cpy(st)}</td><td class="n">${hvy(st)}</td><td class="n">${st.projLoss===undefined ? '–' : lossTxt(st)}</td></tr>`;
-  const head = first => `<thead><tr><th>${first}</th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n" title="Slates where it beat your real entries">Slates beat you</th><th class="n">Top 1%</th><th class="n" title="Other entries in the contest with exactly the same lineup">Avg copies</th><th class="n">With ${BC.HEAVY}+ copies</th><th class="n" title="How much lower the picks' projection is than the top lineups by projection (the cost of skipping duped lineups)">Proj. given up</th></tr></thead>`;
+  const head = first => `<thead><tr><th>${first}</th><th class="n">ROI w/o best</th><th class="n">ROI</th><th class="n" title="Slates where it beat the reference: your real entries, or the top lineups by projection when you didn't play every contest">Slates beat ref.</th><th class="n">Top 1%</th><th class="n" title="Other entries in the contest with exactly the same lineup">Avg copies</th><th class="n">With ${BC.HEAVY}+ copies</th><th class="n" title="How much lower the picks' projection is than the top lineups by projection (the cost of skipping duped lineups)">Proj. given up</th></tr></thead>`;
   const nSl = new Set(V.any.map(x=>x.slate)).size, top = V.limited[0];
   const free = top && V.real.find(c=>!c.c.pred && c.c.metric===top.c.metric);
   let h = `<div class="verdict ${V.H2.slates>=2 && V.H2.roi > V.H2.def.roi ? 'switch' : 'keep'}"><div class="vh">${esc(R.sport)} showdown, ${V.any.length} contest${V.any.length===1?'':'s'} on ${nSl} slate${nSl===1?'':'s'}</div><ul>`;
-  if(top) h += `<li>Best low-dupe setting: <b>${esc(comboTxt(top.c, L))}</b>: ${pct(top.st.roi)} ROI (${pct(top.st.trim)} without its best contest), ${cpy(top.st)} copies per lineup, ${lossTxt(top.st)} projection given up.${free ? ` The same column with no limit: ${pct(free.st.roi)} ROI, ${cpy(free.st)} copies.` : ''} You: ${pct(V.you.roi)}, ${cpy(V.you)} copies.</li>`;
-  h += `<li>${V.H2.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : `Holdout (choose the best low-dupe setting on the other slates, play it on the slate left out): <b class="${cls(V.H2.roi)}">${pct(V.H2.roi)}</b> vs <b class="${cls(V.H2.def.roi)}">${pct(V.H2.def.roi)}</b> for your real entries, better on ${V.H2.beat} of ${V.H2.of} slates.`}</li></ul></div>`;
+  if(top) h += `<li>Best low-dupe setting: <b>${esc(comboTxt(top.c, L))}</b>: ${pct(top.st.roi)} ROI (${pct(top.st.trim)} without its best contest), ${cpy(top.st)} copies per lineup, ${lossTxt(top.st)} projection given up.${free ? ` The same column with no limit: ${pct(free.st.roi)} ROI, ${cpy(free.st)} copies.` : ''} ${V.played ? 'You' : 'Top by projection'}: ${pct(V.you.roi)}, ${cpy(V.you)} copies.</li>`;
+  h += `<li>${V.H2.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : `Holdout (choose the best low-dupe setting on the other slates, play it on the slate left out): <b class="${cls(V.H2.roi)}">${pct(V.H2.roi)}</b> vs <b class="${cls(V.H2.def.roi)}">${pct(V.H2.def.roi)}</b> for ${esc(V.refName)}, better on ${V.H2.beat} of ${V.H2.of} slates.`}</li></ul></div>`;
   if(nSl < 10) h += `<div class="note warn">Only ${nSl} slate${nSl===1?'':'s'}: one big finish can decide these rankings. Give it 10+ slates before trusting a switch.</div>`;
   // 1. can we see the dupes coming?
   const calibPreds = Object.keys(R.calib);
@@ -306,7 +314,7 @@ function renderSb(){
   h += patHtml(R);
   // 2. the cost of low-dupe lineups, on the best low-dupe setting's column
   if(top){ const m = top.c.metric, rows = V.all.filter(c=>c.c.metric===m).sort((a,b)=>((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit));
-    h += `<h3 style="margin-top:16px">Low-dupe lineups: what they cost <span class="muted tiny" style="font-weight:400">ranked by ${esc(sbMetricName(m, L))}, top lineups that pass the limit</span></h3><div class="tw"><table>${head('Limit')}<tbody>${rows.map(c=>row(c.c.pred ? `${esc(PRED_SHORT[c.c.pred])} ≤ ${c.c.limit}` : 'no limit', c.st)).join('')}${row('<b>You</b> <span class="tiny">your real entries</span>', V.you)}</tbody></table></div>
+    h += `<h3 style="margin-top:16px">Low-dupe lineups: what they cost <span class="muted tiny" style="font-weight:400">ranked by ${esc(sbMetricName(m, L))}, top lineups that pass the limit</span></h3><div class="tw"><table>${head('Limit')}<tbody>${rows.map(c=>row(c.c.pred ? `${esc(PRED_SHORT[c.c.pred])} ≤ ${c.c.limit}` : 'no limit', c.st)).join('')}${V.played ? row('<b>You</b> <span class="tiny">your real entries</span>', V.you) : ''}</tbody></table></div>
       <div class="note">"real (hindsight)" filters on the copies each lineup really had: the best any dupe predictor could do. If it isn't better than "no limit", avoiding dupes doesn't pay on these slates.</div>`; }
   // 3. all playable settings
   h += `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">column · dupe limit, no hindsight</span></h3><div class="tw"><table>${head('Setting')}<tbody>${V.real.slice(0, 15).map((c,i)=>row((i+1)+'. '+esc(comboTxt(c.c, L)), c.st)).join('')}</tbody></table></div>`;
@@ -354,8 +362,8 @@ function lineupsCsv(R){
 }
 function sbText(){
   const R = SBR, L = R.labels, out = [], meth = $('sbRank').value;
-  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat you ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}, proj given up ${lossTxt(st)}`;
-  out.push(`SABERSIM DUPE STUDY ${R.sport} SHOWDOWN | lineups: ${R.mode==='max'?'contest max entries':'your entries'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
+  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ref ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}, proj given up ${lossTxt(st)}`;
+  out.push(`SABERSIM DUPE STUDY ${R.sport} SHOWDOWN | lineups: ${R.mode==='max'?'contest max entries':'your entries ('+SB_UNPLAYED+' where you did not play)'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${R.items} slates, ${R.contests} contests. Predictors on every slate: ${R.preds.join(', ')}. Columns: ${R.metrics.map(m=>sbMetricName(m, L)).join(', ')}.`);
   out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
   for(const [k, b] of Object.entries(R.calib)){ out.push('', `Calibration, ${PRED[k]} (top ${BC.SB_CALIB_TOP} by projection, ${R.predSlates[k]} slates): bucket | lineups | real avg | real<=5 | real 10+`);
@@ -370,8 +378,8 @@ function sbText(){
   for(const [site, size] of groups){ const V = sbView(R, site, size, meth); if(!V.any.length) continue;
     const tag = `${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size}`;
     if((site!=='all' || size!=='all') && V.any.length===nAll){ out.push('', `== ${tag} == same contests as above.`); continue; }
-    out.push('', `== ${tag} | ${V.any.length} contests ==`, `You: ${s(V.you)}`);
-    if(V.H2.slates>=2) out.push(`Holdout (low-dupe settings only): ${p0(V.H2.roi)} vs you ${p0(V.H2.def.roi)}, better on ${V.H2.beat}/${V.H2.of} slates`);
+    out.push('', `== ${tag} | ${V.any.length} contests ==`, `Reference = ${V.refName}: ${s(V.you)}`);
+    if(V.H2.slates>=2) out.push(`Holdout (low-dupe settings only): ${p0(V.H2.roi)} vs ref ${p0(V.H2.def.roi)}, better on ${V.H2.beat}/${V.H2.of} slates`);
     const top = V.limited[0];
     if(top){ out.push(`Cost of the limit on ${sbMetricName(top.c.metric, L)}:`);
       for(const c of V.all.filter(c=>c.c.metric===top.c.metric).sort((a,b)=>((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit))) out.push(`  - ${c.c.pred ? PRED_SHORT[c.c.pred]+' <= '+c.c.limit : 'no limit'}: ${s(c.st)}`); }
@@ -404,6 +412,23 @@ const dz = $('drop');
 dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
 dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');
 dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) addFiles(f); };
+// files for one slate (a slate you didn't play): standings, SaberSim projections, pool or played lineups
+async function toSlate(key, files){
+  const out = []; let bad = false;
+  for(let i=0;i<files.length;i++){ const f = files[i]; slMsg(`Reading ${f.name} (${i+1} of ${files.length})…`);
+    try{
+      const t = /\.zip$/i.test(f.name) ? '' : await f.text();
+      if(isStandings(f, t)){ const r = await Ledger.addResult(f, {key, cid:''}); out.push(r.msg); if(!r.ok) bad = true; continue; }
+      const SBC = window.SaberSimCore, kind = SBC.isProj(t) ? 'sb_proj' : SBC.isPool(t) ? (Ledger.sbRowCount(t) <= Ledger.SB_PLAYED_MAX ? 'sb_played' : 'sb_pool') : null;
+      if(!kind){ out.push(f.name+': not standings or a SaberSim export.'); bad = true; continue; }
+      await Ledger.addSlateFile(key, kind, f); out.push(`${f.name} saved as ${LBL[kind]}.`);
+    }catch(e){ out.push(f.name+': '+e.message); bad = true; }
+  }
+  slMsg(out.join(' '), bad);
+}
+$('nsTog').onclick = e=>{ e.preventDefault(); const b = $('nsBox'); b.hidden = !b.hidden; if(!$('nsD').value){ const d = new Date(Date.now()-864e5); $('nsD').value = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(d); } };
+$('nsGo').onclick = ()=>{ const label = $('nsL').value.trim(); if(!/^[A-Za-z0-9 ]+\s*@\s*[A-Za-z0-9 ]+$/.test(label)){ slMsg('Type the game as AWAY@HOME, e.g. MIN@NE.', true); return; }
+  pickFile(true, async files=>{ if(!files.length) return; const key = Ledger.createSbSlate({date: $('nsD').value, site: $('nsSite').value, sport: $('nsSp').value, label}); await toSlate(key, files); }); };
 function contestLine(key, c){
   const link = /^\d+$/.test(c.id) ? `<a class="small" href="${Ledger.dkLink(c.id)}" target="_blank" rel="noopener">Get from DK</a>` : Ledger.fdParts(c.id) ? `<a class="small" href="${Ledger.fdLink(c.id)}" target="_blank" rel="noopener">Open on FanDuel</a>` : '';
   const st = c.result ? '<span class="good">✓ standings</span>' : c.skip ? `<span class="muted">skipped</span> <a href="#" data-unskip="${esc(key)}|${esc(c.id)}">undo</a>`
@@ -411,22 +436,22 @@ function contestLine(key, c){
   return `<div class="lgc"><div class="lgn"><span>${esc(c.name || 'Contest '+c.id)}</span> <span class="muted tiny">${esc(c.fee||'')}${c.fee?' · ':''}${(c.entries||[]).length} entr${(c.entries||[]).length===1?'y':'ies'}</span></div><div class="row">${st}</div></div>`;
 }
 function chips(key, r){
-  return `<div class="row" style="gap:4px;margin-top:4px">${Ledger.SB_FILES.map(k=>{ const f = (r.files||{})[k];
+  return `<div class="row" style="gap:4px;margin-top:4px">${Ledger.sbFilesFor(r).map(k=>{ const f = (r.files||{})[k];
     return f ? `<button class="sm chip ok" data-f="${esc(key)}|${k}" title="${esc(f.name)}. Tap to replace it.">✓ ${esc(LBL[k])}</button>` : `<button class="sm chip" data-f="${esc(key)}|${k}">+ ${esc(LBL[k])}</button>`; }).join('')}</div>`;
 }
 const title = r => `${esc(r.date)} · <span class="lgsite ${esc(r.site)}">${esc(r.site)}</span> ${esc(r.sport||'')} · <b>${esc(r.label||'')}</b>`;
 function slateBox(key, r, due){
   const own = Object.values(r.contests||{}).filter(c=>!c.extra), done = own.filter(c=>c.result).length;
   const lines = due ? own.filter(c=>!c.result) : [];
-  const miss = Ledger.SB_FILES.filter(k=>!(r.files||{})[k]);
-  return `<div class="lgs"><div class="small">${title(r)} <span class="muted tiny">${own.length ? done+' of '+own.length+' standings' : 'contests unknown: add the entries file'}${r.sbSkip && miss.length ? ' · files skipped' : ''}</span></div>
-    ${lines.map(c=>contestLine(key, c)).join('')}${chips(key, r)}
+  const miss = Ledger.sbFilesFor(r).filter(k=>!(r.files||{})[k]);
+  return `<div class="lgs"><div class="small">${title(r)} <span class="muted tiny">${r.sbOnly ? 'not played · ' : ''}${own.length ? done+' of '+own.length+' standings' : r.sbOnly ? 'add the contest standings' : 'contests unknown: add the entries file'}${r.sbSkip && miss.length ? ' · files skipped' : ''}</span></div>
+    ${lines.map(c=>contestLine(key, c)).join('')}${chips(key, r)}${r.sbOnly ? `<div class="row" style="margin-top:4px"><button class="sm" data-addstd="${esc(key)}">+ contest standings</button></div>` : ''}
     ${due && miss.length && !r.sbSkip ? `<div class="row" style="margin-top:4px"><button class="sm" data-sbskip="${esc(key)}">No more SaberSim files for this slate</button></div>` : ''}${r.sbSkip && miss.length ? `<a href="#" class="small" data-sbunskip="${esc(key)}">ask again</a>` : ''}</div>`;
 }
 function renderSlates(){
   const L = Ledger.load(), due = Ledger.sbDueList(L);
   const all = Object.entries(L.slates).filter(([, r])=>(r.site==='DK' || r.site==='FD') && Ledger.formatOf(r)==='showdown').sort((a,b)=>a[1].date<b[1].date?1:-1);
-  const full = all.filter(([, r])=>Ledger.SB_FILES.every(k=>(r.files||{})[k]) && Object.values(r.contests||{}).some(c=>c.result)).length;
+  const full = all.filter(([, r])=>Ledger.sbFilesFor(r).every(k=>(r.files||{})[k]) && Object.values(r.contests||{}).some(c=>c.result)).length;
   $('slCount').textContent = `${all.length} showdown slates · ${full} with standings and all four files`;
   $('slDue').innerHTML = due.length ? `<div class="lgdue" style="margin-top:10px"><b>Waiting for files</b> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'} from the last 3 weeks</span>${due.map(d=>slateBox(d.key, d.rec, true)).join('')}</div>` : '<div class="small muted" style="margin-top:8px">Nothing waiting: every recent showdown slate has its files.</div>';
   $('slAll').textContent = showAll ? 'Hide all showdown slates' : 'Show all showdown slates';
@@ -437,6 +462,7 @@ function renderSlates(){
   card.querySelectorAll('[data-skip]').forEach(b=>b.onclick = ()=>{ const [key, cid] = split(b.dataset.skip); Ledger.skipContest(key, cid, true); });
   card.querySelectorAll('[data-unskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const [key, cid] = split(a.dataset.unskip); Ledger.skipContest(key, cid, false); });
   card.querySelectorAll('[data-f]').forEach(b=>b.onclick = ()=>{ const [key, kind] = split(b.dataset.f); pickFile(false, async ([f])=>{ if(!f) return; try{ await Ledger.addSlateFile(key, kind, f); slMsg(`${f.name} saved as ${LBL[kind]}.`); }catch(e){ slMsg(e.message, true); } }); });
+  card.querySelectorAll('[data-addstd]').forEach(b=>b.onclick = ()=>pickFile(true, files=>toSlate(b.dataset.addstd, files)));
   card.querySelectorAll('[data-sbskip]').forEach(b=>b.onclick = ()=>Ledger.skipSaberSim(b.dataset.sbskip, true));
   card.querySelectorAll('[data-sbunskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); Ledger.skipSaberSim(a.dataset.sbunskip, false); });
 }

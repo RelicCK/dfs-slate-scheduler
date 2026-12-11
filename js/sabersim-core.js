@@ -113,6 +113,13 @@ function ownFn(text, pool, key, PC){
   return k => by.get(k) || null;
 }
 
+/* Player names by DFS ID from a SaberSim projections export (for slates saved without an entries file). */
+function projNames(text){
+  const rows = DCx().parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase()), i = h.indexOf('dfs id'), n = h.indexOf('name');
+  const out = new Map(); if(i<0 || n<0) return out;
+  for(const r of rows.slice(1)){ const id = String(r[i]||'').trim(), nm = String(r[n]||'').trim(); if(id && nm) out.set(id, nm); }
+  return out;
+}
 /* Spearman rank correlation of two equal-length arrays (NaN pairs skipped). */
 function spearman(a, b){
   const idx = []; for(let i=0;i<a.length;i++) if(!isNaN(a[i]) && !isNaN(b[i])) idx.push(i);
@@ -132,6 +139,6 @@ function fileIds(text){
   return null;
 }
 
-const api = {isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
+const api = {projNames, isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
 if(isNode) module.exports = api; else root.SaberSimCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
