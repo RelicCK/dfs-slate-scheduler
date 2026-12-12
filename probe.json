@@ -1,0 +1,20 @@
+{
+ "fixture_lists": {
+  "status": 401,
+  "body": "{\"error\": {\"code\": 401, \"message\": \"UNAUTHORIZED. The client failed to provide authentication credentials.\"}}"
+ },
+ "contests": {
+  "status": 401,
+  "body": "{\"error\": {\"code\": 401, \"message\": \"UNAUTHORIZED. The client failed to provide authentication credentials.\"}}"
+ },
+ "lobby_page": {
+  "status": 404,
+  "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width\"/><title>Daily Fantasy Sports and Online U.S. Sportsbook | FanDuel</title><meta name=\"robots\" content=\"noindex,nofollow\"/><meta name=\"twitter:card\" content=\"summary_large_image\"/><meta name="
+ },
+ "upcoming": {
+  "status": 200,
+  "url": "https://www.fanduel.com/upcoming",
+  "len": 36769,
+  "head": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"initial-scale=1,maximum-scale=5,width=device-width\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self' https: wss: data: 'unsafe-inline' 'unsafe-eval' blob: fanduel-webview:;block-all-mixed-content\"><noscript>JavaScript is Disabled!<p>Your browser has disabled JavaScript, and this applicat"
+ }
+}
