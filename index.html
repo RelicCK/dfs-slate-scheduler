@@ -1195,7 +1195,7 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=21"></script>
+<script src="js/ledger.js?v=22"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=1"></script>
 <script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };

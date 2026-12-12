@@ -265,8 +265,9 @@ function sbDueList(L, today){
   const out = [];
   for(const [key, r] of Object.entries(norm(L).slates)){
     if((r.site!=='DK' && r.site!=='FD') || formatOf(r)!=='showdown' || !(r.date < today) || r.date < addDays(today, -DUE_DAYS) || r.skipAll) continue;
-    const own = Object.values(r.contests||{}).filter(c=>!c.extra);
-    const open = own.filter(c=>!c.result && !c.skip && c.id!=='unknown');
+    // a slate you didn't play has only DK lobby contests ("extras"): those are its contests, while DK still has results
+    const own = Object.values(r.contests||{}).filter(c=>r.sbOnly || !c.extra);
+    const open = own.filter(c=>!c.result && !c.skip && c.id!=='unknown' && !(c.extra && r.date < addDays(today, -10)));
     const missing = r.sbSkip ? [] : sbFilesFor(r).filter(k=>!(r.files||{})[k]);
     if(open.length || missing.length || !own.length) out.push({key, rec:r, open, missing});
   }
@@ -561,12 +562,12 @@ function addExtras(today){
   extrasRun = (async ()=>{
     today = today || etDate(); let n = 0;
     const todo = Object.entries(load().slates).filter(([, r])=>r.site==='DK' && (!r.extrasAt || (r.extrasV||1) < EXTRA_V) && !r.skipAll && r.date < today && r.date >= addDays(today, -EXTRA_DAYS)
-      && Object.values(r.contests||{}).some(c=>!c.extra && /^\d+$/.test(c.id)));
+      && (r.dg || Object.values(r.contests||{}).some(c=>!c.extra && /^\d+$/.test(c.id))));
     for(const [key, r] of todo){
       const mine = Object.values(r.contests).filter(c=>!c.extra).map(c=>c.id), kept = Object.values(r.contests).filter(c=>c.extra).map(c=>c.id);
       let group = null, missing = false;
       for(const day of [r.date, addDays(r.date, -1), addDays(r.date, 1)]){ const d = await lobbyDay(day); if(!d){ missing = true; continue; }
-        group = Object.values(d.dg||{}).find(g=>mine.some(id=>g.c && g.c[id])); if(group) break; }
+        group = (r.dg && d.dg && d.dg[r.dg]) || Object.values(d.dg||{}).find(g=>mine.some(id=>g.c && g.c[id])); if(group) break; }
       if(!group && missing) continue; // couldn't read the saved lobby: try again later
       const picks = group ? pickExtras(group, [...mine, ...kept], Object.values(r.contests).filter(c=>!c.extra).map(c=>c.fee), EXTRA_N) : [];
       const L = load(), cur = L.slates[key]; if(!cur || (cur.extrasAt && (cur.extrasV||1) >= EXTRA_V)) continue;
@@ -707,13 +708,68 @@ async function slatePlayerIds(r){
     idCache.set(f.hash, ids); }
   return idCache.get(f.hash);
 }
+const pad2 = x => String(x).padStart(2, '0');
+// date in a file name: 2026-12-10, or SaberSim's 12-6-2026 / 12-10-2026
 function nameDate(name){ const n = String(name||''); let m = /(20\d\d)-(\d\d)-(\d\d)/.exec(n); if(m) return m[1]+'-'+m[2]+'-'+m[3];
-  m = /(\d\d)-(\d\d)-(20\d\d)/.exec(n); return m ? m[3]+'-'+m[1]+'-'+m[2] : null; }
+  m = /(?:^|[^\d])(\d{1,2})-(\d{1,2})-(20\d\d)/.exec(n); return m ? m[3]+'-'+pad2(m[1])+'-'+pad2(m[2]) : null; }
+/* What a SaberSim file's name says about its slate: site, sport, date, start time ("100pm" -> "13:00") and the game
+   (projections exports: NFL_2026-12-10-815pm_DK_SHOWDOWN_MIN--NE.csv, NBA_..._SAS-vs-BOS.csv; first team = away). */
+function nameSlate(name){
+  const n = String(name||''), site = /(^|[_\-\s])fd([_\-\s.]|$)|fanduel/i.test(n) ? 'FD' : /(^|[_\-\s])dk([_\-\s.]|$)|draftkings/i.test(n) ? 'DK' : '';
+  const sp = /(?:^|[_\-\s])(nfl|nba|nhl|mlb|wnba|cfb|cbb|pga|soc|mma)(?=[_\-\s.]|$)/i.exec(n), t = /(?:^|[_\-\s])(\d{1,2})(\d\d)?\s*(am|pm)(?=[_\-\s.(]|$)/i.exec(n);
+  let time = null; if(t){ let h = +t[1] % 12; if(/pm/i.test(t[3])) h += 12; time = pad2(h)+':'+(t[2]||'00'); }
+  const g = /_([A-Z]{2,4})(?:--|-vs-|-at-|-@-|@)([A-Z]{2,4})(?=[_.\s(]|$)/.exec(n);
+  return {site, sport: sp ? sp[1].toUpperCase() : '', date: nameDate(n), time, label: g ? g[1]+'@'+g[2] : ''};
+}
+const timeLabel = hm => { const [h, m] = hm.split(':').map(Number); return (h%12||12)+':'+pad2(m)+(h<12 ? ' AM' : ' PM'); };
+/* DraftKings slate of a SaberSim file nobody saved yet: the saved lobby for that day (contest-data branch) lists its
+   showdown draft groups; DK's public draftables API says which one holds these player IDs, and its game. */
+const DK_DG = 'https://api.draftkings.com/draftgroups/v1/draftgroups/';
+async function dkSlateOf(ids, info){
+  if(typeof fetch!=='function' || !info.date) return null;
+  const want = [...ids].filter(x=>/^\d+$/.test(x)).slice(0, 60); if(want.length < 5) return null;
+  for(const day of [info.date, addDays(info.date, -1), addDays(info.date, 1)]){
+    const d = await lobbyDay(day); if(!d) continue;
+    const et = ms => new Intl.DateTimeFormat('en-GB', {timeZone:'America/New_York', hour:'2-digit', minute:'2-digit', hour12:false}).format(new Date(ms));
+    const gs = Object.entries(d.dg||{}).filter(([, g])=>/showdown|single game|captain/i.test(g.type||'') && (!info.sport || g.sport===info.sport))
+      .sort((a, b)=>(info.time && et(a[1].start)===info.time ? 0 : 1) - (info.time && et(b[1].start)===info.time ? 0 : 1));
+    for(const [dg] of gs.slice(0, 12)){
+      try{ const r = await fetch(DK_DG+dg+'/draftables'); if(!r.ok) continue; const j = await r.json();
+        const have = new Set((j.draftables||[]).map(x=>String(x.draftableId))); if(want.filter(x=>have.has(x)).length < want.length*0.8) continue;
+        const c = (j.competitions||[])[0], away = c && c.awayTeam && c.awayTeam.abbreviation, home = c && c.homeTeam && c.homeTeam.abbreviation;
+        return {dg, label: away && home ? away+'@'+home : '', sport: (d.dg[dg]||{}).sport || info.sport};
+      }catch(e){}
+    }
+  }
+  return null;
+}
+/* A SaberSim pool or projections file that matches no saved slate starts one (a slate you didn't play, like "Add a
+   slate you didn't play"): date, site, sport and game from the file name, or for DraftKings from the saved lobby +
+   DK's draftables (which also links the slate's draft group, so its big contests are offered for standings).
+   Returns the new slate's key, or null when the file name doesn't say enough. */
+async function startSbSlate(file, text, ids, fd){
+  const info = nameSlate(file.name), site = fd ? 'FD' : 'DK';
+  if(!info.date || !info.sport) return null;
+  let label = info.label, dg = null, sport = info.sport;
+  if(site==='DK'){ const k = await dkSlateOf(ids, info).catch(()=>null); if(k){ dg = k.dg; if(k.label) label = k.label; sport = k.sport || sport; } }
+  // projections: Team / Opp of the first player (order unknown, so only when the name gave nothing)
+  if(!label && sbc().isProj(text)){ try{ const rows = root.DupeCore ? root.DupeCore.parseCSV(text) : null; const h = rows && rows[0].map(x=>String(x).trim());
+    const iT = h ? h.indexOf('Team') : -1, iO = h ? h.indexOf('Opp') : -1; if(iT>=0 && iO>=0 && rows[1]) label = String(rows[1][iT]).trim()+'@'+String(rows[1][iO]).replace(/^@/,'').trim(); }catch(e){} }
+  const auto = !label || !/@/.test(label);
+  if(auto) label = sport+' '+(info.time ? timeLabel(info.time) : 'showdown');
+  // never reuse a saved slate: two Sunday 1 PM showdowns without known games get "NFL 1:00 PM" and "NFL 1:00 PM #2"
+  const base = String(label).toUpperCase(), taken = l => !!load().slates[[info.date, site, sport.toUpperCase(), l].join('|')];
+  let k = 1; while(taken(k===1 ? base : base+' #'+k)) k++; label = k===1 ? base : base+' #'+k;
+  const key = createSbSlate({date: info.date, site, sport, label});
+  const L = load(), r = L.slates[key];
+  if(r){ L.slates[key] = {...r, sbOnly: true, format: 'showdown', ...(dg ? {dg} : {}), ...(auto ? {sbAutoLabel: true} : {}), ...(info.time ? {sbTime: info.time} : {}), updatedAt: Date.now()}; save(L); }
+  return key;
+}
 const SB_PLAYED_MAX = 1000;
 const sbRowCount = t => { let n = 0; for(const l of String(t).split(/\r?\n/).slice(1)) if(l.replace(/[,\s"]/g,'')) n++; return n; };
 async function addSaberSimFiles(files, onStep){
   const SBC = sbc(); if(!SBC || !root.PickerCore) throw new Error('Reload the page and try again.');
-  const msgs = []; let ok = 0, bad = 0;
+  const msgs = []; let ok = 0, bad = 0, started = 0;
   for(let fi=0; fi<files.length; fi++){ const file = files[fi];
     if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
     // a pool-format export with only a few hundred lineups is the lineups you played (SaberSim exports the chosen
@@ -740,11 +796,22 @@ async function addSaberSimFiles(files, onStep){
     let hit = null;
     for(const [k, r] of cands){ const have = await slatePlayerIds(r); if(!have || !have.size) continue;
       let n = 0; for(const x of ids) if(have.has(x)) n++;
-      if(n/ids.size >= 0.95){ hit = [k, r]; break; } }
-    if(!hit){ msgs.push(`${file.name}: no saved slate's entries file has these players. Add that slate's DraftKings or FanDuel entries file first.`); bad++; continue; }
+      // a slate you didn't play knows only its pool or projections: the pool's players are a subset of the
+      // projections' (which list everyone), so either file covering the other counts
+      const of = r.sbOnly && !(r.files||{}).entries ? Math.min(ids.size, have.size) : ids.size;
+      if(n/of >= 0.95){ hit = [k, r]; break; } }
+    if(!hit && kind!=='sb_played'){ // no saved slate: start one you didn't play from the file itself
+      let key = null; try{ key = await startSbSlate(file, text, ids, fd); }catch(e){ console.warn('ledger sb start:', e); }
+      if(key){ const r0 = load().slates[key]; hit = [key, r0]; started++;
+        msgs.push(`${file.name}: no saved slate had these players, so it started ${dayLabel(r0.date)} ${r0.site} ${r0.label} (a slate you didn't play)${r0.dg ? '; its DraftKings contests are listed for standings' : ''}.`); } }
+    if(!hit){ msgs.push(`${file.name}: no saved slate's entries file has these players, and the file name doesn't give the date and sport to start one. Add that slate's DraftKings or FanDuel entries file first, or use "Add a slate you didn't play".`); bad++; continue; }
+    // a slate started from a pool before its game was known takes the game from a projections file name
+    if(hit[1].sbAutoLabel && kind==='sb_proj'){ const nl = nameSlate(file.name).label; if(nl){ const L = load(), cur = L.slates[hit[0]]; if(cur){ L.slates[hit[0]] = {...cur, label: nl, games: [nl], sbAutoLabel: false, updatedAt: Date.now()}; save(L); hit = [hit[0], L.slates[hit[0]]]; } } }
     try{ await addSlateFile(hit[0], kind, file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label} (${kind==='sb_played' ? 'SaberSim lineups you played' : KINDS[kind].toLowerCase()})`); }
     catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; }
   }
+  // slates just started from a DraftKings file: list their big contests for standings now (DK keeps results 10 days)
+  if(started){ try{ if(extrasRun) await extrasRun; await addExtras(); }catch(e){} }
   return {ok, bad, msgs};
 }
 function skipSaberSim(key, on=true){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, sbSkip: on ? Date.now() : 0, updatedAt: Date.now()}; save(L); }
@@ -1016,7 +1083,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
