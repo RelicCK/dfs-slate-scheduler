@@ -147,9 +147,38 @@ function parseStandings(text, fileName){
 }
 
 // ---------- projections ----------
+/* SaberSim projections export (DFS ID, Name, Team, Salary, My Proj / SS Proj, My Own / Adj Own). DraftKings
+   showdown lists each player twice under two DFS IDs: the captain row is the one with the higher salary (1.5x).
+   FanDuel single game has one row with MVP Own (+ AnyFLEX Own). Returns rows like a regular projections file. */
+function isSaberSimProj(h){ const n = h.map(x=>normName(x)); return n.includes('dfs id') && (n.includes('my proj') || n.includes('ss proj') || n.includes('saber total')) && findCol(h, ['FLEX Proj','UTIL Proj','CPT Proj']) < 0; }
+function parseSaberSimProj(rows, h){
+  const col = names => findCol(h, names), ni = col(['Name']), idi = col(['DFS ID']), ti = col(['Team']), si = col(['Salary']),
+    pi = col(['My Proj','SS Proj','Live Proj']), oi = col(['My Own','Adj Own','AnyFLEX Own']), mo = col(['MVP Own']), ai = col(['AnyFLEX Own']);
+  if(ni<0 || pi<0) throw new Error('The SaberSim projections file needs Name and My Proj columns.');
+  const by = new Map();
+  for(const r of rows.slice(1)){ const name = (r[ni]||'').trim(); if(!name) continue;
+    const k = normName(name)+'|'+(ti>=0 ? (r[ti]||'').trim() : ''), a = by.get(k) || []; a.push(r); by.set(k, a); }
+  const out = [], issues = [];
+  for(const list of by.values()){
+    list.sort((a, b)=>(num(a[si])||0)-(num(b[si])||0)); // flex row first, captain row (higher salary) second
+    const f = list[0], c = list.length > 1 ? list[list.length-1] : null;
+    const p = {name: f[ni].trim(), id: idi>=0 ? String(f[idi]||'').trim() : '', cptId: c && idi>=0 ? String(c[idi]||'').trim() : '',
+      flexProj: num(f[pi]), cptProj: c ? num(c[pi]) : null,
+      flexOwn: ai>=0 && mo>=0 ? num(f[ai]) : oi>=0 ? num(f[oi]) : null, cptOwn: c && oi>=0 ? num(c[oi]) : mo>=0 ? num(f[mo]) : null, raw: f};
+    if(p.flexProj===null) issues.push(`${p.name}: no projection`);
+    out.push(p);
+  }
+  return {out, issues, hasCpt: out.some(p=>p.cptProj!==null)};
+}
 function parseProjections(text, fileName){
   const rows = parseCSV(text); if(rows.length<2) throw new Error('No projection rows found.');
   const h = rows[0].map(x=>x.trim());
+  if(isSaberSimProj(h)){
+    const {out, issues, hasCpt} = parseSaberSimProj(rows, h); if(!out.length) throw new Error('No usable projection rows.');
+    const m = String(fileName||'').match(/(\d{4})-(\d{2})-(\d{2})[^_]*_(DK|FD)_/i);
+    return {kind:'projections', source:'SaberSim', fileName: fileName||'', header: h, rows: out, issues, hasCpt,
+      date: m ? `${m[1]}-${m[2]}-${m[3]}` : '', site: m ? m[4].toUpperCase() : '', slateLabel: (String(fileName||'').match(/SHOWDOWN_([A-Z]+-vs-[A-Z]+)/i)||[])[1] || ''};
+  }
   const ni=findCol(h,['Name','Player','Player Name','Nickname']), idi=findCol(h,['DFS ID','Player ID','ID']),
     fi=findCol(h,['FLEX Proj','Flex Projection','UTIL Proj','Projection','Proj','FPTS']), ci=findCol(h,['CPT Proj','Captain Proj','MVP Proj']),
     foi=findCol(h,['FLEX Own','Flex Ownership','UTIL Own','Ownership','Own']), coi=findCol(h,['CPT Own','Captain Own','MVP Own']);
