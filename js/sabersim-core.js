@@ -155,12 +155,16 @@ function fileIds(text){
    1 = independent, 2 = twice as often. lineups = arrays of player keys (one lineup per array, any slot). */
 const PAIR_MIN = 0.02; // pairs where either player is in under 2% of lineups are too thin to judge
 function pairStats(lineups){
-  const N = lineups.length, pc = new Map(), pp = new Map();
-  for(const L of lineups){ const u = [...new Set(L)].sort();
-    for(const a of u) pc.set(a, (pc.get(a)||0)+1);
-    for(let i=0;i<u.length;i++) for(let j=i+1;j<u.length;j++){ const k = u[i]+'\t'+u[j]; pp.set(k, (pp.get(k)||0)+1); } }
+  // players as small integers and pairs as numbers while counting (field lineups run to 100k+), strings only at the end
+  const N = lineups.length, pc = new Map(), idx = new Map(), names = [], cnt = [], pp = new Map(), u = [];
+  for(const L of lineups){ u.length = 0;
+    for(const a of L){ let i = idx.get(a); if(i===undefined){ i = names.length; idx.set(a, i); names.push(a); cnt.push(0); } if(!u.includes(i)) u.push(i); }
+    for(const i of u) cnt[i]++;
+    for(let x=0;x<u.length;x++) for(let y=x+1;y<u.length;y++){ const a = u[x], b = u[y], k = a < b ? a*1048576+b : b*1048576+a; pp.set(k, (pp.get(k)||0)+1); } }
+  names.forEach((a, i)=>pc.set(a, cnt[i]));
   const pairs = new Map(), share = a => (pc.get(a)||0)/Math.max(1, N);
-  for(const [k, n] of pp){ const [a, b] = k.split('\t'), e = N*share(a)*share(b); pairs.set(k, {a, b, n, exp: e, lift: (n + 0.5)/(e + 0.5)}); }
+  for(const [k, n] of pp){ const p = names[Math.floor(k/1048576)], q = names[k%1048576], a = p < q ? p : q, b = p < q ? q : p, e = N*share(a)*share(b);
+    pairs.set(a+'\t'+b, {a, b, n, exp: e, lift: (n + 0.5)/(e + 0.5)}); }
   return {N, players: pc, share, pairs, lift(a, b){ const k = a < b ? a+'\t'+b : b+'\t'+a, x = pairs.get(k); if(x) return x.lift; const e = N*share(a)*share(b); return 0.5/(e + 0.5); }};
 }
 const pairKey = (a, b) => a < b ? a+'\t'+b : b+'\t'+a;

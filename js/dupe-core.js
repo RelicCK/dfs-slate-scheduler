@@ -49,7 +49,15 @@ function num(v){
   if(s==='' || s==='-' || /^n\/?a$/i.test(s)) return null;
   const n = Number(s); return Number.isFinite(n) ? n : null;
 }
+// standings repeat the same few dozen names hundreds of thousands of times: remember the results
+const NORM_CACHE = [new Map(), new Map()];
 function normName(n, stripSuffix){
+  const c = NORM_CACHE[stripSuffix ? 1 : 0], k = String(n||''), hit = c.get(k);
+  if(hit!==undefined) return hit;
+  if(c.size > 50000) c.clear();
+  const x = normNameRaw(k, stripSuffix); c.set(k, x); return x;
+}
+function normNameRaw(n, stripSuffix){
   let x = String(n||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase()
     .replace(/&/g,' and ').replace(/[’'`.]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
   if(stripSuffix) x = x.replace(/\s+(jr|sr|ii|iii|iv|v)$/,'').trim();
