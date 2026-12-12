@@ -489,12 +489,15 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics, combosOnly){
     const n = nOf(C); if(!(n>0)) continue;
     const bestProj = sbSorted(S, 'Proj Score').slice(0, n).reduce((s,r)=>s+(proj[r.i]||0), 0);
     const salTop = S._salTop || (S._salTop = S.sb.cols.Salary ? Uint8Array.from(sbPctl(S.sb.cols.Salary), x=>x >= 100-SB_SAL_TOP ? 1 : 0) : null);
-    const played = playedResult(C), sl0 = sbSlate(S, S.metrics[0] ? S.metrics[0].key : 'Proj Score');
+    const played = playedResult(C), sz = sizeOf(C), sl0 = sbSlate(S, S.metrics[0] ? S.metrics[0].key : 'Proj Score');
     for(const metric of metrics){ const mk = SB.perContest(metric) ? SB.contestKey(metric, cc) : metric; if(!mk) continue; const sorted = sbSorted(S, mk);
       const run = (id, keep) => { const picks = []; for(const r of sorted){ if(picks.length>=n) break; if(keep(r.i)) picks.push(r); }
         if(!picks.length) return;
-        const sc = scoreRows(picks.map(r=>rowPoints(r, sl0, C)), C, true); sc.proj = picks.reduce((s,r)=>s+(proj[r.i]||0), 0) * n/picks.length; sc.projBest = bestProj; sc.short = n - picks.length;
-        add(id, {slate: slateKey, key: slateKey+'|'+C.id, C, played, picker: sc}); };
+        const sc = scoreRows(picks.map(r=>rowPoints(r, sl0, C)), C, true);
+        // kept small: a run holds one row per setting x contest x mode (hundreds of thousands), and no link to the
+        // contest's standings, so they can be freed once the slate is done (iPad reloaded the page, Dec 12)
+        add(id, {slate: slateKey, size: sz, played, picker: {n: sc.n, cost: sc.cost, pay: sc.pay, top1: sc.top1, top01: sc.top01, copies: sc.copies, heavy: sc.heavy, known: sc.known,
+          proj: picks.reduce((s,r)=>s+(proj[r.i]||0), 0) * n/picks.length, projBest: bestProj}}); };
       // each limit alone, and again keeping only the pool's top 30% by salary (near the cap: NBA, Dec 11)
       for(const sal of [false, true]){ const ok = sal && salTop ? i=>salTop[i] : sal ? null : ()=>true; if(!ok) continue; const tag = sal ? '|s' : '|'; // ids are always metric|pred|limit|sal
         run(metric+'|-|'+tag, ok);
