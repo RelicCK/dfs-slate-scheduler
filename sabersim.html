@@ -190,24 +190,18 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=21"></script>
 <script src="js/entry-sync.js?v=2"></script>
-<script src="js/backtest-core.js?v=32"></script>
+<script src="js/backtest-core.js?v=33"></script>
 <script src="js/sb-picker-core.js?v=13"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const textCache = new Map(), prepCache = new Map();
+// nothing is cached between runs: standings and pools are read fresh and dropped once their slate is done, so a long
+// run fits in an iPad's memory (it reloaded the page at the end of an NFL run, Dec 12)
 async function text(f){
-  if(textCache.has(f.hash)) return textCache.get(f.hash);
   const bytes = await Ledger.fileBytes(f);
-  const t = bytes[0]===0x50 && bytes[1]===0x4b ? (await Ledger.unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
-  textCache.set(f.hash, t); return t;
+  return bytes[0]===0x50 && bytes[1]===0x4b ? (await Ledger.unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
 }
-
-async function contestOf(c){
-  const k = 'c|'+c.result.hash+'|'+c.id+'|'+c.fee+'|'+c.entries.join(',');
-  if(!prepCache.has(k)) prepCache.set(k, BC.prepareContest(await text(c.result), c.result.name, c));
-  return prepCache.get(k);
-}
+async function contestOf(c){ return BC.prepareContest(await text(c.result), c.result.name, c); }
 
 const tick = () => new Promise(r=>setTimeout(r, 0));
 let busy = false;
@@ -256,14 +250,13 @@ $('sbRun').onclick = async ()=>{
   const sport = $('sbSport').value, mode = $('sbMode').value, bar = $('sbprog'), fill = bar.querySelector('i'); bar.hidden = false;
   const say = (t, f) => { $('sbmsg').textContent = t; fill.style.width = (f*100)+'%'; };
   try{
-    const list = sbEligible(sport), items = [], notes = [];
+    const list = sbEligible(sport), notes = []; let items = [];
     for(let i=0;i<list.length;i++){ const {key, r, res} = list[i]; say(`Loading ${r.label} (${r.date}, ${r.site})…`, i/list.length*0.3); await tick();
       try{
-        const k = 'sb|'+r.files.sb_pool.hash+'|'+((r.files.entries||{}).hash||'')+'|'+((r.files.sb_proj||{}).hash||'');
-        if(!prepCache.has(k)) prepCache.set(k, BC.prepareSaberSim({poolText: await text(r.files.sb_pool), poolName: r.files.sb_pool.name, entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.sb_proj ? await text(r.files.sb_proj) : '', altProjText: '', sport: r.sport}));
-        const S = prepCache.get(k); if(S.skip){ notes.push(`${r.date} ${r.label}: skipped, ${S.skip}.`); continue; }
-        const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label}: standings unreadable.`); } }
-        if(cs.length) items.push({key, r, S, cs});
+        const S = BC.prepareSaberSim({poolText: await text(r.files.sb_pool), poolName: r.files.sb_pool.name, entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.sb_proj ? await text(r.files.sb_proj) : '', altProjText: '', sport: r.sport});
+        if(S.skip){ notes.push(`${r.date} ${r.label}: skipped, ${S.skip}.`); continue; }
+        // standings are read one slate at a time during the study (below), not all up front
+        if(res.length) items.push({key, r, S, res, own: !!S.own});
         if(!S.own) notes.push(`${r.date} ${r.label}: no SaberSim projections${S.projErr ? ' ('+S.projErr+')' : ''}, so no ownership-predicted copies there.`);
         if(!S.sb.contests.some(c=>c.dupes)) notes.push(`${r.date} ${r.label}: the pool has no Sim Dupes column (no contest added in SaberSim).`);
       }catch(err){ console.error(err); notes.push(`${r.date} ${r.label}: ${err.message}`); }
@@ -285,25 +278,32 @@ $('sbRun').onclick = async ()=>{
     const addCalib = (to, from) => { for(const [k, b] of Object.entries(from)){ const a = to[k] || (to[k] = b.map(()=>({n:0, sum:0, le5:0, ge10:0}))); b.forEach((q,j)=>{ a[j].n += q.n; a[j].sum += q.sum; a[j].le5 += q.le5; a[j].ge10 += q.ge10; }); } };
     const addRho = (to, from) => { for(const [k, v] of Object.entries(from)) (to[k] || (to[k] = [])).push(...v); };
     for(let i=0;i<items.length;i++){ const it = items[i]; say(`Checking every lineup's copies on ${it.r.label} (${i+1} of ${items.length})…`, 0.3+0.68*i/items.length); await tick();
+      it.cs = []; for(const c of it.res){ try{ it.cs.push(await contestOf(c)); }catch(err){ notes.push(`${it.r.date} ${it.r.label}: standings unreadable.`); } }
+      it.nC = it.cs.length; if(!it.nC){ it.S = null; continue; }
       const st = BC.sbDupeStudy(it.S, it.cs, it.key, nOfM(modes[0]), metrics);
       const sts = {[modes[0]]: st}; for(const m of modes.slice(1)){ await tick(); sts[m] = BC.sbDupeStudy(it.S, it.cs, it.key, nOfM(m), metrics, true); }
       // patterns: the slate's biggest contest (all sizes), and its biggest contest of each size
       const site = it.r.site||'DK', bigOf = cs => cs.reduce((a,b)=>b.std.entries.length > a.std.entries.length ? b : a), pc = new Map();
       const patOf = C => { if(!pc.has(C)) pc.set(C, BC.sbPatterns(it.S, C)); return pc.get(C); };
-      const big = bigOf(it.cs); dl.push({r: it.r, S: it.S, C: big}); addPat(G(site+'|all').pat, patOf(big));
+      // the lineups CSV is built now (top 2,000 + top 1% finishes of the biggest contest), so the standings can go
+      const big = bigOf(it.cs); { const T = BC.sbLineupRows(it.S, big, 2000); dl.push({r: it.r, name: big.name, field: big.std.entries.length, T}); } addPat(G(site+'|all').pat, patOf(big));
       for(const [g] of BC.SIZES){ const cs = it.cs.filter(C=>BC.sizeOf(C)===g); if(cs.length) addPat(G(site+'|'+g).pat, patOf(bigOf(cs))); }
       for(const [g, b] of Object.entries(st.by)){ addCalib(G(site+'|'+g).calib, b.calib); addRho(G(site+'|'+g).rho, b.rho); if(b.pairs) addPairs(G(site+'|'+g).pairs, b.pairs); }
       for(const k of st.preds) predSlates[k]++; for(const n of st.simNames) simNames.add(n);
       addCalib(calib, st.calib); addRho(rho, st.rho);
-      for(const m of modes){ const combos = combosBy[m]; for(const [id, rows] of sts[m].combos){ const a = combos.get(id) || []; for(const x of rows) a.push({...x, site: it.r.site||'DK', size: BC.sizeOf(x.C)}); combos.set(id, a); } }
+      const site0 = it.r.site||'DK';
+      for(const m of modes){ const combos = combosBy[m]; for(const [id, rows] of sts[m].combos){ let a = combos.get(id); if(!a) combos.set(id, a = []); for(const x of rows){ x.site = site0; a.push(x); } } }
+      it.cs = null; it.S = null; pc.clear(); // done with this slate: let its standings and pool go
     }
+    items = items.filter(it=>it.nC);
+    if(!items.length){ $('sbmsg').textContent = 'No '+sport+' showdown slates with readable standings yet.'; $('sbout').innerHTML = ''; return; }
     // a predictor counts only when every slate has it (so its rows cover the same contests)
     const preds = ['own','sim'].filter(k=>predSlates[k]===items.length).concat(['real']);
     const resultsBy = Object.fromEntries(modes.map(m=>[m, [...combosBy[m]].map(([id, rows])=>({id, c: BC.sbComboOf(id), rows})).filter(x=>!x.c.pred || BC.SB_PRED_BASE[x.c.pred]===null || preds.includes(BC.SB_PRED_BASE[x.c.pred]))]));
     const results = resultsBy[modes[0]];
     $('sbShowL').hidden = modes.length < 2; $('sbShow').value = modes[0];
-    SBR = {sport, mode, modes, resultsBy, items: items.length, slateList: items.map(it=>({date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, results, calib, rho, preds, predSlates, simNames: [...simNames], notes, grp, dl,
-      contests: items.reduce((n, it)=>n+it.cs.length, 0)};
+    SBR = {sport, mode, modes, resultsBy, items: items.length, slateList: items.map(it=>({date: it.r.date, site: it.r.site, label: it.r.label, own: it.own})), metrics, labels, results, calib, rho, preds, predSlates, simNames: [...simNames], notes, grp, dl,
+      contests: items.reduce((n, it)=>n+it.nC, 0)};
     say('', 1); renderSb();
   }catch(err){ console.error(err); $('sbmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
   finally{ busy = false; $('sbRun').disabled = false; setTimeout(()=>{ bar.hidden = true; fill.style.width = '0'; }, 400); }
@@ -500,10 +500,10 @@ function patHtml(P, size){
 const csvCell = v => { const t = v==null || (typeof v==='number' && !Number.isFinite(v)) ? '' : String(v); return /[",\n]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
 function lineupsCsv(R){
   const out = []; let head = null;
-  for(const d of R.dl){ const T = BC.sbLineupRows(d.S, d.C, 2000);
+  for(const d of R.dl){ const T = d.T;
     const h = ['Date','Site','Slate','Contest','Field'].concat(T.slots, ['Real copies','Points','Rank','Finish %','Top 1%'], T.cols);
     if(!head){ head = h; out.push(h.map(csvCell).join(',')); } else if(h.join()!==head.join()) out.push(h.map(csvCell).join(','));
-    for(const x of T.rows) out.push([d.r.date, d.r.site, d.r.label, d.C.name, d.C.std.entries.length].concat(x.players, [x.copies, x.points, x.rank, x.finishPct==null?'':x.finishPct.toFixed(2), x.top1?1:0], x.vals.map(v=>Number.isFinite(v) ? +v.toFixed(4) : '')).map(csvCell).join(',')); }
+    for(const x of T.rows) out.push([d.r.date, d.r.site, d.r.label, d.name, d.field].concat(x.players, [x.copies, x.points, x.rank, x.finishPct==null?'':x.finishPct.toFixed(2), x.top1?1:0], x.vals.map(v=>Number.isFinite(v) ? +v.toFixed(4) : '')).map(csvCell).join(',')); }
   return out.join('\n');
 }
 // calibration, patterns and correlations of one group as text (n = rows per table, 0 = all)
