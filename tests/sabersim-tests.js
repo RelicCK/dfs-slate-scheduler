@@ -90,4 +90,18 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
   t('pairs: rows holding a pair', [...h].join('')==='111000');
   const f0 = SB.pairFactor(L, st, 0), f1 = SB.pairFactor(L, st, 1);
   t('pairs: pair factor (w 0 = 1, w 1 = product of the lineup pairs\' lift)', f0.every(x=>x===1) && Math.abs(f1[0] - st.lift('a','b')*st.lift('a','c')*st.lift('b','c')) < 1e-9); }
+{ // blends: weighted pool percentiles of several columns; Cash Rate part resolved per contest
+  const P2 = SB.parsePool(poolText), c2 = P2.contests[0];
+  P2.cols.Geomean = Float64Array.from([4,1,3,2]); P2.cols[c2.cash] = Float64Array.from([0.1,0.4,0.3,0.2]);
+  const ks = SB.metrics(P2).filter(m=>m.blend);
+  t('blends listed when their parts exist, cash ones per contest', ks.some(m=>m.key==='mix:g50p50' && !m.perContest) && ks.some(m=>m.key==='mix:gpc' && m.perContest) && SB.perContest('mix:p50c50') && !SB.perContest('mix:g70p30'), ks.map(m=>m.key));
+  // Proj 80,78,76,70 -> pctl 100,66.7,33.3,0; Geomean^ 4,1,3,2 -> 100,0,66.7,33.3
+  const v = SB.metricValues(P2, 'mix:g50p50');
+  t('blend g50p50 = mean of percentiles', Math.abs(v[0]-100)<1e-9 && Math.abs(v[1]-100/3)<1e-6 && Math.abs(v[2]-50)<1e-6 && Math.abs(v[3]-100/6)<1e-6, [...v]);
+  const v7 = SB.metricValues(P2, 'mix:g70p30');
+  t('blend weights', Math.abs(v7[2]-(0.7*200/3+0.3*100/3))<1e-6, [...v7]);
+  const kc = SB.contestKey('mix:p50c50', c2), vc = SB.metricValues(P2, kc);
+  t('cash blend resolves to the contest column', kc==='mix:p50c50@raw:hi:'+c2.cash && SB.contestKey('mix:p50c50', null)===null && SB.contestKey('mix:g50p50', null)==='mix:g50p50' && Math.abs(vc[1]-(0.5*200/3+0.5*100))<1e-6, [kc, ...vc]);
+  const mpb = SB.metricPool(P2, kc); t('blend metric pool ranks highest first', mpb.rows[1].rank===1, mpb.rows.map(r=>r.rank));
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

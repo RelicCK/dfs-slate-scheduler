@@ -490,7 +490,7 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics, combosOnly){
     const bestProj = sbSorted(S, 'Proj Score').slice(0, n).reduce((s,r)=>s+(proj[r.i]||0), 0);
     const salTop = S._salTop || (S._salTop = S.sb.cols.Salary ? Uint8Array.from(sbPctl(S.sb.cols.Salary), x=>x >= 100-SB_SAL_TOP ? 1 : 0) : null);
     const played = playedResult(C), sl0 = sbSlate(S, S.metrics[0] ? S.metrics[0].key : 'Proj Score');
-    for(const metric of metrics){ const mk = metric.startsWith('@c:') ? SB.contestKey(metric, cc) : metric; if(!mk) continue; const sorted = sbSorted(S, mk);
+    for(const metric of metrics){ const mk = SB.perContest(metric) ? SB.contestKey(metric, cc) : metric; if(!mk) continue; const sorted = sbSorted(S, mk);
       const run = (id, keep) => { const picks = []; for(const r of sorted){ if(picks.length>=n) break; if(keep(r.i)) picks.push(r); }
         if(!picks.length) return;
         const sc = scoreRows(picks.map(r=>rowPoints(r, sl0, C)), C, true); sc.proj = picks.reduce((s,r)=>s+(proj[r.i]||0), 0) * n/picks.length; sc.projBest = bestProj; sc.short = n - picks.length;

@@ -61,7 +61,7 @@ function contestsOf(ent){
 function pickContest(S, C, opt){
   const o = Object.assign({}, DEFAULTS, opt||{}), sb = S.sb, notes = [], cc = closestContest(sb, C.name);
   let mkey = o.metric;
-  if(/^@c:/.test(mkey)){ mkey = SB.contestKey(mkey, cc); if(!mkey){ notes.push('the pool has no SaberSim contest column for this ranking, so it ranks by projection'); mkey = 'Proj Score'; } }
+  if(SB.perContest(mkey)){ mkey = SB.contestKey(mkey, cc); if(!mkey){ notes.push('the pool has no SaberSim contest column for this ranking, so it ranks by projection'); mkey = 'Proj Score'; } }
   else if(S.metrics && !S.metrics.some(m=>m.key===mkey)){ notes.push(`the pool has no ${mkey.replace(/\^$/, '')} column, so it ranks by projection`); mkey = 'Proj Score'; }
   const sorted = SB.metricPool(sb, mkey).rows.filter(r=>!isNaN(r.top1)).sort((a,b)=>b.top1-a.top1 || a.i-b.i);
   // predicted copies

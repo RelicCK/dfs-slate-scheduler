@@ -183,9 +183,9 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/sabersim-core.js?v=6"></script>
-<script src="js/backtest-core.js?v=31"></script>
-<script src="js/sb-picker-core.js?v=11"></script>
+<script src="js/sabersim-core.js?v=7"></script>
+<script src="js/backtest-core.js?v=32"></script>
+<script src="js/sb-picker-core.js?v=12"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
@@ -222,11 +222,11 @@ const RULE_WHY = {
 const NFL_SMALL_WHY = 'NFL: from the NFL showdown Dupe study (21 slates, Dec 12). The copies ≤ 1 limit ranked about 700-900 of 1,472 settings in small contests (-54% / -47% without the best contest), and small NFL fields already average under 4 copies, so NFL small contests use no copies limit: Geomean ownership highest first, salary top 30%, and skip the top 15 pairs by lift (22 slates / 121 contests: skipping the top 10-20 by lift led both lineup modes).';
 const NFL_LARGE_WHY = 'NFL: Geomean ownership highest first, no copies limit, salary top 30%, and skip the top 15 pairs by lift. In the NFL showdown study (22 slates / 121 contests, Dec 12) skipping the top 10-20 pairs by lift led large GPPs in both lineup modes and cut copies by about 60%.';
 function ruleShort(r){
-  const m = (SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1] || (SB.CONTEST_METRICS.find(x=>'@c:'+x[0]===r.metric)||[])[1] || r.metric;
+  const m = (SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1] || (SB.CONTEST_METRICS.find(x=>'@c:'+x[0]===r.metric)||[])[1] || (SB.BLENDS.find(x=>x[0]===r.metric)||[])[1] || r.metric;
   return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : r.pred==='ownP' ? 'pair-aware own-pred.' : 'own-pred.')+' ≤ '+r.limit+(r.perK ? ' per 1,000 entries (min 1)' : ''), r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : '', r.brkO>0 ? 'skip top '+r.brkO+' high-owned pairs' : '', r.brkL>0 ? 'skip top '+r.brkL+' pairs by lift' : ''].filter(Boolean).join(', ');
 }
 function metricOptions(){
-  const ms = S ? S.metrics : SB.METRIC_COLS.map(([k, label, hi])=>({key:k, label, hi})).concat(SB.CONTEST_METRICS.map(([st, label, hi])=>({key:'@c:'+st, label, hi})));
+  const ms = S ? S.metrics : SB.METRIC_COLS.map(([k, label, hi])=>({key:k, label, hi})).concat(SB.CONTEST_METRICS.map(([st, label, hi])=>({key:'@c:'+st, label, hi})), SB.BLENDS.map(([key, label])=>({key, label, hi:true})));
   return ms.map(m=>`<option value="${esc(m.key)}">${esc(m.label)}${m.hi ? '' : ''}</option>`).join('');
 }
 function showRule(){
