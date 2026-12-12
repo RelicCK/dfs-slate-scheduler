@@ -20,12 +20,17 @@ const GROUP_DEFAULTS = {
   large: Object.assign({}, DEFAULTS, {pred: 'off'}),
   se: Object.assign({}, DEFAULTS, {pred: 'off', salTop: 0})
 };
+/* Sport changes to those defaults. NFL showdown study (21 slates/86 contests, Dec 12): in small contests the
+   copies <= 1 limit ranked ~700-900 of 1,472 (-54%/-47% without the best contest); small NFL fields already
+   average under 4 copies, so NFL small drops the limit (person chose). */
+const SPORT_DEFAULTS = {NFL: {small: {pred: 'off'}}};
+function groupDefaults(g, sport){ return Object.assign({}, GROUP_DEFAULTS[g], ((SPORT_DEFAULTS[sport]||{})[g])||{}); }
 const LARGE = 5000;
 function groupOf(C){ return C.se ? 'se' : C.field >= LARGE ? 'large' : 'small'; }
 // rules = one rule for every contest, or {small, large, se} (missing groups use their defaults)
-function ruleFor(rules, g){
+function ruleFor(rules, g, sport){
   const byGroup = rules && GROUPS.some(k=>rules[k] && typeof rules[k]==='object');
-  return byGroup ? Object.assign({}, GROUP_DEFAULTS[g], rules[g]||{}) : Object.assign({}, DEFAULTS, rules||{});
+  return byGroup ? Object.assign({}, groupDefaults(g, sport), rules[g]||{}) : rules && Object.keys(rules).length ? Object.assign({}, DEFAULTS, rules) : groupDefaults(g, sport);
 }
 const LADDER = [1, 2, 3, 5, 10, 20, Infinity];
 const PREDS = {own:'Predicted copies (ownership)', ownP:'Predicted copies (ownership, pair-aware)', sim:'SaberSim Sim Dupes', off:'No copies limit'};
@@ -119,7 +124,7 @@ function pairsToBreak(S, picks, K, kind){
 /* Every contest of the entries file, each with its size group's rule (opt = one rule or {small, large, se}). over = {contestId: field size} typed by you. Returns {contests: [{...C, res}], upload}. */
 function pickAll(S, opt, over){
   const cs = contestsOf(S.ent).map(c=>({...c, field: over && over[c.id] > 0 ? Number(over[c.id]) : c.field}));
-  for(const c of cs){ c.group = groupOf(c); c.rule = ruleFor(opt, c.group); c.res = pickContest(S, c, c.rule);
+  for(const c of cs){ c.group = groupOf(c); c.rule = ruleFor(opt, c.group, S.sport); c.res = pickContest(S, c, c.rule);
     if(!c.se && !(c.field>0)) c.res.notes.unshift('field size unknown, so it uses the small multi-entry rule: type the field size'); }
   const up = PC.uploadCSV(S.sb, S.ent, null, {groups: cs.map(c=>({only: e=>e.contestId===c.id, picks: c.res.picks}))});
   return {contests: cs, upload: up};
@@ -163,6 +168,6 @@ function lineupStats(S, contests){
   return out;
 }
 
-const api = {poolPairs, pairsToBreak, GROUPS, GROUP_NAME, GROUP_DEFAULTS, LARGE, groupOf, ruleFor, lineupStats, exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
+const api = {poolPairs, pairsToBreak, GROUPS, GROUP_NAME, GROUP_DEFAULTS, SPORT_DEFAULTS, groupDefaults, LARGE, groupOf, ruleFor, lineupStats, exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
 if(isNode) module.exports = api; else root.SbPickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
