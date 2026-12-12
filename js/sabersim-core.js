@@ -70,23 +70,51 @@ function parsePool(text){
 
 const varies = a => { let lo = Infinity, hi = -Infinity; for(const v of a){ if(isNaN(v)) continue; if(v<lo) lo=v; if(v>hi) hi=v; } return hi > lo; };
 /* The ranking columns this pool has (with values that differ), plus the contest averages when contests were added. */
+/* Blends: a weighted mix of several ranking columns. Each part is turned into a percentile within the pool (100 = best
+   by that column's own direction), then the weighted percentiles are added. A few fixed mixes only (asked 2026-12-12:
+   "weighting and combining metrics"), so the study doesn't search weights and overfit. '@c:cash' = that contest's Cash Rate. */
+const BLENDS = [
+  ['mix:g50p50', 'Blend: Geomean^ 50 + Projection 50', [['Geomean^', .5], ['Proj Score', .5]]],
+  ['mix:g70p30', 'Blend: Geomean^ 70 + Projection 30', [['Geomean^', .7], ['Proj Score', .3]]],
+  ['mix:g30p70', 'Blend: Geomean^ 30 + Projection 70', [['Geomean^', .3], ['Proj Score', .7]]],
+  ['mix:g50m50', 'Blend: Geomean^ 50 + 50th pct 50', [['Geomean^', .5], ['50th', .5]]],
+  ['mix:g50c50', 'Blend: Geomean^ 50 + Cash Rate 50', [['Geomean^', .5], ['@c:cash', .5]]],
+  ['mix:p50c50', 'Blend: Projection 50 + Cash Rate 50', [['Proj Score', .5], ['@c:cash', .5]]],
+  ['mix:gpc', 'Blend: Geomean^ + Projection + Cash Rate (1/3 each)', [['Geomean^', 1/3], ['Proj Score', 1/3], ['@c:cash', 1/3]]]];
+const blendOf = key => BLENDS.find(b=>b[0]===key.split('@')[0]);
+/* true when a ranking needs the contest's own SaberSim columns (resolve it per contest with contestKey) */
+const perContest = key => /^@c:/.test(key) || (/^mix:/.test(key) && !key.includes('@') && blendOf(key)[2].some(([k])=>/^@c:/.test(k)));
+function pctl(v){ const idx = []; for(let i=0;i<v.length;i++) if(!isNaN(v[i])) idx.push(i); idx.sort((a,b)=>v[a]-v[b]);
+  const out = new Float64Array(v.length).fill(NaN), n = idx.length; for(let s=0;s<n;){ let e = s; while(e+1<n && v[idx[e+1]]===v[idx[s]]) e++; const p = n>1 ? (s+e)/2/(n-1)*100 : 50; for(let q=s;q<=e;q++) out[idx[q]] = p; s = e+1; } return out; }
+function blendValues(pool, key){
+  const at = key.indexOf('@'), col = at>=0 ? key.slice(at+1) : null, parts = blendOf(key)[2], out = new Float64Array(pool.rows.length);
+  for(const [k, w] of parts){ let mk = k, hi;
+    if(/^@c:/.test(k)){ if(!col) return out.fill(NaN); mk = col; hi = col.slice(4,6)==='hi'; } else hi = (METRIC_COLS.find(x=>x[0]===k)||[])[2] !== false;
+    const v = metricValues(pool, mk), pc = pctl(hi ? v : v.map(x=>-x)); for(let i=0;i<out.length;i++) out[i] += w*pc[i]; }
+  return out;
+}
 function metrics(pool){
   const out = [];
   for(const [k, label, hi, col] of METRIC_COLS){ const a = pool.cols[col||k]; if(a && varies(a)) out.push({key:k, label, hi}); }
   // the contest's own columns (the added contest whose name is closest; resolved per contest with contestKey)
   for(const [st, label, hi] of CONTEST_METRICS) if(pool.contests.some(c=>c[st])) out.push({key:'@c:'+st, label, hi, perContest:true});
+  // blends whose parts this pool has
+  const has = k => /^@c:/.test(k) ? out.some(m=>m.key===k) : out.some(m=>m.key===k);
+  for(const [k, label, parts] of BLENDS) if(parts.every(([p])=>has(p))) out.push({key:k, label, hi:true, perContest: perContest(k), blend:true});
   return out;
 }
 const CONTEST_METRICS = [['roi','Your contest: ROI',true], ['win','Your contest: Win Rate',true], ['cash','Your contest: Cash Rate',true], ['dupes','Your contest: Sim Dupes (lowest first)',false]];
 /* A per-contest metric ('@c:roi' ...) for one added SaberSim contest: a raw column key 'raw:hi|lo:<column>'. */
 function contestKey(key, contest){
+  if(/^mix:/.test(key)){ if(!perContest(key)) return key; const c = contestKey('@c:cash', contest); return c ? key+'@'+c : null; }
   const def = CONTEST_METRICS.find(x=>'@c:'+x[0]===key); if(!def) return key;
   const col = contest && contest[def[0]]; return col ? 'raw:'+(def[2] ? 'hi' : 'lo')+':'+col : null;
 }
 function metricValues(pool, key){
   const m = pool._mv || (pool._mv = new Map()); if(m.has(key)) return m.get(key);
   let v; const def = METRIC_COLS.find(x=>x[0]===key);
-  if(key.startsWith('raw:')) v = pool.cols[key.slice(7)] || new Float64Array(pool.rows.length).fill(NaN);
+  if(key.startsWith('mix:')) v = blendValues(pool, key);
+  else if(key.startsWith('raw:')) v = pool.cols[key.slice(7)] || new Float64Array(pool.rows.length).fill(NaN);
   else if(def && def[3]) v = metricValues(pool, def[3]);
   else if(key==='@roi' || key==='@win'){ const st = key.slice(1), cs = pool.contests.filter(c=>c[st]);
     v = new Float64Array(pool.rows.length); for(let i=0;i<v.length;i++){ let s = 0, k = 0; for(const c of cs){ const x = pool.cols[c[st]][i]; if(!isNaN(x)){ s += x; k++; } } v[i] = k ? s/k : NaN; } }
@@ -199,6 +227,6 @@ function pairFactor(lineups, st, beta){
     for(let i=0;i<u.length;i++) for(let j=i+1;j<u.length;j++) s += Math.log(Math.min(4, Math.max(0.25, st.lift(u[i], u[j]))));
     return Math.exp(b*s); });
 }
-const api = {PAIR_MIN, PAIR_BETA, pairStats, pairKey, poolLineups, breakPairs, holdsPairs, pairFactor, contestKey, CONTEST_METRICS, projNames, isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
+const api = {BLENDS, perContest, PAIR_MIN, PAIR_BETA, pairStats, pairKey, poolLineups, breakPairs, holdsPairs, pairFactor, contestKey, CONTEST_METRICS, projNames, isPool, isProj, parsePool, metrics, metricValues, metricPool, ownFn, spearman, fileIds, METRIC_COLS};
 if(isNode) module.exports = api; else root.SaberSimCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
