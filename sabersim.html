@@ -146,7 +146,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <section class="card" id="slCard">
     <h3>Slates <span class="muted tiny" style="font-weight:400" id="slCount"></span></h3>
     <div class="note" style="margin:0 0 8px">Each showdown slate keeps five files: the contest standings, your initial DK or FD entries file, the SaberSim projections, the SaberSim lineup pool, and the entries file with the SaberSim lineups you played. Standings and entries files are shared with the Picker's contest ledger. Sim Savant files are kept apart and not used here.</div>
-    <div class="drop" id="drop">Drop files here or tap to choose: any mix of standings (zip or CSV), entries files and SaberSim exports. Each goes to its slate by contest, entry or player IDs.</div>
+    <div class="drop" id="drop">Drop files here or tap to choose: any mix of standings (zip or CSV), entries files and SaberSim exports. Each goes to its slate by contest, entry or player IDs; a SaberSim pool or projections file for a slate that isn't saved starts it as a slate you didn't play.</div>
     <input type="file" id="file" multiple accept=".csv,.zip,text/csv,application/zip" hidden>
     <div class="msg" id="slmsg"></div>
     <div id="slDue"></div>
@@ -188,7 +188,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=21"></script>
+<script src="js/ledger.js?v=22"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/sb-picker-core.js?v=13"></script>
@@ -627,7 +627,7 @@ function stdRows(own){
     return `<div class="tiny"><span class="${i.ok?'good':'muted'}">${i.ok?'✓':'·'}</span> ${esc(i.name)} <span class="muted">${[i.fee, i.field ? i.field.toLocaleString()+' entries' : '', i.mine ? 'you '+i.mine : '', i.ok ? '' : i.st].filter(Boolean).map(esc).join(' · ')}</span></div>`; }).join('');
 }
 function slateBox(key, r, due){
-  const own = Object.values(r.contests||{}).filter(c=>!c.extra), done = own.filter(c=>c.result).length;
+  const own = Object.values(r.contests||{}).filter(c=>r.sbOnly || !c.extra), done = own.filter(c=>c.result).length; // not played: its DK lobby contests are its contests
   const lines = due ? own.filter(c=>!c.result) : [];
   const miss = Ledger.sbFilesFor(r).filter(k=>!(r.files||{})[k]);
   return `<div class="lgs"><div class="small">${title(r)} <span class="muted tiny">${r.sbOnly ? 'not played · ' : ''}${own.length ? `<span class="stdTog" data-std="${esc(key)}" title="${esc(stdTip(own))}" role="button" tabindex="0">${done} of ${own.length} standings ▾</span>` : r.sbOnly ? 'add the contest standings' : 'contests unknown: add the entries file'}${r.sbSkip && miss.length ? ' · files skipped' : ''}</span></div>
