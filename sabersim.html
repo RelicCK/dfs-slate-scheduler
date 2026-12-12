@@ -174,6 +174,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/sabersim-core.js?v=6"></script>
 <script src="js/ledger.js?v=21"></script>
 <script src="js/backtest-core.js?v=31"></script>
+<script src="js/sb-picker-core.js?v=10"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -358,13 +359,27 @@ const lossTxt = st => st.projLoss==null ? '–' : (st.projLoss*100).toFixed(1)+'
 /* Both modes: each playable setting's rank in your-entries mode and in contest-max mode; the robust ones lead in
    both (sorted by the worse of the two ranks). Also the SaberSim Picker's default rule per contest size. */
 const MODE_NAME = {entries: 'your entries', max: 'contest max'};
-const PICKER_RULES = [['small', 'Geomean^|own|1|s', 'Picker small rule: Geomean ↑, own-pred ≤ 1, salary top 30%'], ['large', 'Geomean^|-||s', 'Picker large rule: Geomean ↑, no limit, salary top 30%'], ['single', 'Geomean^|-||', 'Picker single-entry rule: Geomean ↑, no limit']];
+/* The SaberSim Picker's rule per contest size for this sport (your saved rule, else the sport's default), as the
+   study setting closest to it: rank column, copies limit (or pairs skipped), salary filter. */
+function pickerRules(sport){
+  const SP = window.SbPickerCore; if(!SP) return [];
+  let saved = {}; try{ saved = (JSON.parse(localStorage.getItem('sbPickerRules')||'{}'))[sport] || {}; }catch(e){}
+  if(!SP.GROUPS.some(g=>saved[g] && typeof saved[g]==='object') && Object.keys(saved).length) saved = {small: saved};
+  const name = {small:'small', large:'large', se:'single-entry'}, size = {small:'small', large:'large', se:'single'};
+  return SP.GROUPS.map(g=>{ const r = SP.ruleFor(saved, g, sport), sal = r.salTop===BC.SB_SAL_TOP, on = r.pred && r.pred!=='off' && r.limit>0;
+    const brk = !on && r.brkL>0 ? ['brkL', r.brkL] : !on && r.brkO>0 ? ['brkO', r.brkO] : null;
+    const pred = on ? (r.perK ? (r.pred==='sim' ? 'simK' : 'ownK') : r.pred) : brk ? brk[0] : '-', lim = on ? r.limit : brk ? brk[1] : '';
+    const id = `${r.metric}|${pred}|${lim}|${sal ? 's' : ''}`;
+    const c = {metric: r.metric, pred: pred==='-' ? null : pred, limit: lim==='' ? null : lim, sal};
+    const extra = (on && (r.brkO>0 || r.brkL>0)) || r.uniques>1 || r.capPct>0 || (r.salTop>0 && !sal) ? ' (closest study setting)' : '';
+    return [size[g], id, `Picker ${name[g]} rule (${sport}): ${comboTxt(c, null).replace(/Geomean ownership \(highest first\)/, 'Geomean ↑')}${extra}`]; });
+}
 function sbBoth(R, site, size, meth){
   const Va = sbView(R, site, size, meth, 'entries'), Vb = sbView(R, site, size, meth, 'max');
   const ra = new Map(Va.real.map((c, i)=>[keyOf(c.c), {i: i+1, c}])), rb = new Map(Vb.real.map((c, i)=>[keyOf(c.c), {i: i+1, c}]));
   const both = [...ra].filter(([k])=>rb.has(k)).map(([k, a])=>({k, c: a.c.c, a: a.c, b: rb.get(k).c, ra: a.i, rb: rb.get(k).i, worst: Math.max(a.i, rb.get(k).i)})).sort((x, y)=>x.worst-y.worst || (x.ra+x.rb)-(y.ra+y.rb));
   const pick = (V, id) => V.all.find(c=>keyOf(c.c)===id);
-  const picker = PICKER_RULES.filter(([g])=>size==='all' || size===g).map(([g, id, label])=>({label, a: pick(Va, id), b: pick(Vb, id), ra: ra.get(id), rb: rb.get(id)})).filter(x=>x.a || x.b);
+  const picker = pickerRules(R.sport).filter(([g])=>size==='all' || size===g).map(([g, id, label])=>({label, a: pick(Va, id), b: pick(Vb, id), ra: ra.get(id), rb: rb.get(id)})).filter(x=>x.a || x.b);
   return {Va, Vb, both, picker, n: Va.real.length};
 }
 const keyOf = c => `${c.metric}|${c.pred||'-'}|${c.limit==null || isNaN(c.limit) ? '' : c.limit}|${c.sal ? 's' : ''}`;
