@@ -34,6 +34,11 @@ function ruleFor(rules, g, sport){
   const byGroup = rules && GROUPS.some(k=>rules[k] && typeof rules[k]==='object');
   return byGroup ? Object.assign({}, groupDefaults(g, sport), rules[g]||{}) : rules && Object.keys(rules).length ? Object.assign({}, DEFAULTS, rules) : groupDefaults(g, sport);
 }
+/* Forward test: a rule is scored only on slates from the day it was adopted on (ET date), never on the slates it was
+   picked from. Defaults: every sport's current rules as of 2026-12-12 (person: "prevent overfitting"). A rule you save
+   in the Picker gets the day you saved it. */
+const DEFAULT_SINCE = '2026-12-12';
+const ruleSince = (rules, g) => { const r = rules && (GROUPS.some(k=>rules[k] && typeof rules[k]==='object') ? rules[g] : g==='small' ? rules : null); return (r && r.since) || DEFAULT_SINCE; };
 const LADDER = [1, 2, 3, 5, 10, 20, Infinity];
 const PREDS = {own:'Predicted copies (ownership)', ownP:'Predicted copies (ownership, pair-aware)', sim:'SaberSim Sim Dupes', off:'No copies limit'};
 
@@ -173,6 +178,6 @@ function lineupStats(S, contests){
   return out;
 }
 
-const api = {poolPairs, pairsToBreak, GROUPS, GROUP_NAME, GROUP_DEFAULTS, SPORT_DEFAULTS, groupDefaults, LARGE, groupOf, ruleFor, lineupStats, exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
+const api = {DEFAULT_SINCE, ruleSince, poolPairs, pairsToBreak, GROUPS, GROUP_NAME, GROUP_DEFAULTS, SPORT_DEFAULTS, groupDefaults, LARGE, groupOf, ruleFor, lineupStats, exposures, DEFAULTS, LADDER, PREDS, closestContest, contestsOf, pickContest, pickAll, pctl};
 if(isNode) module.exports = api; else root.SbPickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
