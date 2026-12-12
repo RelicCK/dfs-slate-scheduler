@@ -96,4 +96,14 @@ t('ownership caps in ruleId and game groups', B.ruleId({...B.defaults('NBA'), ow
   t('NBA classic rules key; other sports share one', B.ruleKey('NBA','classic')==='NBA classic' && B.ruleKey('NBA','showdown')==='NBA' && B.ruleKey('NFL','classic')==='NFL' && JSON.stringify(B.defaults('NBA classic'))===JSON.stringify(dc) && JSON.stringify(B.defaults('NFL','classic'))===JSON.stringify(B.defaults('NFL')));
   t('search combos carry no min salary (tried separately)', B.grid('NBA', B.gridFor({}, 'NBA', 'classic')).every(r=>r.minSal===null));
   t('slate type from the pool', B.fmtOf({pool:{capIdx:0}})==='showdown' && B.fmtOf({pool:{capIdx:-1}})==='classic'); }
+{ // every slate counts once: slate A has 11 contests that all hit, B and C one contest each
+  const row = (slate, pay, cost, top1) => ({slate, picker:{n:1, pay, cost, top1, top01:0, copies:0, heavy:0, known:1}});
+  const rows = [...Array(11)].map(()=>row('A', 30, 10, 1)).concat([row('B', 0, 10, 0), row('C', 10, 10, 0)]);
+  const agg = B.slateAgg(rows), ref = B.slateAgg([row('A', 10, 10, 0), row('B', 10, 10, 0), row('C', 10, 10, 0)]);
+  const pc = B.aggStats(agg, ref), ps = B.aggStats(agg, ref, null, true);
+  t('per contest: slate A dominates', Math.abs(pc.roi - (330+0+10)/130 + 1) < 1e-9);
+  t('per slate: mean of slate ROIs, trim drops the best slate, jackpot from one slate', Math.abs(ps.roi - ((3+0+1)/3-1)) < 1e-9 && Math.abs(ps.trim - ((0+1)/2-1)) < 1e-9 && Math.abs(ps.jackpot - 0.75) < 1e-9 && ps.top1Slates===1 && ps.slatesBeat===1 && ps.slatesOf===3, ps);
+  const H = B.holdout([{agg}], ref, 'robust', null, true);
+  t('per-slate holdout: mean of held-out slate ROIs', Math.abs(H.roi - ((3+0+1)/3-1)) < 1e-9 && Math.abs(H.def.roi) < 1e-9, H);
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

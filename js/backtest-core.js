@@ -287,8 +287,12 @@ function slateAgg(rows){
     if(!a.best || p.pay-p.cost > a.best.pay-a.best.cost) a.best = {pay:p.pay, cost:p.cost}; }
   return m;
 }
-// stats of one candidate over its slates (skipping one slate, for the holdout), against the defaults' slate totals
-function aggStats(agg, defAgg, skip){
+// stats of one candidate over its slates (skipping one slate, for the holdout), against the defaults' slate totals.
+// perSlate: every slate counts once, whatever it cost (contests on one slate move together, so a slate with 11 extra
+// contests would otherwise outweigh ten others: person, Dec 12): ROI = mean of slate ROIs, "trim" leaves out the best
+// slate, jackpot = the best slate's share of the payout, top1Slates = slates with a top 1% finish
+function aggStats(agg, defAgg, skip, perSlate){
+  if(perSlate) return aggSlates(agg, defAgg, skip);
   let pay = 0, cost = 0, top1 = 0, top01 = 0, contests = 0, best = null, sw = 0, so = 0, slates = 0, copies = 0, heavy = 0, known = 0;
   for(const [s, a] of agg){ if(s===skip) continue; slates++;
     pay += a.pay; cost += a.cost; top1 += a.top1; top01 += a.top01||0; contests += a.contests; copies += a.copies||0; heavy += a.heavy||0; known += a.known||0;
@@ -299,6 +303,16 @@ function aggStats(agg, defAgg, skip){
   return {roi, trim, top1, top01, contests, slates, slatesBeat: sw, slatesOf: so, jackpot: pay>0 && best ? best.pay/pay : 0, pay, cost,
     avgCopies: known ? copies/known : null, heavyShare: known ? heavy/known : null};
 }
+function aggSlates(agg, defAgg, skip){
+  let n = 0, sumR = 0, top1 = 0, top01 = 0, contests = 0, sw = 0, so = 0, copies = 0, heavy = 0, known = 0, top1Slates = 0, bestR = -Infinity, sumP = 0, bestP = 0, pay = 0, cost = 0;
+  for(const [s, a] of agg){ if(s===skip || !a.cost) continue; n++;
+    const r = a.pay/a.cost; sumR += r; sumP += r; if(r > bestR){ bestR = r; } if(r > bestP) bestP = r;
+    pay += a.pay; cost += a.cost; top1 += a.top1; top01 += a.top01||0; contests += a.contests; copies += a.copies||0; heavy += a.heavy||0; known += a.known||0; if(a.top1) top1Slates++;
+    const d = defAgg && defAgg.get(s); if(d && d.cost){ so++; if(r > d.pay/d.cost + 1e-9) sw++; } }
+  const roi = n ? sumR/n - 1 : null, trim = n > 1 ? (sumR-bestR)/(n-1) - 1 : roi;
+  return {roi, trim, top1, top01, top1Slates, contests, slates: n, slatesBeat: sw, slatesOf: so, jackpot: sumP>0 ? bestP/sumP : 0, pay, cost,
+    avgCopies: known ? copies/known : null, heavyShare: known ? heavy/known : null, perSlate: true};
+}
 function scoreOf(st, method){
   if(!st || st.roi==null) return -Infinity;
   if(method==='roi') return st.roi;
@@ -308,18 +322,20 @@ function scoreOf(st, method){
 /* Holdout check of a ranking method: for each slate, choose the top setting by that method on the other
    slates only, then score that choice on the slate it never saw. cands: [{rules, agg}], tie -> lower tie(c).
    Returns {pay, cost, roi, def:{pay,cost,roi}, beat, of, picks:[{slate, c}]}. */
-function holdout(cands, defAgg, method, tie){
+function holdout(cands, defAgg, method, tie, perSlate){
   const slates = [...defAgg.keys()], picks = [];
-  let pay = 0, cost = 0, dp = 0, dc = 0, beat = 0, of = 0;
+  let pay = 0, cost = 0, dp = 0, dc = 0, beat = 0, of = 0, sr = 0, sd = 0;
   if(slates.length < 2) return {slates: slates.length, picks, roi:null, def:{roi:null}, beat, of};
   for(const s of slates){
     let best = null, bv = -Infinity, bt = Infinity;
-    for(const c of cands){ const v = scoreOf(aggStats(c.agg, defAgg, s), method), t = tie ? tie(c) : 0;
+    for(const c of cands){ const v = scoreOf(aggStats(c.agg, defAgg, s, perSlate), method), t = tie ? tie(c) : 0;
       if(v > bv + 1e-12 || (Math.abs(v-bv)<=1e-12 && t < bt)){ best = c; bv = v; bt = t; } }
     if(!best) continue; picks.push({slate: s, c: best});
     const a = best.agg.get(s), d = defAgg.get(s); if(!a || !d) continue;
     pay += a.pay; cost += a.cost; dp += d.pay; dc += d.cost; of++; if(a.pay/a.cost > d.pay/d.cost + 1e-9) beat++;
+    if(perSlate && a.cost && d.cost){ sr += a.pay/a.cost; sd += d.pay/d.cost; }
   }
+  if(perSlate) return {slates: slates.length, picks, pay, cost, roi: of ? sr/of-1 : null, def:{pay:dp, cost:dc, roi: of ? sd/of-1 : null}, beat, of};
   return {slates: slates.length, picks, pay, cost, roi: cost ? pay/cost-1 : null, def:{pay:dp, cost:dc, roi: dc ? dp/dc-1 : null}, beat, of};
 }
 

@@ -173,7 +173,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="small">Site <select id="sbSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
       <label class="small">Contest size <select id="sbSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
       <label class="small">Lineups per contest <select id="sbMode"><option value="both">Both: your entries and contest max</option><option value="entries">Your entries (20 where you didn't play)</option><option value="max">Contest max entries</option></select></label>
-      <label class="small">Rank by <select id="sbRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating you</option><option value="roi">Plain ROI</option></select></label>
+      <label class="small">Rank by <select id="sbRank"><option value="robust">ROI without its best slate</option><option value="slates">Slates beating you</option><option value="roi">Plain ROI</option></select></label>
       <label class="small" id="sbShowL" hidden>Tables for <select id="sbShow"><option value="entries">Your entries</option><option value="max">Contest max entries</option></select></label>
       <button class="primary" id="sbRun">Analyze</button>
     </div>
@@ -190,7 +190,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=21"></script>
 <script src="js/entry-sync.js?v=2"></script>
-<script src="js/backtest-core.js?v=33"></script>
+<script src="js/backtest-core.js?v=34"></script>
 <script src="js/sb-picker-core.js?v=13"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -207,8 +207,8 @@ const tick = () => new Promise(r=>setTimeout(r, 0));
 let busy = false;
 const pct = v => v==null || !isFinite(v) ? '–' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
 const cls = v => v==null ? '' : v>=0 ? 'pos' : 'neg';
-const methName = m => ({robust:'ROI without the best contest', slates:'slates beating the defaults', roi:'plain ROI'})[m] || m;
-const jackTag = st => st.jackpot >= 0.5 && st.pay > st.cost ? ` <span class="tag warn" title="Share of its payout from its single best contest">${Math.round(st.jackpot*100)}% from 1 contest</span>` : '';
+const methName = m => ({robust:'ROI without the best slate', slates:'slates beating the defaults', roi:'plain ROI'})[m] || m;
+const jackTag = st => st.jackpot >= 0.5 && st.pay > st.cost ? ` <span class="tag warn" title="Share of its payout from its single best slate">${Math.round(st.jackpot*100)}% from 1 slate</span>` : '';
 const cpy = st => st && st.avgCopies!=null ? st.avgCopies.toFixed(1) : '–', hvy = st => st && st.heavyShare!=null ? Math.round(st.heavyShare*100)+'%' : '–';
 const p0 = v => v==null || !isFinite(v) ? '-' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
 function saveFile(text, name, type){
@@ -361,14 +361,14 @@ function sbView(R, site, size, meth, mode){
   const base = R.results.find(x=>!x.c.pred && !x.c.sal), any = base ? keep(base.rows) : [];
   // reference: your real entries when you played every contest in view, else the top lineups by projection (no limit)
   const played = any.length && any.every(x=>x.played && x.played.n), projBase = R.results.find(x=>!x.c.pred && !x.c.sal && x.c.metric==='Proj Score') || base;
-  const refRows = played ? any.map(x=>({...x, picker: x.played})) : keep(projBase.rows), youAgg = BC.slateAgg(refRows), you = BC.aggStats(youAgg, youAgg);
+  const refRows = played ? any.map(x=>({...x, picker: x.played})) : keep(projBase.rows), youAgg = BC.slateAgg(refRows), you = BC.aggStats(youAgg, youAgg, null, true);
   const refName = played ? 'your real entries' : 'top lineups by projection (no limit)', refShort = played ? 'you' : 'proj';
   const all = R.results.map(Q=>{ const rows = keep(Q.rows), agg = BC.slateAgg(rows); let p = 0, pb = 0; for(const x of rows){ p += x.picker.proj||0; pb += x.picker.projBest||0; }
-    return {c: Q.c, rows, agg, st: Object.assign(BC.aggStats(agg, youAgg), {projLoss: pb ? 1 - p/pb : null})}; });
+    return {c: Q.c, rows, agg, st: Object.assign(BC.aggStats(agg, youAgg, null, true), {projLoss: pb ? 1 - p/pb : null})}; });
   const sc = c => BC.scoreOf(c.st, meth); all.sort((a,b)=>sc(b)-sc(a));
   const real = all.filter(c=>c.c.pred!=='real'); // what you could actually play (no hindsight)
-  const H = BC.holdout(real, youAgg, meth, null);
-  const limited = real.filter(c=>c.c.pred || c.c.sal), H2 = BC.holdout(limited, youAgg, meth, null);
+  const H = BC.holdout(real, youAgg, meth, null, true);
+  const limited = real.filter(c=>c.c.pred || c.c.sal), H2 = BC.holdout(limited, youAgg, meth, null, true);
   return {site, size, meth, any, you, youAgg, refRows, all, real, limited, H, H2, played, refName, refShort};
 }
 const limSort = (a,b)=>((a.c.sal?1:0)-(b.c.sal?1:0)) || ((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit);
@@ -398,16 +398,16 @@ function sbBoth(R, site, size, meth){
   const pick = (V, id) => V.all.find(c=>keyOf(c.c)===id);
   // forward test: the rule only on slates from the day it was adopted, against the reference on the same slates
   const fwd = (V, c, since) => { if(!c) return null; const on = x => String(x.slate).slice(0, 10) >= since, rows = c.rows.filter(on); if(!rows.length) return {slates: 0};
-    const ref = BC.slateAgg(V.refRows.filter(on)); return {slates: new Set(rows.map(x=>x.slate)).size, st: BC.aggStats(BC.slateAgg(rows), ref), ref: BC.aggStats(ref, ref)}; };
+    const ref = BC.slateAgg(V.refRows.filter(on)); return {slates: new Set(rows.map(x=>x.slate)).size, st: BC.aggStats(BC.slateAgg(rows), ref, null, true), ref: BC.aggStats(ref, ref, null, true)}; };
   const picker = pickerRules(R.sport).filter(([g])=>size==='all' || size===g).map(([g, id, label, since])=>{ const a = pick(Va, id), b = pick(Vb, id);
     return {label, since, a, b, ra: ra.get(id), rb: rb.get(id), fa: fwd(Va, a, since), fb: fwd(Vb, b, since)}; }).filter(x=>x.a || x.b);
-  // the bar for changing a rule (2026-12-12, to keep from overfitting): beats the reference without its best contest in
+  // the bar for changing a rule (2026-12-12, to keep from overfitting): beats the reference without its best slate in
   // BOTH modes, beats it on more than half the slates in both, no more than half its payout from one contest, and the
   // group's holdout beats the reference in both modes
   const gate = x => { const f = [];
     if(!(x.a.st.trim > Va.you.trim && x.b.st.trim > Vb.you.trim)) f.push('w/o best');
     if(!(x.a.st.slatesBeat*2 > x.a.st.slatesOf && x.b.st.slatesBeat*2 > x.b.st.slatesOf)) f.push('slates');
-    if(x.a.st.jackpot > 0.5 || x.b.st.jackpot > 0.5) f.push('1 contest');
+    if(x.a.st.jackpot > 0.5 || x.b.st.jackpot > 0.5) f.push('1 slate');
     if(x.a.st.slatesOf < GATE_SLATES) f.push(`under ${GATE_SLATES} slates`);
     if(!(Va.H2.slates>=2 && Vb.H2.slates>=2 && Va.H2.roi > Va.H2.def.roi && Vb.H2.roi > Vb.H2.def.roi)) f.push('holdout');
     return f; };
@@ -415,7 +415,7 @@ function sbBoth(R, site, size, meth){
   return {Va, Vb, both, picker, n: Va.real.length};
 }
 const GATE_SLATES = 10; // fewer slates than this can't pass, however good they look
-const fwdTxt = p => { const f = (x, m) => !x || !x.slates ? `${m}: no slates yet` : `${m}: w/o best ${p0(x.st.trim)} vs ref ${p0(x.ref.trim)}, ROI ${p0(x.st.roi)} vs ${p0(x.ref.roi)}, top1 ${x.st.top1}, beat ref ${x.st.slatesBeat}/${x.st.slatesOf} (${x.slates} slate${x.slates===1?'':'s'})`;
+const fwdTxt = p => { const f = (x, m) => !x || !x.slates ? `${m}: no slates yet` : `${m}: w/o best ${p0(x.st.trim)} vs ref ${p0(x.ref.trim)}, ROI ${p0(x.st.roi)} vs ${p0(x.ref.roi)}, top1 ${x.st.top1} on ${x.st.top1Slates} slates, beat ref ${x.st.slatesBeat}/${x.st.slatesOf} (${x.slates} slate${x.slates===1?'':'s'})`;
   return f(p.fa, 'yours')+' | '+f(p.fb, 'max'); };
 const keyOf = c => `${c.metric}|${c.pred||'-'}|${c.limit==null || isNaN(c.limit) ? '' : c.limit}|${c.sal ? 's' : ''}`;
 function bothHtml(R, site, size, meth){
@@ -424,11 +424,11 @@ function bothHtml(R, site, size, meth){
   const head = `<thead><tr><th>Setting</th><th class="n" title="Rank among ${B.n.toLocaleString()} settings in each mode">Rank (yours / max)</th><th class="n">Your entries: ROI w/o best</th><th class="n">Top 1%</th><th class="n">Copies</th><th class="n">Contest max: ROI w/o best</th><th class="n">Top 1%</th><th class="n">Copies</th></tr></thead>`;
   const ref = `<tr class="muted"><td>Reference (${esc(B.Va.refShort)} / ${esc(B.Vb.refShort)})</td><td class="n">–</td>${st({st: B.Va.you})}${st({st: B.Vb.you})}</tr>`;
   return `<h3 style="margin-top:16px">Leads in both modes <span class="muted tiny" style="font-weight:400">your entries and contest max entries, ranked by the worse of the two ranks</span></h3>
-    <div class="tw"><table>${head}<tbody>${B.both.slice(0, 12).map(x=>`<tr><td>${esc(comboTxt(x.c, L))} ${x.fails.length ? `<span class="tiny muted" title="Fails the bar for a rule change">fails: ${esc(x.fails.join(', '))}</span>` : '<span class="tag good" title="Beats the reference without its best contest in both modes, on more than half the slates in both, not from one contest, and the holdout beats the reference in both">passes</span>'}</td><td class="n">${x.ra} / ${x.rb}</td>${st(x.a)}${st(x.b)}</tr>`).join('')}
+    <div class="tw"><table>${head}<tbody>${B.both.slice(0, 12).map(x=>`<tr><td>${esc(comboTxt(x.c, L))} ${x.fails.length ? `<span class="tiny muted" title="Fails the bar for a rule change">fails: ${esc(x.fails.join(', '))}</span>` : '<span class="tag good" title="At least 10 slates, beats the reference without its best slate in both modes, on more than half the slates in both, not from one slate, and the holdout beats the reference in both">passes</span>'}</td><td class="n">${x.ra} / ${x.rb}</td>${st(x.a)}${st(x.b)}</tr>`).join('')}
     ${B.picker.map(p=>`<tr><td><i>${esc(p.label)}</i></td><td class="n">${p.ra ? p.ra.i : '–'} / ${p.rb ? p.rb.i : '–'}</td>${st(p.a)}${st(p.b)}</tr>`).join('')}${ref}</tbody></table></div>
     ${B.picker.map(p=>`<div class="small" style="margin-top:4px"><b>Forward test</b>, <i>${esc(p.label)}</i>, slates since ${esc(p.since)}: ${fwdTxt(p)}</div>`).join('')}
     <div class="small" style="margin-top:4px">Holdout (low-dupe settings): your entries <b class="${cls(B.Va.H2.roi)}">${pct(B.Va.H2.roi)}</b> vs ${pct(B.Va.H2.def.roi)} · contest max <b class="${cls(B.Vb.H2.roi)}">${pct(B.Vb.H2.roi)}</b> vs ${pct(B.Vb.H2.def.roi)}.</div>
-    <div class="note">A setting that leads in only one mode usually rides a few big finishes; one near the top of both is the one to trust. <b>passes</b> = the bar for changing a rule: at least 10 slates, beats the reference without its best contest in both modes, on more than half the slates in both, no more than half its payout from one contest, and the holdout beats the reference in both. Forward test = the Picker rule only on slates from the day it was adopted, so it's never judged on the slates it was picked from. The tables below show one mode at a time (Tables for).</div>`;
+    <div class="note">A setting that leads in only one mode usually rides a few big finishes; one near the top of both is the one to trust. <b>passes</b> = the bar for changing a rule: at least 10 slates, beats the reference without its best slate in both modes, on more than half the slates in both, no more than half its payout from one slate, and the holdout beats the reference in both. Every slate counts once: ROI is the average of the slates' ROIs, however many contests a slate has, because contests on one slate rise and fall together. Forward test = the Picker rule only on slates from the day it was adopted, so it's never judged on the slates it was picked from. The tables below show one mode at a time (Tables for).</div>`;
 }
 function renderSb(){
   if(!SBR) return;
@@ -440,7 +440,7 @@ function renderSb(){
   const nSl = new Set(V.any.map(x=>x.slate)).size, top = V.limited[0];
   const free = top && V.real.find(c=>!c.c.pred && !c.c.sal && c.c.metric===top.c.metric);
   let h = `<div class="verdict ${V.H2.slates>=2 && V.H2.roi > V.H2.def.roi ? 'switch' : 'keep'}"><div class="vh">${esc(R.sport)} showdown, ${V.any.length} contest${V.any.length===1?'':'s'} on ${nSl} slate${nSl===1?'':'s'}</div><ul>`;
-  if(top) h += `<li>Best low-dupe setting: <b>${esc(comboTxt(top.c, L))}</b>: ${pct(top.st.roi)} ROI (${pct(top.st.trim)} without its best contest), ${cpy(top.st)} copies per lineup, ${lossTxt(top.st)} projection given up.${free ? ` The same column with no limit: ${pct(free.st.roi)} ROI, ${cpy(free.st)} copies.` : ''} ${V.played ? 'You' : 'Top by projection'}: ${pct(V.you.roi)}, ${cpy(V.you)} copies.</li>`;
+  if(top) h += `<li>Best low-dupe setting: <b>${esc(comboTxt(top.c, L))}</b>: ${pct(top.st.roi)} ROI (${pct(top.st.trim)} without its best slate), ${cpy(top.st)} copies per lineup, ${lossTxt(top.st)} projection given up.${free ? ` The same column with no limit: ${pct(free.st.roi)} ROI, ${cpy(free.st)} copies.` : ''} ${V.played ? 'You' : 'Top by projection'}: ${pct(V.you.roi)}, ${cpy(V.you)} copies.</li>`;
   h += `<li>${V.H2.slates < 2 ? 'Needs 2 or more slates for the holdout check.' : `Holdout (choose the best low-dupe setting on the other slates, play it on the slate left out): <b class="${cls(V.H2.roi)}">${pct(V.H2.roi)}</b> vs <b class="${cls(V.H2.def.roi)}">${pct(V.H2.def.roi)}</b> for ${esc(V.refName)}, better on ${V.H2.beat} of ${V.H2.of} slates.`}</li></ul></div>`;
   if(nSl < 10) h += `<div class="note warn">Only ${nSl} slate${nSl===1?'':'s'}: one big finish can decide these rankings. Give it 10+ slates before trusting a switch.</div>`;
   // 1. can we see the dupes coming?
@@ -522,7 +522,7 @@ function groupText(Gv, size, n){
 }
 // Copy results for a both-modes run: per group, references and holdouts in each mode, the settings that lead in both, the Picker rules, each mode's top 5
 function bothText(R, groups, meth, out, short){
-  const L = R.labels, sh = st => st ? `w/o best ${p0(st.trim)}, ROI ${p0(st.roi)}, top1 ${st.top1}, copies ${cpy(st)}, beat ${st.slatesBeat}/${st.slatesOf}` : '-';
+  const L = R.labels, sh = st => st ? `w/o best ${p0(st.trim)}, ROI ${p0(st.roi)}, top1 ${st.top1} on ${st.top1Slates} slates, copies ${cpy(st)}, beat ${st.slatesBeat}/${st.slatesOf}` : '-';
   const nAll = sbView(R, 'all', 'all', meth, 'entries').any.length;
   for(const [site, size] of groups){ const B = sbBoth(R, site, size, meth); if(!B.Va.any.length) continue;
     const tag = `${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size}`;
@@ -540,8 +540,8 @@ function bothText(R, groups, meth, out, short){
 // short = only what a verdict needs (no slate list, no per-group calibration/patterns/correlations, overall tables cut to 8 rows)
 function sbText(short){
   const R = SBR, L = R.labels, out = [], meth = $('sbRank').value;
-  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ref ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}, proj given up ${lossTxt(st)}`;
-  out.push(`SABERSIM DUPE STUDY ${R.sport} SHOWDOWN | lineups: ${R.modes.length > 1 ? 'BOTH your entries ('+SB_UNPLAYED+' where you did not play) and contest max entries' : R.mode==='max'?'contest max entries':'your entries ('+SB_UNPLAYED+' where you did not play)'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
+  const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ref ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1} on ${st.top1Slates} slates, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}, proj given up ${lossTxt(st)}`;
+  out.push(`SABERSIM DUPE STUDY ${R.sport} SHOWDOWN | lineups: ${R.modes.length > 1 ? 'BOTH your entries ('+SB_UNPLAYED+' where you did not play) and contest max entries' : R.mode==='max'?'contest max entries':'your entries ('+SB_UNPLAYED+' where you did not play)'} | ranking: ${meth} | every slate counts once (ROI = mean of slate ROIs) | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${R.items} slates, ${R.contests} contests. Predictors on every slate: ${R.preds.join(', ')}. Columns: ${R.metrics.map(m=>sbMetricName(m, L)).join(', ')}.`);
   if(short) out.push(`SHORT VERSION. Slates: ${R.slateList.length}, ${R.slateList[0] ? R.slateList.map(x=>x.date).sort()[0] : ''} to ${R.slateList[0] ? R.slateList.map(x=>x.date).sort().pop() : ''}, ${R.slateList.filter(x=>!x.own).length} without projections.`);
   else out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
