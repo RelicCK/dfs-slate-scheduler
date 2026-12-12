@@ -185,7 +185,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/backtest-core.js?v=32"></script>
-<script src="js/sb-picker-core.js?v=12"></script>
+<script src="js/sb-picker-core.js?v=13"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
@@ -213,7 +213,7 @@ const group = () => $('rGroup').value || 'small';
 function sportRules(){ const x = loadRules()[sport()]; if(!x) return {}; return SP.GROUPS.some(g=>x[g] && typeof x[g]==='object') ? x : {small: x}; }
 const rulesNow = () => Object.fromEntries(SP.GROUPS.map(g=>[g, SP.ruleFor(sportRules(), g, sport())]));
 const ruleNow = () => rulesNow()[group()];
-function saveRule(r){ const all = loadRules(), x = sportRules(); x[group()] = r; all[sport()] = x; localStorage.setItem(RULES_KEY, JSON.stringify(all)); }
+function saveRule(r){ const all = loadRules(), x = sportRules(); x[group()] = Object.assign({}, r, {since: new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York'}).format(new Date())}); // forward test starts the day it's saved all[sport()] = x; localStorage.setItem(RULES_KEY, JSON.stringify(all)); }
 const RULE_WHY = {
   small: 'From the NBA showdown Dupe study (27 slates, Dec 11): Geomean ownership highest first, ownership-predicted copies ≤ 1, salary top 30%. In small multi-entry contests it made +46% ROI (+28% without its best contest) with your entry counts and +77% (+24%) at max entries.',
   large: 'From the same study: in large GPPs the ≤ 1 copies limit lost 55-70%, while no copies limit + salary top 30% was the best or near best (+35% ROI, +16% without its best contest, with your entry counts). Ranked by Geomean ownership highest first.',
