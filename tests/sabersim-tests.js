@@ -76,6 +76,9 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
   const gc = g2.contests[0];
   const bk = SP.pickContest(Sx, {...Cn, n:2}, {metric:'Proj Score', pred:'off', salTop:0, brkO:3});
   t('picker: skip top high-owned pairs runs and still fills', bk.picks.length===2, bk.notes);
+  const bl = SP.pickContest(Sx, {...Cn, n:2}, {metric:'Proj Score', pred:'off', salTop:0, brkL:20});
+  t('picker: skip top pairs by lift runs and still fills', bl.picks.length===2 && SP.DEFAULTS.brkL===0, bl.notes);
+  t('study: by-lift / high-owned values go to 20', require('../js/backtest-core.js').SB_BREAK_K.join()==='3,5,10,15,20');
   t('picker groups: each contest carries its group and rule', SP.GROUPS.includes(gc.group) && gc.rule.metric==='Proj Score' && gc.res.picks.length>0, gc.group); }
 { // player pairs
   const L = [['a','b','c'],['a','b','d'],['a','b','e'],['c','d','e'],['a','c','e'],['b','d','c']];
