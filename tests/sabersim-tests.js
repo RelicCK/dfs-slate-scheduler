@@ -71,7 +71,7 @@ t('names from SaberSim projections', SB.projNames('DFS ID,Name,Pos,My Own\n111,J
   t('picker groups: per-size rules over size defaults; a flat rule applies everywhere', gr.metric==='Proj Score' && gr.pred==='off' && gr.salTop===30 && gs.pred==='off' && gs.salTop===0 && flat.limit===3 && flat.pred==='own');
   const e0 = ['small','large','se'].map(g=>SP.ruleFor({}, g, 'NBA')), n0 = SP.ruleFor({}, 'small', 'NFL'), nS = SP.ruleFor({small:{pred:'own', limit:2}}, 'small', 'NFL');
   t('picker groups: nothing saved -> each size uses its own default (large/SE no limit)', e0[0].pred==='own' && e0[1].pred==='off' && e0[2].pred==='off' && e0[2].salTop===0, e0.map(r=>r.pred));
-  t('picker groups: NFL small defaults to no copies limit; a saved rule still wins', n0.pred==='off' && n0.salTop===30 && nS.pred==='own' && nS.limit===2);
+  t('picker groups: NFL small defaults to no copies limit + skip top 15 by lift; large too; SE and NBA not; a saved rule still wins', n0.pred==='off' && n0.salTop===30 && n0.brkL===15 && SP.ruleFor({}, 'large', 'NFL').brkL===15 && SP.ruleFor({}, 'se', 'NFL').brkL===0 && SP.ruleFor({}, 'small', 'NBA').brkL===0 && nS.pred==='own' && nS.limit===2);
   const g2 = SP.pickAll(Sx, {small:{metric:'Proj Score', pred:'off', salTop:0}, large:{metric:'Proj Score', pred:'off', salTop:0}, se:{metric:'Proj Score', pred:'off', salTop:0}}, {});
   const gc = g2.contests[0];
   const bk = SP.pickContest(Sx, {...Cn, n:2}, {metric:'Proj Score', pred:'off', salTop:0, brkO:3});
