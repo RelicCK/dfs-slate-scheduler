@@ -37,17 +37,18 @@ const grp = {c:{
   '4':['$3 small', 3, 1200, 0, 20, 3000, 1], '5':['$5 small', 5, 800, 0, 20, 3000, 1], '6':['$100 small', 100, 300, 0, 3, 2e4, 1],
   '7':['$4 SE', 4, 2000, 0, 1, 6000, 1], '8':['$25 SE', 25, 500, 0, 1, 1e4, 1], '9':['not guaranteed', 5, 900, 0, 20, 3000, 0], '10':['mine', 5, 4000, 0, 20, 1e4, 1]}};
 let px = L.pickExtras(grp, ['10'], ['$5','$5','$3']);
-t('extras: biggest under 150k, large near fee, two small near fee, SE near fee', px.map(c=>c.id).join()==='2,3,5,4,7', px.map(c=>c.id));
-t('extras: skip yours and non-guaranteed', !px.some(c=>c.id==='10' || c.id==='9' || c.id==='1'));
+t('extras: every guaranteed $3-$100 contest with $5K+ prizes, biggest prize first', px.map(c=>c.id).join()==='1,2,3,6,8,7', px.map(c=>c.id));
+t('extras: skip yours, non-guaranteed, over $100 fee... and under $5K prizes', !px.some(c=>['10','9','4','5'].includes(c.id)));
 t('extras: no lobby group gives none', L.pickExtras(null, [], []).length===0);
 t('extras: n caps the count', L.pickExtras(grp, ['10'], ['$5'], 2).length===2);
+t('extras: over $100 entry fee left out', L.pickExtras({c:{'1':['Big', 150, 500, 0, 3, 1e5, 1]}}, [], []).length===0);
 // cash-style contests and fees under $3 are never extras (person, 2026-12-08)
 { const g2 = {c:{...grp.c, '11':['NFL Showdown $4K Super Booster [Top 40 Win $100] (DAL @ SEA)', 4, 1189, 0, 20, 4000, 1],
     '12':['NBA $5 Double Up', 5, 900, 0, 20, 4000, 1], '13':['NBA $3 50/50', 3, 900, 0, 1, 2500, 1], '14':['NBA $5 3x Multiplier', 5, 600, 0, 20, 2500, 1],
     '15':['NBA $0.25 Quarter Jukebox', 0.25, 50000, 0, 150, 1e4, 1], '16':['NBA $1 Dime', 1, 900, 0, 20, 800, 1]}};
   const ids = L.pickExtras(g2, ['10'], ['$5'], 20).map(c=>c.id);
   t('extras: no Boosters, double ups, 50/50s, multipliers', !ids.some(id=>['11','12','13','14'].includes(id)), ids);
-  t('extras: no entry fee under $3', !ids.some(id=>['15','16'].includes(id)) && ids.includes('4'), ids);
+  t('extras: no entry fee under $3', !ids.some(id=>['15','16'].includes(id)) && ids.includes('7'), ids);
   t('cash names', L.isCash('NFL $4K Super Booster') && L.isCash('$10 Double-Up') && L.isCash('NBA 5x Booster') && !L.isCash('NBA $50K Shot [20 Entry Max]') && !L.isCash('NFL $150K Milly Maker'));
   const recs = {a:{key:'a', site:'DK', date:'2026-12-07', extrasAt: 5, updatedAt: 1, contests:{
       '10':{id:'10', name:'NBA $3 50/50', fee:'$3', entries:['e1']},
@@ -94,4 +95,12 @@ t('extras: n caps the count', L.pickExtras(grp, ['10'], ['$5'], 2).length===2);
 { const head = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,,Proj Score,Ownership,Salary,Sim Optimals,Geomean,Saber Score\n', row = '1,2,3,4,5,6,,90,100,50000,1,2,3\n';
   t('SaberSim row count (blank lines skipped)', L.sbRowCount(head+row.repeat(33)+'\n,,,\n')===33);
   t('a few hundred lineups = played, 5,000 = pool', L.sbRowCount(head+row.repeat(33)) <= L.SB_PLAYED_MAX && L.sbRowCount(head+row.repeat(5000)) > L.SB_PLAYED_MAX); }
-console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
+
+// slates picked under the old 5-per-slate rule get the rest once (keeping what they have)
+{ store.ledger = JSON.stringify({slates:{s:{key:'s', site:'DK', date:'2026-12-11', extrasAt: 5, updatedAt: 1, contests:{
+    '10':{id:'10', name:'mine', fee:'$5', entries:['e1']}, '3':{id:'3', name:'$5 GPP', fee:'$5', entries:[], extra:{size:40000}, result:{hash:'h'}}}}}, deleted:{}, files:{}});
+  global.fetch = async url => ({ok:true, json: async ()=>(/2026-12-11/.test(url) ? {dg:{'1': grp}} : {dg:{}})});
+  L.addExtras('2026-12-12').then(n=>{ const r = L.load().slates.s;
+    t('re-pick adds the missing ones and keeps the old', n===5 && r.extrasV===2 && r.contests['3'].result && Object.keys(r.contests).sort().join()==='1,10,2,3,6,7,8', Object.keys(r.contests));
+    return L.addExtras('2026-12-12'); }).then(n=>{ t('re-pick runs once', n===0, n); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0); });
+}
