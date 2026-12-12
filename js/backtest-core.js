@@ -459,7 +459,7 @@ function sbPairCheck(P, real, top, pp, FP, accs){
    {calib: {own|sim: [{n, sum, le5, ge10}] per SB_BUCKETS}, rho: {column: [per contest]}, by: {single|small|large: {calib, rho}}, combos: Map(id -> rows), preds: Set, simNames}
    combo id = metric|pred|limit|sal ('-' / '' for no limit, 's' for salary top 30%); each row {slate, key, C, played, picker} with picker.proj / .projBest
    (summed projections of the picks and of the top n by projection) for the cost of the limit. */
-function sbDupeStudy(S, contests, slateKey, nOf, metrics){
+function sbDupeStudy(S, contests, slateKey, nOf, metrics, combosOnly){
   const proj = SB.metricValues(S.sb, 'Proj Score'), out = {calib:{}, rho:{}, by:{}, combos: new Map(), preds: new Set(), simNames: new Set()};
   const top = S._top || (S._top = sbSorted(S, 'Proj Score').slice(0, SB_CALIB_TOP).map(r=>r.i));
   const add = (id, row) => { let a = out.combos.get(id); if(!a) out.combos.set(id, a = []); a.push(row); };
@@ -468,6 +468,7 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics){
     const P = sbPreds(S, C), real = P.real; if(P.simName) out.simNames.add(P.simName);
     // also kept per contest size (single / small / large) so each group can be judged on its own
     const g = out.by[sizeOf(C)] || (out.by[sizeOf(C)] = {calib:{}, rho:{}});
+    if(!combosOnly){ // calibration, pairs and correlations don't depend on how many lineups are played
     // pairs: hindsight field estimates, how far each estimate misses, the best pair weight, pool vs field lift
     const FP = sbFieldPreds(S, C); if(FP){ P.fieldI = FP.fieldI; P.fieldP = FP.fieldP; }
     sbPairCheck(P, real, top, pp, FP, [out.pairs || (out.pairs = sbPairAcc()), g.pairs || (g.pairs = sbPairAcc())]);
@@ -481,6 +482,8 @@ function sbDupeStudy(S, contests, slateKey, nOf, metrics){
     const cols = S.metrics.filter(m=>mkey(m)).map(m=>[m.label, SB.metricValues(S.sb, mkey(m))]).concat(S.sb.cols.Salary ? [['Salary', S.sb.cols.Salary]] : [], P.own ? [['Predicted copies (ownership)', P.own]] : [], P.ownP ? [['Predicted copies (ownership, pair-aware)', P.ownP]] : [], P.sim ? [['SaberSim Sim Dupes', P.sim]] : [],
         P.fieldI ? [['Hindsight: real field ownership', P.fieldI]] : [], P.fieldP ? [['Hindsight: real field ownership + real pairs', P.fieldP]] : []);
     for(const [name, v] of cols){ const r = SB.spearman(sub(v), realT); if(r!=null) for(const o of [out.rho, g.rho]) (o[name] || (o[name] = [])).push(r); }
+    }
+    const cc = sbContestCols(S, C);
     const n = nOf(C); if(!(n>0)) continue;
     const bestProj = sbSorted(S, 'Proj Score').slice(0, n).reduce((s,r)=>s+(proj[r.i]||0), 0);
     const salTop = S._salTop || (S._salTop = S.sb.cols.Salary ? Uint8Array.from(sbPctl(S.sb.cols.Salary), x=>x >= 100-SB_SAL_TOP ? 1 : 0) : null);

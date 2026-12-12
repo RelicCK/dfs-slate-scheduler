@@ -156,8 +156,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="small">Sport <select id="sbSport"></select></label>
       <label class="small">Site <select id="sbSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
       <label class="small">Contest size <select id="sbSize"><option value="all">All contests</option><option value="single">Single entry</option><option value="small">Small multi-entry (under 5,000 entries)</option><option value="large">Large GPP (5,000+ entries)</option></select></label>
-      <label class="small">Lineups per contest <select id="sbMode"><option value="entries">Your entries (20 where you didn't play)</option><option value="max">Contest max entries</option></select></label>
+      <label class="small">Lineups per contest <select id="sbMode"><option value="both">Both: your entries and contest max</option><option value="entries">Your entries (20 where you didn't play)</option><option value="max">Contest max entries</option></select></label>
       <label class="small">Rank by <select id="sbRank"><option value="robust">ROI without its best contest</option><option value="slates">Slates beating you</option><option value="roi">Plain ROI</option></select></label>
+      <label class="small" id="sbShowL" hidden>Tables for <select id="sbShow"><option value="entries">Your entries</option><option value="max">Contest max entries</option></select></label>
       <button class="primary" id="sbRun">Analyze</button>
     </div>
     <div class="prog" id="sbprog" hidden><i></i></div>
@@ -172,7 +173,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=5"></script>
 <script src="js/ledger.js?v=21"></script>
-<script src="js/backtest-core.js?v=28"></script>
+<script src="js/backtest-core.js?v=29"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -252,9 +253,11 @@ $('sbRun').onclick = async ()=>{
     if(!items.length){ $('sbmsg').textContent = 'No '+sport+' showdown slates with a SaberSim pool and standings yet.'; $('sbout').innerHTML = ''; return; }
     const labels = {}, cnt = new Map(); for(const it of items) for(const m of it.S.metrics){ labels[m.key] = m.label; cnt.set(m.key, (cnt.get(m.key)||0)+1); }
     const metrics = [...cnt].filter(([, n])=>n===items.length).map(([k])=>k);
-    // contests you didn't enter: the contest max in max mode, else SB_UNPLAYED lineups
-    const nOf = C => mode==='max' ? C.maxN : C.entries > 0 ? C.entries : Math.min(SB_UNPLAYED, C.maxN||SB_UNPLAYED);
-    const combos = new Map(), calib = {}, rho = {}, predSlates = {own:0, sim:0}, simNames = new Set(), dl = [];
+    // contests you didn't enter: the contest max in max mode, else SB_UNPLAYED lineups; "both" runs the two modes
+    const modes = mode==='both' ? ['entries','max'] : [mode];
+    const nOfM = m => C => m==='max' ? C.maxN : C.entries > 0 ? C.entries : Math.min(SB_UNPLAYED, C.maxN||SB_UNPLAYED);
+    const combosBy = Object.fromEntries(modes.map(m=>[m, new Map()]));
+    const calib = {}, rho = {}, predSlates = {own:0, sim:0}, simNames = new Set(), dl = [];
     const grp = {}; // per site|size (size 'all' only for patterns): calib, rho, pat
     const G = k => grp[k] || (grp[k] = {calib:{}, rho:{}, pairs: BC.sbPairAcc(), pat:{counts:{lowWin:0, highWin:0, lowRest:0, highRest:0}, cols:{}, slates:0}});
     const addPat = (pat, P) => { pat.slates++; for(const g of BC.SB_GROUPS) pat.counts[g] += P.counts[g];
@@ -264,7 +267,8 @@ $('sbRun').onclick = async ()=>{
     const addCalib = (to, from) => { for(const [k, b] of Object.entries(from)){ const a = to[k] || (to[k] = b.map(()=>({n:0, sum:0, le5:0, ge10:0}))); b.forEach((q,j)=>{ a[j].n += q.n; a[j].sum += q.sum; a[j].le5 += q.le5; a[j].ge10 += q.ge10; }); } };
     const addRho = (to, from) => { for(const [k, v] of Object.entries(from)) (to[k] || (to[k] = [])).push(...v); };
     for(let i=0;i<items.length;i++){ const it = items[i]; say(`Checking every lineup's copies on ${it.r.label} (${i+1} of ${items.length})…`, 0.3+0.68*i/items.length); await tick();
-      const st = BC.sbDupeStudy(it.S, it.cs, it.key, nOf, metrics);
+      const st = BC.sbDupeStudy(it.S, it.cs, it.key, nOfM(modes[0]), metrics);
+      const sts = {[modes[0]]: st}; for(const m of modes.slice(1)){ await tick(); sts[m] = BC.sbDupeStudy(it.S, it.cs, it.key, nOfM(m), metrics, true); }
       // patterns: the slate's biggest contest (all sizes), and its biggest contest of each size
       const site = it.r.site||'DK', bigOf = cs => cs.reduce((a,b)=>b.std.entries.length > a.std.entries.length ? b : a), pc = new Map();
       const patOf = C => { if(!pc.has(C)) pc.set(C, BC.sbPatterns(it.S, C)); return pc.get(C); };
@@ -273,12 +277,14 @@ $('sbRun').onclick = async ()=>{
       for(const [g, b] of Object.entries(st.by)){ addCalib(G(site+'|'+g).calib, b.calib); addRho(G(site+'|'+g).rho, b.rho); if(b.pairs) addPairs(G(site+'|'+g).pairs, b.pairs); }
       for(const k of st.preds) predSlates[k]++; for(const n of st.simNames) simNames.add(n);
       addCalib(calib, st.calib); addRho(rho, st.rho);
-      for(const [id, rows] of st.combos){ const a = combos.get(id) || []; for(const x of rows) a.push({...x, site: it.r.site||'DK', size: BC.sizeOf(x.C)}); combos.set(id, a); }
+      for(const m of modes){ const combos = combosBy[m]; for(const [id, rows] of sts[m].combos){ const a = combos.get(id) || []; for(const x of rows) a.push({...x, site: it.r.site||'DK', size: BC.sizeOf(x.C)}); combos.set(id, a); } }
     }
     // a predictor counts only when every slate has it (so its rows cover the same contests)
     const preds = ['own','sim'].filter(k=>predSlates[k]===items.length).concat(['real']);
-    const results = [...combos].map(([id, rows])=>({c: BC.sbComboOf(id), rows})).filter(x=>!x.c.pred || BC.SB_PRED_BASE[x.c.pred]===null || preds.includes(BC.SB_PRED_BASE[x.c.pred]));
-    SBR = {sport, mode, items: items.length, slateList: items.map(it=>({date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, results, calib, rho, preds, predSlates, simNames: [...simNames], notes, grp, dl,
+    const resultsBy = Object.fromEntries(modes.map(m=>[m, [...combosBy[m]].map(([id, rows])=>({id, c: BC.sbComboOf(id), rows})).filter(x=>!x.c.pred || BC.SB_PRED_BASE[x.c.pred]===null || preds.includes(BC.SB_PRED_BASE[x.c.pred]))]));
+    const results = resultsBy[modes[0]];
+    $('sbShowL').hidden = modes.length < 2; $('sbShow').value = modes[0];
+    SBR = {sport, mode, modes, resultsBy, items: items.length, slateList: items.map(it=>({date: it.r.date, site: it.r.site, label: it.r.label, own: !!it.S.own})), metrics, labels, results, calib, rho, preds, predSlates, simNames: [...simNames], notes, grp, dl,
       contests: items.reduce((n, it)=>n+it.cs.length, 0)};
     say('', 1); renderSb();
   }catch(err){ console.error(err); $('sbmsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; }
@@ -331,7 +337,8 @@ function sbGroup(R, site, size){
 }
 const SIZE_NAME = {all: 'all contest sizes', single: 'single entry', small: 'small multi-entry (under 5,000)', large: 'large GPP (5,000+)'};
 // the study limited to a site / contest size; reference = your real entries
-function sbView(R, site, size, meth){
+function sbView(R, site, size, meth, mode){
+  R = Object.assign({}, R, {results: R.resultsBy[mode || (R.modes.length > 1 ? $('sbShow').value : R.modes[0])]});
   const keep = rows => rows.filter(x=>(site==='all' || x.site===site) && (size==='all' || x.size===size));
   const base = R.results.find(x=>!x.c.pred && !x.c.sal), any = base ? keep(base.rows) : [];
   // reference: your real entries when you played every contest in view, else the top lineups by projection (no limit)
@@ -348,6 +355,30 @@ function sbView(R, site, size, meth){
 }
 const limSort = (a,b)=>((a.c.sal?1:0)-(b.c.sal?1:0)) || ((a.c.pred?1:0)-(b.c.pred?1:0)) || String(a.c.pred).localeCompare(String(b.c.pred)) || (b.c.limit-a.c.limit);
 const lossTxt = st => st.projLoss==null ? '–' : (st.projLoss*100).toFixed(1)+'%';
+/* Both modes: each playable setting's rank in your-entries mode and in contest-max mode; the robust ones lead in
+   both (sorted by the worse of the two ranks). Also the SaberSim Picker's default rule per contest size. */
+const MODE_NAME = {entries: 'your entries', max: 'contest max'};
+const PICKER_RULES = [['small', 'Geomean^|own|1|s', 'Picker small rule: Geomean ↑, own-pred ≤ 1, salary top 30%'], ['large', 'Geomean^|-||s', 'Picker large rule: Geomean ↑, no limit, salary top 30%'], ['single', 'Geomean^|-||', 'Picker single-entry rule: Geomean ↑, no limit']];
+function sbBoth(R, site, size, meth){
+  const Va = sbView(R, site, size, meth, 'entries'), Vb = sbView(R, site, size, meth, 'max');
+  const ra = new Map(Va.real.map((c, i)=>[keyOf(c.c), {i: i+1, c}])), rb = new Map(Vb.real.map((c, i)=>[keyOf(c.c), {i: i+1, c}]));
+  const both = [...ra].filter(([k])=>rb.has(k)).map(([k, a])=>({k, c: a.c.c, a: a.c, b: rb.get(k).c, ra: a.i, rb: rb.get(k).i, worst: Math.max(a.i, rb.get(k).i)})).sort((x, y)=>x.worst-y.worst || (x.ra+x.rb)-(y.ra+y.rb));
+  const pick = (V, id) => V.all.find(c=>keyOf(c.c)===id);
+  const picker = PICKER_RULES.filter(([g])=>size==='all' || size===g).map(([g, id, label])=>({label, a: pick(Va, id), b: pick(Vb, id), ra: ra.get(id), rb: rb.get(id)})).filter(x=>x.a || x.b);
+  return {Va, Vb, both, picker, n: Va.real.length};
+}
+const keyOf = c => `${c.metric}|${c.pred||'-'}|${c.limit==null || isNaN(c.limit) ? '' : c.limit}|${c.sal ? 's' : ''}`;
+function bothHtml(R, site, size, meth){
+  const B = sbBoth(R, site, size, meth), L = R.labels; if(!B.both.length) return '';
+  const st = x => x ? `<td class="n"><b class="${cls(x.st.trim)}">${pct(x.st.trim)}</b></td><td class="n">${x.st.top1}</td><td class="n">${cpy(x.st)}</td>` : '<td class="n">–</td><td class="n">–</td><td class="n">–</td>';
+  const head = `<thead><tr><th>Setting</th><th class="n" title="Rank among ${B.n.toLocaleString()} settings in each mode">Rank (yours / max)</th><th class="n">Your entries: ROI w/o best</th><th class="n">Top 1%</th><th class="n">Copies</th><th class="n">Contest max: ROI w/o best</th><th class="n">Top 1%</th><th class="n">Copies</th></tr></thead>`;
+  const ref = `<tr class="muted"><td>Reference (${esc(B.Va.refShort)} / ${esc(B.Vb.refShort)})</td><td class="n">–</td>${st({st: B.Va.you})}${st({st: B.Vb.you})}</tr>`;
+  return `<h3 style="margin-top:16px">Leads in both modes <span class="muted tiny" style="font-weight:400">your entries and contest max entries, ranked by the worse of the two ranks</span></h3>
+    <div class="tw"><table>${head}<tbody>${B.both.slice(0, 12).map(x=>`<tr><td>${esc(comboTxt(x.c, L))}</td><td class="n">${x.ra} / ${x.rb}</td>${st(x.a)}${st(x.b)}</tr>`).join('')}
+    ${B.picker.map(p=>`<tr><td><i>${esc(p.label)}</i></td><td class="n">${p.ra ? p.ra.i : '–'} / ${p.rb ? p.rb.i : '–'}</td>${st(p.a)}${st(p.b)}</tr>`).join('')}${ref}</tbody></table></div>
+    <div class="small" style="margin-top:4px">Holdout (low-dupe settings): your entries <b class="${cls(B.Va.H2.roi)}">${pct(B.Va.H2.roi)}</b> vs ${pct(B.Va.H2.def.roi)} · contest max <b class="${cls(B.Vb.H2.roi)}">${pct(B.Vb.H2.roi)}</b> vs ${pct(B.Vb.H2.def.roi)}.</div>
+    <div class="note">A setting that leads in only one mode usually rides a few big finishes; one near the top of both is the one to trust. The tables below show one mode at a time (Tables for).</div>`;
+}
 function renderSb(){
   if(!SBR) return;
   const V = sbView(SBR, $('sbSite').value, $('sbSize').value, $('sbRank').value), L = SBR.labels, R = SBR, Gv = sbGroup(R, V.site, V.size);
@@ -363,6 +394,7 @@ function renderSb(){
   if(nSl < 10) h += `<div class="note warn">Only ${nSl} slate${nSl===1?'':'s'}: one big finish can decide these rankings. Give it 10+ slates before trusting a switch.</div>`;
   // 1. can we see the dupes coming?
   const calibPreds = Object.keys(Gv.calib);
+  if(R.modes.length > 1) h += bothHtml(R, V.site, V.size, V.meth);
   h += `<div class="note">Every section below covers ${esc(scope)} (change it with Site and Contest size above).</div>`;
   h += `<h3 style="margin-top:16px">Can we tell a lineup will be duped? <span class="muted tiny" style="font-weight:400">the pool's best ${BC.SB_CALIB_TOP.toLocaleString()} lineups by projection, in every contest in view</span></h3>`;
   if(!calibPreds.length) h += `<div class="note">No predictor yet: add the SaberSim projections (for ownership-predicted copies) or add your contest in SaberSim before exporting the pool (for Sim Dupes).</div>`;
@@ -435,15 +467,32 @@ function groupText(Gv, size, n){
   out.push('Correlation with real copies:'); for(const [k, v] of cut(Object.entries(Gv.rho).map(([k, v])=>[k, v.reduce((a,b)=>a+b,0)/v.length]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])))) out.push(`  ${k}: ${v.toFixed(3)}`);
   return out;
 }
+// Copy results for a both-modes run: per group, references and holdouts in each mode, the settings that lead in both, the Picker rules, each mode's top 5
+function bothText(R, groups, meth, out){
+  const L = R.labels, sh = st => st ? `w/o best ${p0(st.trim)}, ROI ${p0(st.roi)}, top1 ${st.top1}, copies ${cpy(st)}, beat ${st.slatesBeat}/${st.slatesOf}` : '-';
+  const nAll = sbView(R, 'all', 'all', meth, 'entries').any.length;
+  for(const [site, size] of groups){ const B = sbBoth(R, site, size, meth); if(!B.Va.any.length) continue;
+    const tag = `${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size}`;
+    if((site!=='all' || size!=='all') && B.Va.any.length===nAll){ out.push('', `== ${tag} == same contests as above.`); continue; }
+    out.push('', `== ${tag} | ${B.Va.any.length} contests ==`);
+    for(const [m, V] of [['entries', B.Va], ['max', B.Vb]]) out.push(`[${MODE_NAME[m]}] ref = ${V.refName}: ${sh(V.you)}${V.H2.slates>=2 ? ` | holdout ${p0(V.H2.roi)} vs ref ${p0(V.H2.def.roi)}, better ${V.H2.beat}/${V.H2.of}` : ''}`);
+    out.push(`Lead in both modes (rank yours/max of ${B.n}):`);
+    B.both.slice(0, size==='all' && site==='all' ? 12 : 6).forEach(x=>out.push(`  ${x.ra}/${x.rb}. ${comboTxt(x.c, L)} | yours: ${sh(x.a.st)} | max: ${sh(x.b.st)}`));
+    for(const p of B.picker) out.push(`  ${p.label.replace(/↑/g, 'highest first').replace(/≤/g, '<=')} (rank ${p.ra ? p.ra.i : '-'}/${p.rb ? p.rb.i : '-'}) | yours: ${sh(p.a && p.a.st)} | max: ${sh(p.b && p.b.st)}`);
+    for(const [m, V] of [['entries', B.Va], ['max', B.Vb]]) out.push(`Top 5 ${MODE_NAME[m]}: `+V.real.slice(0, 5).map((c, i)=>`${i+1}. ${comboTxt(c.c, L)} (${p0(c.st.trim)} w/o best, top1 ${c.st.top1})`).join('; '));
+    if(size!=='all' || site!=='all') out.push(...groupText(sbGroup(R, site, size), size, 8));
+  }
+}
 function sbText(){
   const R = SBR, L = R.labels, out = [], meth = $('sbRank').value;
   const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ref ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}, proj given up ${lossTxt(st)}`;
-  out.push(`SABERSIM DUPE STUDY ${R.sport} SHOWDOWN | lineups: ${R.mode==='max'?'contest max entries':'your entries ('+SB_UNPLAYED+' where you did not play)'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
+  out.push(`SABERSIM DUPE STUDY ${R.sport} SHOWDOWN | lineups: ${R.modes.length > 1 ? 'BOTH your entries ('+SB_UNPLAYED+' where you did not play) and contest max entries' : R.mode==='max'?'contest max entries':'your entries ('+SB_UNPLAYED+' where you did not play)'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${R.items} slates, ${R.contests} contests. Predictors on every slate: ${R.preds.join(', ')}. Columns: ${R.metrics.map(m=>sbMetricName(m, L)).join(', ')}.`);
   out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
   out.push('', ...groupText(sbGroup(R, 'all', 'all'), 'all', 0));
   const groups = [['all','all'],['DK','all'],['FD','all']].concat(BC.SIZES.map(([g])=>['all', g]));
   const nAll = sbView(R, 'all', 'all', meth).any.length;
+  if(R.modes.length > 1){ bothText(R, groups, meth, out); if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n)); return out.join('\n'); }
   for(const [site, size] of groups){ const V = sbView(R, site, size, meth); if(!V.any.length) continue;
     const tag = `${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size}`;
     if((site!=='all' || size!=='all') && V.any.length===nAll){ out.push('', `== ${tag} == same contests as above.`); continue; }
@@ -457,7 +506,7 @@ function sbText(){
   if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n));
   return out.join('\n');
 }
-$('sbSite').onchange = renderSb; $('sbSize').onchange = renderSb; $('sbRank').onchange = renderSb;
+$('sbSite').onchange = renderSb; $('sbSize').onchange = renderSb; $('sbRank').onchange = renderSb; $('sbShow').onchange = renderSb;
 renderSbData(); window.addEventListener('ledger-change', renderSbData);
 
 // ---------- slates: the five files per showdown slate ----------
