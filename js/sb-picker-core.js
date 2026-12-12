@@ -23,7 +23,9 @@ const GROUP_DEFAULTS = {
 /* Sport changes to those defaults. NFL showdown study (21 slates/86 contests, Dec 12): in small contests the
    copies <= 1 limit ranked ~700-900 of 1,472 (-54%/-47% without the best contest); small NFL fields already
    average under 4 copies, so NFL small drops the limit (person chose). */
-const SPORT_DEFAULTS = {NFL: {small: {pred: 'off'}}};
+// NFL showdown study (22 slates/121 contests, Dec 12): skipping the top 10-20 pairs by lift led both lineup modes in
+// small and large contests, so NFL small + large skip the top 15 by lift (person chose). Single entry unchanged.
+const SPORT_DEFAULTS = {NFL: {small: {pred: 'off', brkL: 15}, large: {brkL: 15}}};
 function groupDefaults(g, sport){ return Object.assign({}, GROUP_DEFAULTS[g], ((SPORT_DEFAULTS[sport]||{})[g])||{}); }
 const LARGE = 5000;
 function groupOf(C){ return C.se ? 'se' : C.field >= LARGE ? 'large' : 'small'; }
