@@ -152,6 +152,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
       <label class="f">Salary: pool's top % <input type="number" id="rSal" min="0" max="100" step="5"></label>
       <label class="f">Players different from every pick <select id="rUni"><option value="1">1 (no exact copies or captain swaps)</option><option value="2">2</option><option value="3">3</option></select></label>
       <label class="f">Skip the top high-owned pairs <select id="rBrk"><option value="0">off</option><option value="3">top 3</option><option value="5">top 5</option><option value="10">top 10</option></select></label>
+      <label class="f">Skip the top pairs by lift <select id="rBrkL"><option value="0">off</option><option value="3">top 3</option><option value="5">top 5</option><option value="10">top 10</option><option value="15">top 15</option><option value="20">top 20</option></select></label>
       <label class="f">Max % per captain <input type="number" id="rCap" min="0" max="100" step="5" placeholder="off"></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="sm" id="rReset">Back to defaults (this size)</button><span class="tiny muted" id="rNote"></span></div>
@@ -183,8 +184,8 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=6"></script>
-<script src="js/backtest-core.js?v=30"></script>
-<script src="js/sb-picker-core.js?v=8"></script>
+<script src="js/backtest-core.js?v=31"></script>
+<script src="js/sb-picker-core.js?v=9"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
@@ -213,7 +214,7 @@ const RULE_WHY = {
 const NFL_SMALL_WHY = 'NFL: from the NFL showdown Dupe study (21 slates, Dec 12). The copies ≤ 1 limit ranked about 700-900 of 1,472 settings in small contests (-54% / -47% without the best contest), and small NFL fields already average under 4 copies, so NFL small contests use no copies limit: Geomean ownership highest first, salary top 30%.';
 function ruleShort(r){
   const m = (SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1] || (SB.CONTEST_METRICS.find(x=>'@c:'+x[0]===r.metric)||[])[1] || r.metric;
-  return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : r.pred==='ownP' ? 'pair-aware own-pred.' : 'own-pred.')+' ≤ '+r.limit+(r.perK ? ' per 1,000 entries (min 1)' : ''), r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : '', r.brkO>0 ? 'skip top '+r.brkO+' high-owned pairs' : ''].filter(Boolean).join(', ');
+  return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : r.pred==='ownP' ? 'pair-aware own-pred.' : 'own-pred.')+' ≤ '+r.limit+(r.perK ? ' per 1,000 entries (min 1)' : ''), r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : '', r.brkO>0 ? 'skip top '+r.brkO+' high-owned pairs' : '', r.brkL>0 ? 'skip top '+r.brkL+' pairs by lift' : ''].filter(Boolean).join(', ');
 }
 function metricOptions(){
   const ms = S ? S.metrics : SB.METRIC_COLS.map(([k, label, hi])=>({key:k, label, hi})).concat(SB.CONTEST_METRICS.map(([st, label, hi])=>({key:'@c:'+st, label, hi})));
@@ -222,15 +223,15 @@ function metricOptions(){
 function showRule(){
   const r = ruleNow(); $('rMetric').innerHTML = metricOptions();
   if(![...$('rMetric').options].some(o=>o.value===r.metric)) $('rMetric').insertAdjacentHTML('afterbegin', `<option value="${esc(r.metric)}">${esc(((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)} (not in this pool)</option>`);
-  $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : ''; $('rPerK').checked = !!r.perK; $('rBrk').value = String(r.brkO||0);
+  $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : ''; $('rPerK').checked = !!r.perK; $('rBrk').value = String(r.brkO||0); $('rBrkL').value = String(r.brkL||0);
   $('ruleFor').textContent = S ? `saved for ${S.sport}, per contest size` : 'saved per sport and contest size';
   $('rLimit').disabled = $('rPerK').disabled = r.pred==='off';
-  const d = SP.groupDefaults(group(), sport()), isDef = ['metric','pred','limit','perK','salTop','uniques','capPct','brkO'].every(k=>String(r[k])===String(d[k]));
+  const d = SP.groupDefaults(group(), sport()), isDef = ['metric','pred','limit','perK','salTop','uniques','capPct','brkO','brkL'].every(k=>String(r[k]||0)===String(d[k]||0));
   $('rNote').textContent = isDef ? 'Defaults.' : 'Your rule (default: '+ruleShort(d)+').';
-  $('ruleTxt').innerHTML = `${group()==='se' ? '<b>Thin data.</b> ' : ''}${esc(sport()==='NFL' && group()==='small' ? NFL_SMALL_WHY : RULE_WHY[group()])} Size = field from the contest's prize pool and fee, or the field you type under Picks. Other sports use the NBA defaults until they have enough slates.${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so. <i>Skip the top high-owned pairs</i> (off by default) drops lineups holding any of the slate's top 3 / 5 / 10 high-owned pairs that the pool doesn't often put together (the chalk combos; see Pairs worth breaking up, the second list). In the NBA showdown study (38 slates, Dec 11) skipping the top 3 led most rankings (+37% ROI without the best contest, 3.1 copies) but top 5 and 10 did much worse and the holdout check failed, so it's a trial option.<div class="tiny" style="margin-top:6px">${SP.GROUPS.map(g=>`<div><b>${esc(SP.GROUP_NAME[g])}</b>: ${esc(ruleShort(rulesNow()[g]))}${g==='se' ? ' <span class="muted">(thin data)</span>' : ''}</div>`).join('')}</div>`;
+  $('ruleTxt').innerHTML = `${group()==='se' ? '<b>Thin data.</b> ' : ''}${esc(sport()==='NFL' && group()==='small' ? NFL_SMALL_WHY : RULE_WHY[group()])} Size = field from the contest's prize pool and fee, or the field you type under Picks. Other sports use the NBA defaults until they have enough slates.${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so. <i>Skip the top high-owned pairs</i> (off by default) drops lineups holding any of the slate's top 3 / 5 / 10 high-owned pairs that the pool doesn't often put together (the chalk combos; see Pairs worth breaking up, the second list). In the NBA showdown study (38 slates, Dec 11) skipping the top 3 led most rankings (+37% ROI without the best contest, 3.1 copies) but top 5 and 10 did much worse and the holdout check failed, so it's a trial option. <i>Skip the top pairs by lift</i> (off by default) drops lineups holding any of the slate's top 3-20 pairs that the pool puts together more than their ownership says (the first list under Pairs worth breaking up). In the NFL showdown study (Dec 12) skipping the top 10 led large GPPs in both modes (copies ~30 to ~12), on only 12-13 slates, so it's a trial option too. If too few lineups are left, the skipped pairs are allowed again as a last step.<div class="tiny" style="margin-top:6px">${SP.GROUPS.map(g=>`<div><b>${esc(SP.GROUP_NAME[g])}</b>: ${esc(ruleShort(rulesNow()[g]))}${g==='se' ? ' <span class="muted">(thin data)</span>' : ''}</div>`).join('')}</div>`;
 }
-function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, perK: $('rPerK').checked, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0, brkO: Number($('rBrk').value)||0}; }
-for(const id of ['rMetric','rPred','rLimit','rPerK','rSal','rUni','rCap','rBrk']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
+function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, perK: $('rPerK').checked, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0, brkO: Number($('rBrk').value)||0, brkL: Number($('rBrkL').value)||0}; }
+for(const id of ['rMetric','rPred','rLimit','rPerK','rSal','rUni','rCap','rBrk','rBrkL']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
 $('rReset').onclick = ()=>{ const all = loadRules(), x = sportRules(); delete x[group()]; all[sport()] = x; localStorage.setItem(RULES_KEY, JSON.stringify(all)); showRule(); run(); };
 $('rGroup').onchange = showRule;
 

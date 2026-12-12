@@ -383,7 +383,7 @@ function sbColumnStats(S, contests, k, slateKey){
    Then: rank by a SaberSim column, keep only lineups predicted at or under a copies limit, play the top n. */
 const SB_LIMITS = [10, 5, 3, 2, 1];
 const SB_PER_K = [1, 0.5, 0.2, 0.1, 0.05]; // limits per 1,000 entries (never under 1 copy): bigger fields allow more copies
-const SB_BREAK_K = [3, 5, 10];            // pairs broken up: the top 3 / 5 / 10
+const SB_BREAK_K = [3, 5, 10, 15, 20];    // pairs broken up: the top 3 / 5 / 10 / 15 / 20
 const SB_BETAS = [0, 0.1, 0.25, 0.5, 0.75, 1]; // pair-aware copies: ownership product x pool pair lift^beta
 const SB_PRED_BASE = {own:'own', ownK:'own', ownP:'own', sim:'sim', simK:'sim', real:'real', brkL:null, brkO:null};
 const SB_SAL_TOP = 30; // "near the cap": the pool's top 30% by salary
