@@ -151,6 +151,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
       <label class="f"><span><input type="checkbox" id="rPerK"> per 1,000 entries (never under 1)</span></label>
       <label class="f">Salary: pool's top % <input type="number" id="rSal" min="0" max="100" step="5"></label>
       <label class="f">Players different from every pick <select id="rUni"><option value="1">1 (no exact copies or captain swaps)</option><option value="2">2</option><option value="3">3</option></select></label>
+      <label class="f">Skip the top high-owned pairs <select id="rBrk"><option value="0">off</option><option value="3">top 3</option><option value="5">top 5</option><option value="10">top 10</option></select></label>
       <label class="f">Max % per captain <input type="number" id="rCap" min="0" max="100" step="5" placeholder="off"></label>
     </div>
     <div class="row" style="margin-top:10px"><button class="sm" id="rReset">Back to defaults (this size)</button><span class="tiny muted" id="rNote"></span></div>
@@ -181,9 +182,9 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 
 <script src="js/dupe-core.js?v=24"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/sabersim-core.js?v=4"></script>
+<script src="js/sabersim-core.js?v=5"></script>
 <script src="js/backtest-core.js?v=28"></script>
-<script src="js/sb-picker-core.js?v=6"></script>
+<script src="js/sb-picker-core.js?v=7"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -205,7 +206,7 @@ const RULE_WHY = {
 };
 function ruleShort(r){
   const m = (SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1] || (SB.CONTEST_METRICS.find(x=>'@c:'+x[0]===r.metric)||[])[1] || r.metric;
-  return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : r.pred==='ownP' ? 'pair-aware own-pred.' : 'own-pred.')+' ≤ '+r.limit+(r.perK ? ' per 1,000 entries (min 1)' : ''), r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : ''].filter(Boolean).join(', ');
+  return [m, r.pred==='off' || !(r.limit>0) ? 'no copies limit' : (r.pred==='sim' ? 'Sim Dupes' : r.pred==='ownP' ? 'pair-aware own-pred.' : 'own-pred.')+' ≤ '+r.limit+(r.perK ? ' per 1,000 entries (min 1)' : ''), r.salTop>0 && r.salTop<100 ? 'salary top '+r.salTop+'%' : '', r.uniques>1 ? r.uniques+' different' : '', r.capPct>0 ? 'CPT ≤ '+r.capPct+'%' : '', r.brkO>0 ? 'skip top '+r.brkO+' high-owned pairs' : ''].filter(Boolean).join(', ');
 }
 function metricOptions(){
   const ms = S ? S.metrics : SB.METRIC_COLS.map(([k, label, hi])=>({key:k, label, hi})).concat(SB.CONTEST_METRICS.map(([st, label, hi])=>({key:'@c:'+st, label, hi})));
@@ -214,15 +215,15 @@ function metricOptions(){
 function showRule(){
   const r = ruleNow(); $('rMetric').innerHTML = metricOptions();
   if(![...$('rMetric').options].some(o=>o.value===r.metric)) $('rMetric').insertAdjacentHTML('afterbegin', `<option value="${esc(r.metric)}">${esc(((SB.METRIC_COLS.find(x=>x[0]===r.metric)||[])[1]) || r.metric)} (not in this pool)</option>`);
-  $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : ''; $('rPerK').checked = !!r.perK;
+  $('rMetric').value = r.metric; $('rPred').value = r.pred; $('rLimit').value = r.limit; $('rSal').value = r.salTop; $('rUni').value = String(r.uniques); $('rCap').value = r.capPct>0 ? r.capPct : ''; $('rPerK').checked = !!r.perK; $('rBrk').value = String(r.brkO||0);
   $('ruleFor').textContent = S ? `saved for ${S.sport}, per contest size` : 'saved per sport and contest size';
   $('rLimit').disabled = $('rPerK').disabled = r.pred==='off';
-  const d = SP.GROUP_DEFAULTS[group()], isDef = ['metric','pred','limit','perK','salTop','uniques','capPct'].every(k=>String(r[k])===String(d[k]));
+  const d = SP.GROUP_DEFAULTS[group()], isDef = ['metric','pred','limit','perK','salTop','uniques','capPct','brkO'].every(k=>String(r[k])===String(d[k]));
   $('rNote').textContent = isDef ? 'Defaults.' : 'Your rule (default: '+ruleShort(d)+').';
-  $('ruleTxt').innerHTML = `${group()==='se' ? '<b>Thin data.</b> ' : ''}${esc(RULE_WHY[group()])} Size = field from the contest's prize pool and fee, or the field you type under Picks. Other sports use the NBA defaults until they have enough slates.${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so.<div class="tiny" style="margin-top:6px">${SP.GROUPS.map(g=>`<div><b>${esc(SP.GROUP_NAME[g])}</b>: ${esc(ruleShort(rulesNow()[g]))}${g==='se' ? ' <span class="muted">(thin data)</span>' : ''}</div>`).join('')}</div>`;
+  $('ruleTxt').innerHTML = `${group()==='se' ? '<b>Thin data.</b> ' : ''}${esc(RULE_WHY[group()])} Size = field from the contest's prize pool and fee, or the field you type under Picks. Other sports use the NBA defaults until they have enough slates.${S && S.sport!=='NBA' ? ` <b>${esc(S.sport)}: not tested yet.</b>` : ''} When too few lineups pass, the copies limit loosens (1, 2, 3, 5, 10, 20, none), then the salary filter goes; every contest says so. <i>Skip the top high-owned pairs</i> (off by default) drops lineups holding any of the slate's top 3 / 5 / 10 high-owned pairs that the pool doesn't often put together (the chalk combos; see Pairs worth breaking up, the second list). In the NBA showdown study (38 slates, Dec 11) skipping the top 3 led most rankings (+37% ROI without the best contest, 3.1 copies) but top 5 and 10 did much worse and the holdout check failed, so it's a trial option.<div class="tiny" style="margin-top:6px">${SP.GROUPS.map(g=>`<div><b>${esc(SP.GROUP_NAME[g])}</b>: ${esc(ruleShort(rulesNow()[g]))}${g==='se' ? ' <span class="muted">(thin data)</span>' : ''}</div>`).join('')}</div>`;
 }
-function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, perK: $('rPerK').checked, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0}; }
-for(const id of ['rMetric','rPred','rLimit','rPerK','rSal','rUni','rCap']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
+function readRule(){ return {metric: $('rMetric').value, pred: $('rPred').value, limit: Number($('rLimit').value)||0, perK: $('rPerK').checked, salTop: Number($('rSal').value)||0, uniques: Number($('rUni').value)||1, capPct: Number($('rCap').value)||0, brkO: Number($('rBrk').value)||0}; }
+for(const id of ['rMetric','rPred','rLimit','rPerK','rSal','rUni','rCap','rBrk']) $(id).onchange = ()=>{ saveRule(readRule()); showRule(); run(); };
 $('rReset').onclick = ()=>{ const all = loadRules(), x = sportRules(); delete x[group()]; all[sport()] = x; localStorage.setItem(RULES_KEY, JSON.stringify(all)); showRule(); run(); };
 $('rGroup').onchange = showRule;
 
