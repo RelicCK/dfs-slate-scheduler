@@ -135,7 +135,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 
   <section class="card">
     <h3>1. Files</h3>
-    <div class="drop" id="drop">Drop or tap to choose all three at once: the SaberSim lineup pool, the SaberSim projections, and your DK or FD entries file (exported before you fill it).</div>
+    <div class="drop" id="drop">Drop or tap to choose all three at once: the SaberSim lineup pool, the SaberSim projections, and your DK or FD entries file (exported before you fill it). The entries file you added on Slate Locks is found by itself.</div>
     <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
     <div id="files" class="small" style="margin-top:8px"></div>
     <div class="msg" id="fmsg"></div>
@@ -185,6 +185,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 <script src="js/sabersim-core.js?v=5"></script>
 <script src="js/backtest-core.js?v=28"></script>
 <script src="js/sb-picker-core.js?v=7"></script>
+<script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -231,16 +232,47 @@ const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload 
 async function addFiles(list){
   const msgs = [];
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
-    if(SB.isPool(t)) F.pool = {name: f.name, text: t};
+    if(SB.isPool(t)){ F.pool = {name: f.name, text: t}; if(F.ent && F.ent.auto) F.ent = null; entLook = ''; }
     else if(SB.isProj(t)) F.proj = {name: f.name, text: t};
     else if(/(^|,)\s*"?entry[\s_]*id"?\s*(,|$)/im.test(t.split(/\r?\n/)[0]||'')) F.ent = {name: f.name, text: t};
     else msgs.push(f.name+": not a SaberSim pool, SaberSim projections or entries file."); }
   prepare(msgs);
 }
+/* The entries file you added on Slate Locks (this device: localStorage entryFiles; other devices: the sync repo,
+   with Dupe Checker History sync on), matched to the pool by player IDs. A file you drop yourself always wins. */
+let entLook = '';
+function savedEntries(){ try{ return JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){ return []; } }
+function autoEntries(){
+  if(!F.pool || (F.ent && !F.ent.auto)) return false;
+  let pool; try{ pool = SB.parsePool(F.pool.text); }catch(e){ return false; }
+  const saved = savedEntries(), m = PC.matchSavedEntries(pool, saved);
+  if(m){ F.ent = {name: m.file.name, text: m.file.text, auto: true}; return true; }
+  if(F.ent && F.ent.auto) F.ent = null;
+  remoteEntries(pool, saved); return false;
+}
+async function remoteEntries(pool, saved){
+  if(!window.EntrySync || !EntrySync.configured()) return;
+  const want = F.pool; entLook = 'Looking for the entries file in your synced files…'; showFiles();
+  try{
+    const files = await EntrySync.remoteFiles(saved.map(x=>x.text));
+    if(F.pool!==want || F.ent) return; // a different pool or a file you chose meanwhile
+    const m = files.length ? PC.matchSavedEntries(pool, files) : null;
+    if(m){ F.ent = {name: m.file.name, text: m.file.text, auto: true};
+      try{ let a = savedEntries().filter(x=>x.text!==m.file.text); a.unshift({name: m.file.name, text: m.file.text, at: m.file.at||Date.now(), synced: true});
+        a = a.filter(x=>x.at > Date.now()-4*86400e3).slice(0,12); while(a.length){ try{ localStorage.setItem('entryFiles', JSON.stringify(a)); break; }catch(e){ a.pop(); } } }catch(e){}
+      entLook = ''; prepare(); return; }
+    entLook = 'No entries file for this slate on Slate Locks yet (on this device or synced). Add it there or drop it here.';
+  }catch(e){ entLook = 'Synced entries lookup failed: '+e.message; }
+  if(F.pool===want) showFiles();
+}
+function showFiles(){
+  const row = (lab, x, note) => `<div class="upl"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+(note ? esc(note) : 'missing')+'</span>'}</span></div>`;
+  $('files').innerHTML = row('Pool', F.pool) + row('Proj.', F.proj) + row('Entries', F.ent, F.pool && !F.ent ? (entLook || 'missing: add it on Slate Locks or drop it here') : '');
+}
 function prepare(msgs){
   S = null; RES = null; const m = msgs || [];
-  const row = (lab, x) => `<div class="upl"><b>${lab}</b><span class="fn">${x ? esc(x.name) : '<span class="muted">missing</span>'}</span></div>`;
-  $('files').innerHTML = row('Pool', F.pool) + row('Proj.', F.proj) + row('Entries', F.ent);
+  autoEntries();
+  showFiles();
   if(F.pool && F.ent){
     try{ const x = BC.prepareSaberSim({poolText: F.pool.text, poolName: F.pool.name, entText: F.ent.text, projText: F.proj ? F.proj.text : '', sport: ''});
       if(x.skip) m.push('Can\'t use these files: '+x.skip+'. Check that the pool and the entries file are for the same slate.');
