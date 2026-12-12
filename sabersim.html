@@ -109,6 +109,15 @@ td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
 .nw{white-space:nowrap}
 .runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
 
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:6px}
+.cal .dow{font-size:11px;color:var(--muted);text-align:center}
+.cal .d{min-height:62px;border:1px solid var(--line);border-radius:8px;padding:3px 4px;font-size:11px;cursor:pointer;background:transparent;text-align:left;color:inherit;display:flex;flex-direction:column;gap:2px}
+.cal .d.out{opacity:.35;cursor:default}.cal .d.sel{outline:2px solid var(--accent, #7aa2ff)}
+.cal .d .n{font-weight:700;font-size:12px}
+.cal .d.full{border-color:color-mix(in srgb,var(--good) 55%,var(--line))}.cal .d.part{border-color:color-mix(in srgb,var(--warn) 60%,var(--line))}
+.cal .sp{display:block;border:0 !important;padding:0 !important;margin:0 !important;line-height:1.2}
+@media (max-width:600px){.cal .d{padding:2px 3px;font-size:10px}.cal .sp{font-size:10px}}.cal .sp.ok{color:var(--good)}.cal .sp.miss{color:var(--warn)}
+.calk{display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:var(--muted);margin-top:4px}
 .chip{font-size:12px;padding:3px 7px;border-radius:7px}
 .chip.ok{border-color:color-mix(in srgb,var(--good) 50%,var(--line));color:var(--good)}
 .chipw{display:inline-flex;align-items:center;gap:2px}
@@ -141,10 +150,17 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <input type="file" id="file" multiple accept=".csv,.zip,text/csv,application/zip" hidden>
     <div class="msg" id="slmsg"></div>
     <div id="slDue"></div>
-    <div class="row small" style="margin-top:8px;gap:14px"><a href="#" id="slAll">Show all showdown slates</a><a href="#" id="nsTog">Add a slate you didn't play</a></div>
+    <div class="row small" style="margin-top:8px;gap:14px"><a href="#" id="calTog">Calendar</a><a href="#" id="slAll">Show all showdown slates</a><a href="#" id="nsTog">Add a slate you didn't play</a></div>
     <div class="lgs" id="nsBox" hidden><div class="note" style="margin:0 0 6px">For a showdown you didn't enter: no entries file needed (player names come from the SaberSim projections). Pick the game, then choose its files all at once: the contest standings (zip or CSV, as many contests as you like), the SaberSim projections and the SaberSim pool.</div>
       <div class="row"><input type="date" id="nsD"><select id="nsSite"><option>DK</option><option>FD</option></select><select id="nsSp"><option>NFL</option><option>NBA</option><option>NHL</option><option>CFB</option><option>CBB</option><option>MLB</option><option>SOCCER</option></select>
       <input type="text" id="nsL" placeholder="Game, e.g. MIN@NE" autocapitalize="characters" spellcheck="false" style="width:140px"><button class="sm primary" id="nsGo">Choose files</button></div></div>
+    <div id="calBox" hidden>
+      <div class="row small" style="margin-top:10px;gap:8px;align-items:center"><button class="sm" id="calPrev">◀</button><b id="calMon"></b><button class="sm" id="calNext">▶</button>
+        <label class="small">Sport <select id="calSp"><option value="">All</option></select></label></div>
+      <div class="calk"><span><span class="good">■</span> every slate has standings, pool and projections</span><span><span class="warn">■</span> something missing</span><span>“NBA 3/5” = NBA contests with standings / contests known that day (yours + extra DK contests)</span><span>✱ extra DK contests still to pull (DK keeps results 10 days)</span></div>
+      <div class="cal" id="cal"></div>
+      <div id="calDay"></div>
+    </div>
     <div id="slList"></div>
     <div class="tiny muted" id="sync" style="margin-top:6px"></div>
   </section>
@@ -602,6 +618,7 @@ function renderSlates(){
   $('slDue').innerHTML = due.length ? `<div class="lgdue" style="margin-top:10px"><b>Waiting for files</b> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'} from the last 3 weeks</span>${due.map(d=>slateBox(d.key, d.rec, true)).join('')}</div>` : '<div class="small muted" style="margin-top:8px">Nothing waiting: every recent showdown slate has its files.</div>';
   $('slAll').textContent = showAll ? 'Hide all showdown slates' : 'Show all showdown slates';
   $('slList').innerHTML = showAll ? all.map(([k, r])=>slateBox(k, r, false)).join('') : '';
+  renderCal();
   const c = Ledger.syncCfg(); $('sync').textContent = c ? 'Syncs through '+c.repo+' with the contest ledger.' : 'Sync is off, so only this browser\'s slates show. Turn it on in Dupe Checker, History.';
   const card = $('slCard'), split = s => { const p = s.split('|'); return [p.slice(0,-1).join('|'), p[p.length-1]]; };
   card.querySelectorAll('[data-res]').forEach(b=>b.onclick = ()=>{ const [key, cid] = split(b.dataset.res); pickFile(false, async ([f])=>{ if(!f) return; slMsg('Reading '+f.name+'…'); try{ const r = await Ledger.addResult(f, {key, cid}); slMsg(r.msg, !r.ok); }catch(e){ slMsg(e.message, true); } }); });
@@ -614,6 +631,44 @@ function renderSlates(){
   card.querySelectorAll('[data-sbskip]').forEach(b=>b.onclick = ()=>Ledger.skipSaberSim(b.dataset.sbskip, true));
   card.querySelectorAll('[data-sbunskip]').forEach(a=>a.onclick = e=>{ e.preventDefault(); Ledger.skipSaberSim(a.dataset.sbunskip, false); });
 }
+/* Calendar: every showdown slate by day (ET date), per sport, with how many contests have standings and whether the
+   SaberSim pool and projections are there, so days that still need contests pulled stand out. Tap a day for its slates. */
+let calOn = false, calMonth = null, calSel = null;
+const addD = (d, n) => { const t = new Date(d+'T12:00:00Z'); t.setUTCDate(t.getUTCDate()+n); return t.toISOString().slice(0, 10); };
+const etToday = () => new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York'}).format(new Date());
+function slateState(r){
+  const cs = Object.values(r.contests||{}), std = cs.filter(c=>c.result).length, recent = r.date >= addD(etToday(), -10), extraWait = recent ? cs.filter(c=>c.extra && !c.result && !c.skip).length : 0; // DK keeps results 10 days
+  const f = r.files||{}, pool = !!f.sb_pool, proj = !!f.sb_proj, ok = std > 0 && pool && proj && !extraWait;
+  return {n: cs.length, std, extraWait, pool, proj, ok};
+}
+function renderCal(){
+  if(!calOn){ $('calBox').hidden = true; return; } $('calBox').hidden = false;
+  const L = Ledger.load(), all = Object.entries(L.slates).filter(([, r])=>(r.site==='DK' || r.site==='FD') && Ledger.formatOf(r)==='showdown');
+  const sps = [...new Set(all.map(([, r])=>r.sport).filter(Boolean))].sort(), cur = $('calSp').value;
+  $('calSp').innerHTML = '<option value="">All</option>'+sps.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');
+  const sp = $('calSp').value, list = all.filter(([, r])=>!sp || r.sport===sp), byDay = new Map();
+  for(const [k, r] of list){ if(!r.date) continue; (byDay.get(r.date) || byDay.set(r.date, []).get(r.date)).push([k, r]); }
+  if(!calMonth) calMonth = etToday().slice(0, 7);
+  const [y, m] = calMonth.split('-').map(Number), first = new Date(Date.UTC(y, m-1, 1)), days = new Date(Date.UTC(y, m, 0)).getUTCDate(), lead = first.getUTCDay();
+  $('calMon').textContent = first.toLocaleDateString('en-US', {month:'long', year:'numeric', timeZone:'UTC'});
+  const today = etToday(); let h = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="dow">${d}</div>`).join('');
+  for(let i=0;i<lead;i++) h += '<div></div>';
+  for(let d=1; d<=days; d++){ const key = `${calMonth}-${String(d).padStart(2,'0')}`, sl = byDay.get(key) || [], fut = key > today;
+    const per = new Map(); for(const [, r] of sl){ const st = slateState(r), a = per.get(r.sport||'?') || {sl:0, std:0, n:0, ok:0, wait:0}; a.sl++; a.std += st.std; a.n += st.n; a.ok += st.ok ? 1 : 0; a.wait += st.extraWait; per.set(r.sport||'?', a); }
+    const all_ok = sl.length && [...per.values()].every(a=>a.ok===a.sl), cls = !sl.length ? '' : all_ok ? 'full' : 'part';
+    h += `<button class="d ${cls}${fut && !sl.length ? ' out' : ''}${calSel===key ? ' sel' : ''}" data-day="${key}" ${fut && !sl.length ? 'disabled' : ''} title="${esc(sl.map(([, r])=>{ const st = slateState(r); return `${r.sport} ${r.site} ${r.label}: ${st.std}/${st.n} standings${st.pool?'':', no pool'}${st.proj?'':', no projections'}${st.extraWait?`, ${st.extraWait} extra to pull`:''}`; }).join('\n'))}"><span class="n">${d}</span>${[...per].map(([s, a])=>`<span class="sp ${a.ok===a.sl?'ok':'miss'}">${esc(s)} ${a.std}/${a.n}${a.wait?' ✱'+a.wait:''}</span>`).join('')}</button>`; }
+  $('cal').innerHTML = h;
+  $('cal').querySelectorAll('[data-day]').forEach(b=>b.onclick = ()=>{ calSel = calSel===b.dataset.day ? null : b.dataset.day; renderSlates(); });
+  if(calSel && calSel.startsWith(calMonth)){ const sl = (byDay.get(calSel) || []).sort((a,b)=>(a[1].sport||'').localeCompare(b[1].sport||'') || (a[1].site||'').localeCompare(b[1].site||''));
+    $('calDay').innerHTML = `<div class="lgdue" style="margin-top:10px"><b>${esc(calSel)}</b> <span class="muted tiny">${sl.length ? sl.length+' showdown slate'+(sl.length===1?'':'s')+(sp?' ('+esc(sp)+')':'') : 'no showdown slates saved'+(sp?' for '+esc(sp):'')+'. Add one you didn\'t play with “Add a slate you didn\'t play”.'}</span>
+      ${sl.map(([k, r])=>{ const ex = r.date >= addD(etToday(), -10) ? Object.values(r.contests||{}).filter(c=>c.extra && !c.result && !c.skip) : [];
+        return slateBox(k, r, false)+(ex.length ? `<div class="tiny muted" style="margin-top:4px">Extra DK contests to pull (${ex.length}):</div>${ex.map(c=>contestLine(k, c)).join('')}` : ''); }).join('')}</div>`;
+  } else $('calDay').innerHTML = '';
+}
+$('calTog').onclick = e=>{ e.preventDefault(); calOn = !calOn; $('calTog').textContent = calOn ? 'Hide calendar' : 'Calendar'; renderSlates(); };
+$('calPrev').onclick = ()=>{ const [y, m] = calMonth.split('-').map(Number), d = new Date(Date.UTC(y, m-2, 1)); calMonth = d.toISOString().slice(0, 7); renderSlates(); };
+$('calNext').onclick = ()=>{ const [y, m] = calMonth.split('-').map(Number), d = new Date(Date.UTC(y, m, 1)); calMonth = d.toISOString().slice(0, 7); renderSlates(); };
+$('calSp').onchange = ()=>renderSlates();
 $('slAll').onclick = e=>{ e.preventDefault(); showAll = !showAll; renderSlates(); };
 renderSlates(); window.addEventListener('ledger-change', renderSlates);
 </script>
