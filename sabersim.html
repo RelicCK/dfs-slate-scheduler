@@ -443,11 +443,13 @@ function renderSb(){
       <div class="note">"real (hindsight)" filters on the copies each lineup really had: the best any dupe predictor could do. If it isn't better than "no limit", avoiding dupes doesn't pay on these slates.</div>`; }
   // 3. all playable settings
   h += `<h3 style="margin-top:16px">Top settings <span class="muted tiny" style="font-weight:400">column · dupe limit, no hindsight</span></h3><div class="tw"><table>${head('Setting')}<tbody>${V.real.slice(0, 15).map((c,i)=>row((i+1)+'. '+esc(comboTxt(c.c, L)), c.st)).join('')}</tbody></table></div>`;
-  h += `<div class="row" style="margin-top:12px"><button class="sm primary" id="sbCopy">Copy results</button><button class="sm" id="sbDl" title="Every slate's biggest contest: the top 2,000 pool lineups by projection plus every top 1% finish, with real copies, points, finish and all SaberSim columns">Download lineups CSV</button><span class="tiny muted" id="sbCopyMsg"></span></div>`;
+  h += `<div class="row" style="margin-top:12px"><button class="sm primary" id="sbCopy">Copy results</button><button class="sm" id="sbCopyS" title="Only what's needed for a verdict: references, holdouts, settings that lead in both modes, the Picker rules and top 5 per group. Leaves out per-group calibration, patterns and correlations and the slate list.">Copy short results</button><button class="sm" id="sbDlT" title="The full Copy results text as a .txt file you can attach in the chat">Download results file</button><button class="sm" id="sbDl" title="Every slate's biggest contest: the top 2,000 pool lineups by projection plus every top 1% finish, with real copies, points, finish and all SaberSim columns">Download lineups CSV</button><span class="tiny muted" id="sbCopyMsg"></span></div>`;
   if(R.notes.length) h += `<details class="more"><summary>Notes (${R.notes.length})</summary><div class="small">${R.notes.map(esc).join('<br>')}</div></details>`;
   h += `<div class="note">Every setting plays the top lineups by one SaberSim column (no captain or player caps), skipping lineups predicted over the limit (and, for the "+ salary top 30%" rows, lineups outside the pool's top 30% by salary, i.e. near the cap), with as many lineups per contest as the Lineups box says. Predicted copies (ownership) = field size x the product of the players' SaberSim ownership (captain ownership for the captain). Sim Dupes = SaberSim's own column, for the contest you added in SaberSim whose name is closest; the pattern table folds that contest's ROI / Sim Dupes / Win Rate / Cash Rate into the "Your contest" rows. ROI = estimated payout / fees - 1 (13% rake model). Proj. given up = how much lower the picks' projection is than the same number of top lineups by projection.</div>`;
   $('sbout').innerHTML = h;
   $('sbDl').onclick = ()=>saveFile(lineupsCsv(R), `sabersim-lineups-${R.sport.toLowerCase()}-${new Date().toISOString().slice(0,10)}.csv`, 'text/csv');
+  $('sbDlT').onclick = ()=>{ const t = sbText(); saveFile(t, `sabersim-study-${R.sport.toLowerCase()}-${new Date().toISOString().slice(0,10)}.txt`, 'text/plain'); $('sbCopyMsg').innerHTML = `<span class="good">Saved (${t.split('\n').length} lines). Attach the file in the chat.</span>`; };
+  $('sbCopyS').onclick = async ()=>{ const t = sbText(true), ok = await copyText(t); $('sbCopyMsg').innerHTML = ok ? `<span class="good">Copied short version (${t.split('\n').length} lines). Paste it into the chat.</span>` : `<span class="warn">Couldn't copy automatically.</span><textarea class="exptxt" readonly>${esc(t)}</textarea>`; };
   $('sbCopy').onclick = async ()=>{ const t = sbText(), ok = await copyText(t); $('sbCopyMsg').innerHTML = ok ? `<span class="good">Copied (${t.split('\n').length} lines). Paste it into the chat.</span>` : `<span class="warn">Couldn't copy automatically.</span><textarea class="exptxt" readonly>${esc(t)}</textarea>`; };
 }
 // pattern tables: average pool percentile of each column per group, and the 10% tails of each column
@@ -500,7 +502,7 @@ function groupText(Gv, size, n){
   return out;
 }
 // Copy results for a both-modes run: per group, references and holdouts in each mode, the settings that lead in both, the Picker rules, each mode's top 5
-function bothText(R, groups, meth, out){
+function bothText(R, groups, meth, out, short){
   const L = R.labels, sh = st => st ? `w/o best ${p0(st.trim)}, ROI ${p0(st.roi)}, top1 ${st.top1}, copies ${cpy(st)}, beat ${st.slatesBeat}/${st.slatesOf}` : '-';
   const nAll = sbView(R, 'all', 'all', meth, 'entries').any.length;
   for(const [site, size] of groups){ const B = sbBoth(R, site, size, meth); if(!B.Va.any.length) continue;
@@ -512,19 +514,21 @@ function bothText(R, groups, meth, out){
     B.both.slice(0, size==='all' && site==='all' ? 12 : 6).forEach(x=>out.push(`  ${x.ra}/${x.rb}. ${comboTxt(x.c, L)} | yours: ${sh(x.a.st)} | max: ${sh(x.b.st)}`));
     for(const p of B.picker) out.push(`  ${p.label.replace(/↑/g, 'highest first').replace(/≤/g, '<=')} (rank ${p.ra ? p.ra.i : '-'}/${p.rb ? p.rb.i : '-'}) | yours: ${sh(p.a && p.a.st)} | max: ${sh(p.b && p.b.st)}`);
     for(const [m, V] of [['entries', B.Va], ['max', B.Vb]]) out.push(`Top 5 ${MODE_NAME[m]}: `+V.real.slice(0, 5).map((c, i)=>`${i+1}. ${comboTxt(c.c, L)} (${p0(c.st.trim)} w/o best, top1 ${c.st.top1})`).join('; '));
-    if(size!=='all' || site!=='all') out.push(...groupText(sbGroup(R, site, size), size, 8));
+    if(!short && (size!=='all' || site!=='all')) out.push(...groupText(sbGroup(R, site, size), size, 8));
   }
 }
-function sbText(){
+// short = only what a verdict needs (no slate list, no per-group calibration/patterns/correlations, overall tables cut to 8 rows)
+function sbText(short){
   const R = SBR, L = R.labels, out = [], meth = $('sbRank').value;
   const s = st => `ROI ${p0(st.roi)}, w/o best ${p0(st.trim)}, beat ref ${st.slatesBeat}/${st.slatesOf}, top1 ${st.top1}, copies ${cpy(st)}, ${BC.HEAVY}+ ${hvy(st)}, proj given up ${lossTxt(st)}`;
   out.push(`SABERSIM DUPE STUDY ${R.sport} SHOWDOWN | lineups: ${R.modes.length > 1 ? 'BOTH your entries ('+SB_UNPLAYED+' where you did not play) and contest max entries' : R.mode==='max'?'contest max entries':'your entries ('+SB_UNPLAYED+' where you did not play)'} | ranking: ${meth} | ${new Date().toISOString().slice(0,10)}`);
   out.push(`${R.items} slates, ${R.contests} contests. Predictors on every slate: ${R.preds.join(', ')}. Columns: ${R.metrics.map(m=>sbMetricName(m, L)).join(', ')}.`);
-  out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
-  out.push('', ...groupText(sbGroup(R, 'all', 'all'), 'all', 0));
+  if(short) out.push(`SHORT VERSION. Slates: ${R.slateList.length}, ${R.slateList[0] ? R.slateList.map(x=>x.date).sort()[0] : ''} to ${R.slateList[0] ? R.slateList.map(x=>x.date).sort().pop() : ''}, ${R.slateList.filter(x=>!x.own).length} without projections.`);
+  else out.push('Slates: '+R.slateList.map(x=>`${x.date} ${x.site} ${x.label}${x.own?'':' (no proj)'}`).join('; '));
+  out.push('', ...groupText(sbGroup(R, 'all', 'all'), 'all', short ? 8 : 0));
   const groups = [['all','all'],['DK','all'],['FD','all']].concat(BC.SIZES.map(([g])=>['all', g]));
   const nAll = sbView(R, 'all', 'all', meth).any.length;
-  if(R.modes.length > 1){ bothText(R, groups, meth, out); if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n)); return out.join('\n'); }
+  if(R.modes.length > 1){ bothText(R, groups, meth, out, short); if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n)); return out.join('\n'); }
   for(const [site, size] of groups){ const V = sbView(R, site, size, meth); if(!V.any.length) continue;
     const tag = `${site==='all' ? 'DK + FD' : site} | ${size==='all' ? 'all contests' : size}`;
     if((site!=='all' || size!=='all') && V.any.length===nAll){ out.push('', `== ${tag} == same contests as above.`); continue; }
@@ -533,7 +537,7 @@ function sbText(){
     const top = V.limited[0];
     if(top){ out.push(`Cost of the limit on ${sbMetricName(top.c.metric, L)}:`);
       for(const c of V.all.filter(c=>c.c.metric===top.c.metric).sort(limSort)) out.push(`  - ${limTxt(c.c).replace(/≤/g, '<=')}${c.c.sal ? ' + salary top '+BC.SB_SAL_TOP+'%' : ''}: ${s(c.st)}`); }
-    out.push('Top settings:'); V.real.slice(0, size==='all' && site==='all' ? 15 : 5).forEach((c,i)=>out.push(`  ${i+1}. ${comboTxt(c.c, L)} | ${s(c.st)}`));    if(size!=='all' || site!=='all') out.push(...groupText(sbGroup(R, site, size), size, 8));
+    out.push('Top settings:'); V.real.slice(0, size==='all' && site==='all' ? 15 : 5).forEach((c,i)=>out.push(`  ${i+1}. ${comboTxt(c.c, L)} | ${s(c.st)}`));    if(!short && (size!=='all' || site!=='all')) out.push(...groupText(sbGroup(R, site, size), size, 8));
   }
   if(R.notes.length) out.push('', 'Notes:', ...R.notes.map(n=>'  '+n));
   return out.join('\n');
