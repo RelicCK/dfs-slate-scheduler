@@ -106,6 +106,7 @@ function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
 markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
     </div>
+    <div class="subnav" style="font-size:14px;margin-top:4px"><b style="margin-right:12px">Top 1% Picker</b><a href="ss-score.html">Savant Score Picker</a></div>
     <div class="small muted statusline" id="status">Add your Sim Savant lineup pool and your DraftKings or FanDuel entries file.</div>
   </header>
 

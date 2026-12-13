@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaberSim Picker · DFS</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:600px){.apptabs a{font-size:14px;padding:5px 6px}}
+@media (max-width:480px){.apptabs{max-width:100%;overflow-x:auto;scrollbar-width:none;gap:0}.apptabs a{font-size:11px;padding:5px 3px}}
+@media (max-width:385px){.apptabs a{font-size:10.5px;padding:4px 2px}}
+/* wide screens: tab bar sits top-left like the other pages; content stays a readable width under it */
+@media (min-width:1000px){main{max-width:none;padding:14px 24px 60px}.hdr{margin:-14px -24px 12px;padding:12px 24px 8px}main>:not(.hdr){max-width:1100px}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button.sm{padding:4px 9px;font-size:13px}
+input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+.warn{color:var(--warn)}.good{color:var(--good)}
+.upl{display:flex;align-items:center;gap:8px;min-width:0;border:1px dashed var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px}
+.upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
+.upl .fn{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.upl b{font-size:13px;flex:none;width:62px}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+input.lim{width:58px;padding:3px 5px;font-size:13px;text-align:right}
+input.lim.set{border-color:var(--accent);background:var(--soft)}
+td.capped{color:var(--warn)}
+@media (max-width:600px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.over main{outline:3px dashed var(--accent);outline-offset:-6px}
+.msg{font-size:13px;margin-top:8px}.msg:empty{display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
+.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media (max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.tw{overflow:auto;max-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:var(--card);font-size:12px;color:var(--muted);font-weight:600;border-top:none;box-shadow:inset 0 -1px 0 var(--line);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 90px 52px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.bar .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .t{height:9px;background:var(--soft);border-radius:5px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);margin-top:6px}
+.gbox{margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.gbox summary,details.more summary{cursor:pointer;font-size:14px;font-weight:600}
+.gbox .opts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+input[type=text]{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
+input.bad{border-color:var(--warn)}
+.m3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:760px){.m3{grid-template-columns:minmax(0,1fr)}}
+.mcol{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.mcol.on{border-color:var(--accent)}
+.mcol .mh{font-weight:700;font-size:13.5px}
+.mcall{font-size:13px;font-weight:600;margin-top:4px}.mcall.switch{color:var(--good)}.mcall.few{color:var(--warn)}
+.mcol ol{margin:6px 0 0;padding-left:20px;font-size:12px}
+.mcol li{margin:4px 0}.mcol .mr{display:flex;justify-content:space-between;gap:8px;align-items:baseline}.mcol .mr em{font-style:normal;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mcol li.star{background:var(--soft);border-radius:4px}
+textarea.exptxt{display:block;width:100%;height:220px;margin-top:6px;font:12px/1.4 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px}
+details.more{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+details.more[open] summary{margin-bottom:8px}
+.verdict{margin-top:12px;border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:10px;padding:10px 12px;background:var(--card)}
+.verdict.switch{border-left-color:var(--good)}.verdict.keep,.verdict.same{border-left-color:var(--accent)}.verdict.few{border-left-color:var(--amber)}
+.verdict .vh{font-size:16px;font-weight:700}
+.verdict .vset{margin-top:6px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.verdict ul{margin:8px 0 0;padding-left:18px;font-size:13px}.verdict li{margin:3px 0}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+tr.hi td{background:var(--soft)}tr.ref td{color:var(--muted)}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+.lgs{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.lgdue{border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));border-radius:10px;padding:9px 11px;margin-top:4px}
+.lgdue .lgs:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.lgc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;padding:5px 0;font-size:13px}
+.lgc .lgn{min-width:0;flex:1 1 220px}
+a.fdbtn,a.fdbtn:visited{display:inline-block;background:var(--fd,#1493ff);color:#fff!important;border-radius:8px;padding:7px 12px;font-size:14px;font-weight:600;text-decoration:none}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sp{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.sp:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.sp h4{margin:0;font-size:14px}
+td.g1{font-weight:600}
+td.g2{padding-left:20px}
+.pos{color:var(--good)}.neg{color:var(--warn)}
+td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
+.prog{height:6px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;background:var(--accent);width:0}
+.nw{white-space:nowrap}
+.runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
+
+.chip{font-size:12px;padding:3px 7px;border-radius:7px}
+.chip.ok{border-color:color-mix(in srgb,var(--good) 50%,var(--line));color:var(--good)}
+.chipw{display:inline-flex;align-items:center;gap:2px}
+.chipdl{font-size:13px;padding:2px 4px;text-decoration:none}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:14px;text-align:center;font-size:14px;color:var(--muted);cursor:pointer}
+.drop.over{border-color:var(--accent);color:var(--accent)}
+.lgsite{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:5px;color:#fff}.lgsite.DK{background:var(--dk)}.lgsite.FD{background:var(--fd)}
+.sel{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;margin-top:8px}
+.sel input[type=number]{width:72px;font:inherit;font-size:14px;padding:5px 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sel label.f{flex:0 0 auto}.sel select{width:auto;max-width:300px}
+td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:right;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.subnav{font-size:14px;margin-top:4px}.subnav a,.subnav b{margin-right:12px}
+th.srt{cursor:pointer;user-select:none}
+.steps{font-size:13px;margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html" class="on" aria-current="page">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html">SaberSim</a></nav>
+<script>/* Bankroll tab pulses until yesterday's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
+markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
+    </div>
+    <div class="subnav"><a href="picker.html">Top 1% Picker</a><b>Savant Score Picker</b></div>
+    <div class="small muted statusline">Pick lineups from a Sim Savant pool by Savant Score, with player exposures kept close to the pool's.</div>
+  </header>
+
+  <section class="card">
+    <h3>1. Files</h3>
+    <div class="drop" id="drop">Drop or tap to choose the Sim Savant lineup pool (with the Savant Score column) and, if you want an upload file, your DK or FD entries file. The entries file you added on Slate Locks is found by itself.</div>
+    <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
+    <div id="files" class="small" style="margin-top:8px"></div>
+    <div class="msg warn" id="fmsg"></div>
+  </section>
+
+  <section class="card">
+    <h3>2. Settings</h3>
+    <div class="sel">
+      <label class="f">Lineups <input type="number" id="oN" min="1" step="1" value="20"></label>
+      <label class="f">Exposure tolerance (points over pool) <input type="number" id="oTol" min="0" max="100" step="1"></label>
+      <label class="f">Min cap per player % <input type="number" id="oMin" min="0" max="100" step="1"></label>
+      <label class="f">Players different from every pick <select id="oUni"><option value="1">1 (no exact copies or captain swaps)</option><option value="2">2</option><option value="3">3</option></select></label>
+      <label class="f">Savant Score order <select id="oOrd"><option value="hi">Highest first</option><option value="lo">Lowest first</option></select></label>
+      <button class="sm" id="oReset">Defaults</button>
+    </div>
+    <div class="note">Walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure plus the tolerance (a player in 30% of the pool, tolerance 5: at most 35% of your picks). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. Showdown captains get their own limit from their captain share of the pool. When the pool runs out before you have enough lineups, the tolerance loosens (+5, +10, +20, +40 points, then no limit) and the walk starts again from the top. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
+  </section>
+
+  <section class="card">
+    <h3>3. Picks</h3>
+    <div id="out" class="small muted">Add the pool first.</div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload file</button><span class="tiny muted" id="dlMsg"></span></div>
+  </section>
+
+  <section class="card" id="expCard" hidden>
+    <h3>4. Exposures: your picks vs the pool</h3>
+    <label class="small"><input type="checkbox" id="expAll"> Show players you don't have</label>
+    <div id="expOut"></div>
+    <div class="note">Pool = share of the uploaded pool's lineups with the player. Picks = share of your picks. Diff = picks minus pool, in points: green over, red under (more than 5 points). Click a column header to sort.</div>
+  </section>
+</main>
+
+<script src="js/dupe-core.js?v=26"></script>
+<script src="js/picker-core.js?v=37"></script>
+<script src="js/ss-score-core.js?v=2"></script>
+<script src="js/entry-sync.js?v=2"></script>
+<script>
+const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const F = {pool:null, ent:null}; let POOL = null, ENT = null, RES = null, entLook = '';
+const OPT_KEY = 'ssScoreOpts';
+const loadOpt = () => { try{ return Object.assign({}, SS.DEFAULTS, {n: 20}, JSON.parse(localStorage.getItem(OPT_KEY)||'{}')); }catch(e){ return Object.assign({}, SS.DEFAULTS, {n: 20}); } };
+function showOpt(){ const o = loadOpt(); $('oN').value = o.n; $('oTol').value = o.tol; $('oMin').value = o.minCap; $('oUni').value = String(o.uniques); $('oOrd').value = o.lowFirst ? 'lo' : 'hi'; }
+function readOpt(){ return {n: Math.max(1, Math.floor(Number($('oN').value)||20)), tol: Math.max(0, Number($('oTol').value)||0), minCap: Math.max(0, Number($('oMin').value)||0), uniques: Number($('oUni').value)||1, lowFirst: $('oOrd').value==='lo'}; }
+for(const id of ['oN','oTol','oMin','oUni','oOrd']) $(id).onchange = ()=>{ const o = readOpt(); if(ENT) o.n = loadOpt().n; try{ localStorage.setItem(OPT_KEY, JSON.stringify(o)); }catch(e){} run(); };
+$('oReset').onclick = ()=>{ try{ localStorage.setItem(OPT_KEY, JSON.stringify(Object.assign({}, SS.DEFAULTS, {n: loadOpt().n}))); }catch(e){} showOpt(); run(); };
+
+const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result)); r.onerror = ()=>bad(r.error); r.readAsText(f); });
+const isEntries = t => /(^|,)\s*"?entry[\s_]*id"?\s*(,|$)/im.test(t.split(/\r?\n/)[0]||'');
+async function addFiles(list){
+  const msgs = [];
+  for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
+    if(isEntries(t)) F.ent = {name: f.name, text: t};
+    else if(SS.hasScore(t)){ F.pool = {name: f.name, text: t}; if(F.ent && F.ent.auto) F.ent = null; entLook = ''; }
+    else msgs.push(f.name+': no "Savant Score" column, so it isn\'t used. Is the Savant Score column showing in Sim Savant before you export the lineup pool?'); }
+  prepare(msgs);
+}
+function savedEntries(){ try{ return JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){ return []; } }
+function autoEntries(){
+  if(!POOL || (F.ent && !F.ent.auto)) return;
+  const saved = savedEntries(); let m = null; try{ m = PC.matchSavedEntries(POOL, saved); }catch(e){}
+  if(m){ F.ent = {name: m.file.name, text: m.file.text, auto: true}; return; }
+  if(F.ent && F.ent.auto) F.ent = null;
+  remoteEntries(POOL, saved);
+}
+async function remoteEntries(pool, saved){
+  if(!window.EntrySync || !EntrySync.configured()) return;
+  const want = F.pool; entLook = 'Looking for the entries file in your synced files…'; showFiles();
+  try{
+    const files = await EntrySync.remoteFiles(saved.map(x=>x.text));
+    if(F.pool!==want || F.ent) return;
+    const m = files.length ? PC.matchSavedEntries(pool, files) : null;
+    if(m){ F.ent = {name: m.file.name, text: m.file.text, auto: true}; entLook = ''; prepare(); return; }
+    entLook = 'No entries file for this slate on Slate Locks (optional: drop one here to get an upload file).';
+  }catch(e){ entLook = 'Synced entries lookup failed: '+e.message; }
+  if(F.pool===want) showFiles();
+}
+function showFiles(){
+  const row = (lab, x, note) => `<div class="upl${x ? ' ok' : ''}"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+esc(note || 'missing')+'</span>'}</span></div>`;
+  $('files').innerHTML = row('Pool', F.pool) + row('Entries', F.ent, entLook || 'optional: without it you get a plain list of picks');
+}
+function prepare(msgs){
+  const m = msgs || []; POOL = null; ENT = null; RES = null;
+  if(F.pool){ try{ POOL = SS.parsePool(F.pool.text); }catch(e){ m.push(e.message); } }
+  autoEntries();
+  if(F.ent){ try{ ENT = PC.parseEntries(F.ent.text); if(POOL && ENT.slots.length!==POOL.slots.length){ m.push(`The entries file has ${ENT.slots.length} roster slots but the pool has ${POOL.slots.length}: are they the same slate and contest type?`); ENT = null; } }catch(e){ m.push(F.ent.name+': '+e.message); ENT = null; } }
+  showFiles();
+  $('fmsg').innerHTML = m.map(esc).join('<br>');
+  run();
+}
+const f1 = x => x==null || isNaN(x) ? '–' : x.toFixed(1);
+function run(){
+  $('dl').disabled = true; $('dlMsg').textContent = ''; RES = null;
+  const o = readOpt();
+  $('oN').disabled = !!ENT; if(ENT) $('oN').value = ENT.entries.length;
+  if(!POOL){ $('out').innerHTML = 'Add the pool first.'; $('expCard').hidden = true; return; }
+  if(ENT) o.n = ENT.entries.length;
+  RES = SS.pick(POOL, ENT, o);
+  const P = RES.picks, avg = k => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN; };
+  const ranks = P.map(r=>r.rank), sd = POOL.capIdx===0;
+  let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first). Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}.</div>`;
+  h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div><div class="tile"><b>${f1(avg('score'))}</b><span>avg Savant Score</span></div><div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${P.some(r=>!isNaN(r.proj)) ? `<div class="tile"><b>${f1(avg('proj'))}</b><span>avg projection</span></div>` : ''}${P.some(r=>!isNaN(r.sal)) ? `<div class="tile"><b>${Math.round(avg('sal')).toLocaleString()}</b><span>avg salary</span></div>` : ''}</div>`;
+  const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
+  h += `<div class="steps">${loos.length ? `<span class="warn">The pool ran out at tolerance ${RES.steps[0].tol} points</span> (${RES.steps[0].picked} picks), so it loosened: ${loos.map(s=>`${s.picked} more at ${s.tol===Infinity ? 'no limit' : s.tol+' points'}`).join(', ')}.` : `All ${P.length} picks within the ${RES.steps[0].tol}-point tolerance.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short (try fewer players different).</span>` : ''}</div>`;
+  const label = id => ENT && ENT.idName.get(id) || id;
+  h += `<details style="margin-top:8px"><summary class="small">Show the ${P.length} picks</summary><div class="tw" style="margin-top:6px"><table><thead><tr><th class="n">#</th><th class="n">Rank</th><th class="n">Score</th>${POOL.slots.map(s=>`<th>${esc(s)}</th>`).join('')}</tr></thead><tbody>${P.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="n">${r.rank.toLocaleString()}</td><td class="n">${isNaN(r.score) ? '–' : r.score}</td>${r.ids.map(id=>`<td class="nw">${esc(label(id))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+  $('out').innerHTML = h;
+  if(ENT){ RES.up = PC.uploadCSV(POOL, ENT, P); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
+    $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
+  else { $('dl').textContent = 'Download picks (CSV)'; $('dl').disabled = !P.length; $('dlMsg').textContent = 'Add your entries file for a DK / FD upload file.'; }
+  renderExp();
+}
+const EXP_SORT = {k: 'pool', dir: -1};
+function renderExp(){
+  if(!RES || !RES.picks.length){ $('expCard').hidden = true; return; }
+  $('expCard').hidden = false;
+  const sd = POOL.capIdx===0, all = $('expAll').checked;
+  const rows = SS.exposure(POOL, ENT, RES).filter(r=>all || r.count>0 || (sd && r.countCpt>0));
+  const val = r => EXP_SORT.k==='name' ? r.name.toLowerCase() : r[EXP_SORT.k];
+  rows.sort((x,y)=>{ const a = val(x), b = val(y); return (a<b ? -1 : a>b ? 1 : 0)*EXP_SORT.dir || x.name.localeCompare(y.name); });
+  const pc = x => x==null ? '–' : x.toFixed(x>0 && x<10 ? 1 : 0)+'%';
+  const df = x => x==null ? '–' : (x>0 ? '+' : '')+x.toFixed(Math.abs(x)<10 ? 1 : 0);
+  const dc = x => x > 5 ? 'good' : x < -5 ? 'warn' : '';
+  const th = (k, lab, n) => `<th class="srt${n ? ' n' : ''}" data-k="${k}" title="Sort">${lab}${EXP_SORT.k===k ? (EXP_SORT.dir<0 ? ' ▼' : ' ▲') : ''}</th>`;
+  const mx = rows.reduce((a,r)=>Math.max(a, Math.abs(r.diff)), 0);
+  $('expOut').innerHTML = `<div class="small" style="margin:6px 0">Largest gap: ${df(mx)} points${sd ? '' : ''}.</div><div class="tw"><table><thead><tr>${th('name','Player',false)}${th('pool','Pool',true)}${th('picks','Picks',true)}${th('diff','Diff',true)}${sd ? th('poolCpt','CPT pool',true)+th('picksCpt','CPT picks',true)+th('diffCpt','CPT diff',true) : ''}</tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${pc(r.pool)}</td><td class="n"><b>${pc(r.picks)}</b></td><td class="n ${dc(r.diff)}">${df(r.diff)}</td>${sd ? `<td class="n">${pc(r.poolCpt)}</td><td class="n"><b>${pc(r.picksCpt)}</b></td><td class="n ${dc(r.diffCpt)}">${df(r.diffCpt)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  $('expOut').querySelectorAll('th[data-k]').forEach(t=>t.onclick = ()=>{ const k = t.dataset.k; if(EXP_SORT.k===k) EXP_SORT.dir = -EXP_SORT.dir; else { EXP_SORT.k = k; EXP_SORT.dir = k==='name' ? 1 : -1; } renderExp(); });
+}
+$('expAll').onchange = renderExp;
+$('dl').onclick = ()=>{ if(!RES) return;
+  const csv = ENT ? RES.up.csv : SS.picksCSV(POOL, RES), name = ENT ? F.ent.name.replace(/\.csv$/i,'')+'-savant-score.csv' : (F.pool.name.replace(/\.csv$/i,'')||'pool')+'-savant-picks.csv';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+const dz = $('drop');
+dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
+dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');
+dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) addFiles(f); };
+showOpt(); prepare();
+</script>
+<script src="js/version.js?v=1"></script>
+</body>
+</html>
