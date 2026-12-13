@@ -16,10 +16,11 @@ const pool = S.parsePool(csv([H,
 t('showdown + score parsed', pool.capIdx===0 && pool.slots.length===6 && pool.rows[0].score===99);
 let r = S.pick(pool, null, {n:2, tol:0, uniques:1});
 t('captain swap skipped', !r.picks.some(x=>x.i===1), r.picks.map(x=>x.i));
-// player 2 (flex) is in 4/7 lineups (incl. captain 2 id 102 -> key 2): share 4/7; n=3, tol 0 -> cap floor(3*0.571)=1
+// player 2 (flex) is in 4/7 lineups (incl. captain 2 id 102 -> key 2): share 4/7; n=3, tol 0 -> cap = pool share rounded up: ceil(1.71) = 2
+// (plain floor would allow 1 of 3, far under his 57%); captain 1 (3/7) -> ceil(1.29) = 2
 r = S.pick(pool, null, {n:3, tol:0, minCap:0, uniques:1, depth:100});
 const ids = r.picks.map(x=>x.i);
-t('exposure cap at pool share: player 2 once, captain 1 (share 3/7 -> cap 1) once', ids[0]===0 && !ids.includes(2) && !ids.includes(3), ids);
+t('small N: cap = pool share rounded up (player 2 and captain 1 twice in 3)', ids.join()==='0,2,4', ids);
 t('steps reported', r.steps.length>=1 && r.steps[0].tol===0);
 r = S.pick(pool, null, {n:7, tol:0, minCap:0, uniques:1, depth:100});
 t('loosens to fill, never repeats a lineup or a captain swap', r.picks.length===6 && new Set(r.picks.map(x=>x.i)).size===6 && r.short===1, [r.picks.map(x=>x.i), r.steps]);
@@ -50,16 +51,27 @@ t('picks CSV', /PG,SG,SF,Savant Score,Rank/.test(S.picksCSV(cp, res)));
   const ke = P.parseEntries(csv([KE, ...[1,2,3].map(i=>[String(100+i),'GPP','77','$3','','','','','','','','','','',''])]));
   const ku = P.uploadCSV(kp, ke, S.pick(kp, ke, {n:3, depth:100}).picks);
   t('classic DK upload: 3 entries filled in slot order', ku.filled===3 && /101,GPP,77,\$3,1,2,3,10,60,110,160,210,260/.test(ku.csv), ku.csv); }
+function kp2(){ const CH = ['QB','RB','RB','WR','WR','WR','TE','FLEX','DST','Proj','Savant Score']; const rows = [CH];
+  for(let i=0;i<200;i++){ const ids = [1+(i%4), 5+(i%3), 8+(i%5), 20+(i%7), 30+(i%6), 40+(i%9), 50+(i%4), 60+(i%11), 80+(i%3)]; rows.push([...ids.map(String), '100', String(1000-i)]); }
+  return S.parsePool(csv(rows)); }
 // 10,000-row pool runs fast
 const big = [H]; let seed = 7; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
 for(let i=0;i<10000;i++){ const p = new Set(); while(p.size<6) p.add(1+Math.floor(rnd()*20)); const a=[...p]; big.push(L(a[0], a.slice(1), (rnd()*100).toFixed(2))); }
 { const mp = [H]; for(let i=0;i<100;i++) mp.push(L(1+(i%2), [3+i%5, 10+i, 200+i, 300+i, 400+i], 1000-i)); mp.push(L(9, [8, 7, 6, 5, 4], 1)); // rare captain 9: 1% of the pool
   const pm = S.parsePool(csv(mp)), a = S.pick(pm, null, {n:100, tol:0, minCap:0}), b = S.pick(pm, null, {n:100, tol:0, minCap:5});
   t('min cap 5%: captain 1 (50% of pool) still capped at 50 of 100; min cap raises a 1% player to up to 5', a.steps[0].picked===b.steps[0].picked || b.steps[0].picked>=a.steps[0].picked, [a.steps, b.steps]); }
-{ const dp = S.parsePool(csv([H, ...Array.from({length:100}, (_, i)=>L(1+(i%3), [10+i, 200+i, 300+i, 400+i, 500+i], 1000-i))]));
+{ const dp = S.parsePool(csv([H, ...Array.from({length:100}, (_, i)=>L(i>=50 && i%2 ? 2 : 1, [10+i, 200+i, 300+i, 400+i, 500+i], 1000-i))]));
   const d = S.pick(dp, null, {n:10, tol:0, minCap:0, depth:20}), mx = Math.max(...d.picks.map(x=>x.rank));
   t('depth 20%: captains loosen before the walk goes past the top 20 lineups', d.picks.length===10 && mx<=20 && d.steps.length>1, [mx, d.steps]); }
 const bp = S.parsePool(csv(big)); const t0 = Date.now(); const br = S.pick(bp, null, {n:150, tol:3, minCap:0, uniques:2});
 const bx = S.exposure(bp, null, br), worst = Math.max(...bx.map(x=>x.diff));
 t('10,000 lineups, 150 picks in < 2 s, max over pool share <= tol (rounding)', br.picks.length===150 && Date.now()-t0 < 2000 && worst <= 3 + 1e-9, {ms: Date.now()-t0, worst, steps: br.steps});
+t('exposure rows carry the cap in use: no player or captain above it', bx.every(x=>x.cap!=null && x.picks <= x.cap + 1e-9 && x.picksCpt <= x.capCpt + 1e-9), bx.slice(0,3));
+{ const r = {classic:true, tolUsed:30, n:10}; t('capPct classic = flat cap (3 of 10 = 30%); no limit = null', S.capPct(r, 0.9)===30 && S.capPct({classic:true, tolUsed:Infinity, n:10}, .5)===null);
+  t('capPct showdown = max(min cap, share + tol), floored to whole lineups', S.capPct({classic:false, tolUsed:5, n:20, minCap:5}, 0.32)===35 && S.capPct({classic:false, tolUsed:5, n:20, minCap:20}, 0.01)===20); }
+// few lineups: never stalls, never fails, stays near the top of the pool
+for(const n of [1,2,3,5,8,10]){ const sr = S.pick(bp, null, {n, tol:5, minCap:5}), cr = S.pick(kp2(), null, {n, depth:25});
+  t('small N='+n+': showdown + classic fill all picks from the pool top', sr.picks.length===n && cr.picks.length===n && Math.max(...sr.picks.map(x=>x.rank)) < 2500 && Math.max(...cr.picks.map(x=>x.rank)) <= 50, [sr.steps, cr.steps]); }
+t('classic flat cap rounds to the nearest lineup at small N: 60% of 3 = 2', S.capCount(3, 0, 60, true)===2 && S.capCount(10, 0, 83.3, true)===8 && S.capCount(1, 0, 10, true)===1);
+t('showdown cap >= pool share rounded up, unchanged at 150', S.capCount(3, .82, 5, false, .05)===3 && S.capCount(150, .3, 5, false, .05)===52);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
