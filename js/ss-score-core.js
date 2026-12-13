@@ -80,6 +80,16 @@ function poolShares(pool, key){
   return {player: pl, cpt: cp};
 }
 
+/* Most lineups (of N) a player may be in, at tolerance t (points; classic: the flat cap %).
+   Small N (few lineups): plain floor(N x cap) can sit far below the pool share (N 3, player in 82% of the pool,
+   tol 5: floor(2.6) = 2 of 3), so a showdown player may always reach his pool share rounded up, and the classic
+   flat cap rounds to the nearest lineup (60% of 3 = 2, not 1). From ~20 lineups on this changes nothing. Never below 1. */
+function capCount(N, share, t, classic, mc){
+  if(t===Infinity) return Infinity;
+  if(classic) return Math.max(1, Math.round(N*t/100 - 1e-9));
+  return Math.max(1, Math.ceil(N*share - 1e-9), Math.floor(N*Math.max(mc||0, share + t/100) + 1e-9));
+}
+
 /* Classic flat cap in %: average pool share of the 3 most-exposed players. */
 function flatCap(shares){
   const v = [...shares.player.values()].sort((a,b)=>b-a).slice(0, 3);
@@ -99,7 +109,7 @@ function pick(pool, ent, opt){
   const mc = Math.max(0, Number(o.minCap)||0)/100;
   const classic = pool.capIdx!==0, autoCap = classic ? flatCap(shares) : NaN;
   const cap = classic ? (Number(o.classicCap) > 0 ? Math.min(100, Number(o.classicCap)) : autoCap) : NaN;
-  const limit = (share, t) => t===Infinity ? Infinity : Math.max(1, Math.floor(N*(classic ? t/100 : Math.max(mc, share + t/100)) + 1e-9));
+  const limit = (share, t) => capCount(N, share, t, classic, mc);
   const sig = r => (pool.capIdx===0 ? key(r.ids[0])+'|' : '')+r.ids.slice(pool.capIdx===0 ? 1 : 0).map(key).sort().join(',');
   const base = classic ? cap : o.tol;
   const tols = [base, ...LOOSEN.map(x=>x===Infinity ? Infinity : base + x)];
@@ -126,10 +136,17 @@ function pick(pool, ent, opt){
     }
     steps.push({tol: t, picked: picks.length - before});
   }
-  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap};
+  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100};
 }
 
-/* Exposure rows: [{key, name, pool, picks, diff, poolCpt, picksCpt, diffCpt}] in % (0..100), sorted by pool share. */
+/* Cap in % of the picks for a player (or captain) with this pool share (0..1), at the last tolerance the walk used
+   (after any loosening); null when the last step had no limit. */
+function capPct(res, share){
+  const t = res.tolUsed, N = res.n; if(t===Infinity || !(N > 0)) return null;
+  return Math.min(100, capCount(N, share||0, t, res.classic, (res.minCap||0)/100)/N*100);
+}
+
+/* Exposure rows: [{key, name, pool, picks, diff, cap, poolCpt, picksCpt, diffCpt, capCpt}] in % (0..100), sorted by pool share. */
 function exposure(pool, ent, res){
   const key = res.key, n = res.picks.length || 1, names = new Map();
   const label = id => ent && ent.idName && ent.idName.get(id) || null;
@@ -139,8 +156,8 @@ function exposure(pool, ent, res){
   const sd = pool.capIdx===0;
   return [...res.shares.player.keys()].map(k=>{
     const pP = res.shares.player.get(k)*100, mP = (pc.get(k)||0)/n*100;
-    const row = {key:k, name: (names.get(k)||{}).name || k, pool: pP, picks: mP, diff: mP-pP, count: pc.get(k)||0};
-    if(sd){ row.poolCpt = (res.shares.cpt.get(k)||0)*100; row.picksCpt = (cc.get(k)||0)/n*100; row.diffCpt = row.picksCpt-row.poolCpt; row.countCpt = cc.get(k)||0; }
+    const row = {key:k, name: (names.get(k)||{}).name || k, pool: pP, picks: mP, diff: mP-pP, count: pc.get(k)||0, cap: capPct(res, res.shares.player.get(k))};
+    if(sd){ row.poolCpt = (res.shares.cpt.get(k)||0)*100; row.picksCpt = (cc.get(k)||0)/n*100; row.diffCpt = row.picksCpt-row.poolCpt; row.countCpt = cc.get(k)||0; row.capCpt = capPct(res, res.shares.cpt.get(k)||0); }
     return row; }).sort((a,b)=>b.pool-a.pool || b.picks-a.picks);
 }
 
@@ -149,6 +166,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {DEFAULTS, LOOSEN, flatCap, hasScore, parsePool, order, poolShares, pick, exposure, picksCSV};
+const api = {DEFAULTS, LOOSEN, flatCap, capPct, capCount, hasScore, parsePool, order, poolShares, pick, exposure, picksCSV};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
