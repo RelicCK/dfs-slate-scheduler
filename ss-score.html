@@ -141,7 +141,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
   <section class="card">
     <h3>1. Files</h3>
-    <div class="drop" id="drop">Drop or tap to choose the Sim Savant lineup pool (with the Savant Score column) and, if you want an upload file, your DK or FD entries file. The entries file you added on Slate Locks is found by itself.</div>
+    <div class="drop" id="drop">Drop or tap to choose the Sim Savant lineup pool  and, if you want an upload file, your DK or FD entries file. The entries file you added on Slate Locks is found by itself.</div>
     <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
     <div id="files" class="small" style="margin-top:8px"></div>
     <div class="msg warn" id="fmsg"></div>
@@ -153,11 +153,12 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Lineups <input type="number" id="oN" min="1" step="1" value="20"></label>
       <label class="f">Exposure tolerance (points over pool) <input type="number" id="oTol" min="0" max="100" step="1"></label>
       <label class="f">Min cap per player % <input type="number" id="oMin" min="0" max="100" step="1"></label>
+      <label class="f">Use the pool's top % <input type="number" id="oDepth" min="1" max="100" step="5"></label>
       <label class="f">Players different from every pick <select id="oUni"><option value="1">1 (no exact copies or captain swaps)</option><option value="2">2</option><option value="3">3</option></select></label>
       <label class="f">Savant Score order <select id="oOrd"><option value="hi">Highest first</option><option value="lo">Lowest first</option></select></label>
       <button class="sm" id="oReset">Defaults</button>
     </div>
-    <div class="note">Walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure plus the tolerance (a player in 30% of the pool, tolerance 5: at most 35% of your picks). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. Showdown captains get their own limit from their captain share of the pool. When the pool runs out before you have enough lineups, the tolerance loosens (+5, +10, +20, +40 points, then no limit) and the walk starts again from the top. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
+    <div class="note">Walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure plus the tolerance (a player in 30% of the pool, tolerance 5: at most 35% of your picks). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. Showdown captains get their own limit from their captain share of the pool. Only the pool's top 25% (by Savant Score) is used at first; when that runs out before you have enough lineups, the tolerance loosens (+5, +10, +20, +40 points) and the walk starts again from the top, and only the last step (no limit) may go deeper. If the file has no Savant Score column (Sim Savant's export leaves it out), the file is taken as already sorted by Savant Score, best first, so row order is the ranking. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
   </section>
 
   <section class="card">
@@ -176,7 +177,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/ss-score-core.js?v=2"></script>
+<script src="js/ss-score-core.js?v=3"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
@@ -184,9 +185,9 @@ const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&
 const F = {pool:null, ent:null}; let POOL = null, ENT = null, RES = null, entLook = '';
 const OPT_KEY = 'ssScoreOpts';
 const loadOpt = () => { try{ return Object.assign({}, SS.DEFAULTS, {n: 20}, JSON.parse(localStorage.getItem(OPT_KEY)||'{}')); }catch(e){ return Object.assign({}, SS.DEFAULTS, {n: 20}); } };
-function showOpt(){ const o = loadOpt(); $('oN').value = o.n; $('oTol').value = o.tol; $('oMin').value = o.minCap; $('oUni').value = String(o.uniques); $('oOrd').value = o.lowFirst ? 'lo' : 'hi'; }
-function readOpt(){ return {n: Math.max(1, Math.floor(Number($('oN').value)||20)), tol: Math.max(0, Number($('oTol').value)||0), minCap: Math.max(0, Number($('oMin').value)||0), uniques: Number($('oUni').value)||1, lowFirst: $('oOrd').value==='lo'}; }
-for(const id of ['oN','oTol','oMin','oUni','oOrd']) $(id).onchange = ()=>{ const o = readOpt(); if(ENT) o.n = loadOpt().n; try{ localStorage.setItem(OPT_KEY, JSON.stringify(o)); }catch(e){} run(); };
+function showOpt(){ const o = loadOpt(); $('oN').value = o.n; $('oTol').value = o.tol; $('oMin').value = o.minCap; $('oDepth').value = o.depth; $('oUni').value = String(o.uniques); $('oOrd').value = o.lowFirst ? 'lo' : 'hi'; }
+function readOpt(){ return {n: Math.max(1, Math.floor(Number($('oN').value)||20)), tol: Math.max(0, Number($('oTol').value)||0), minCap: Math.max(0, Number($('oMin').value)||0), depth: Math.min(100, Math.max(1, Number($('oDepth').value)||100)), uniques: Number($('oUni').value)||1, lowFirst: $('oOrd').value==='lo'}; }
+for(const id of ['oN','oTol','oMin','oDepth','oUni','oOrd']) $(id).onchange = ()=>{ const o = readOpt(); if(ENT) o.n = loadOpt().n; try{ localStorage.setItem(OPT_KEY, JSON.stringify(o)); }catch(e){} run(); };
 $('oReset').onclick = ()=>{ try{ localStorage.setItem(OPT_KEY, JSON.stringify(Object.assign({}, SS.DEFAULTS, {n: loadOpt().n}))); }catch(e){} showOpt(); run(); };
 
 const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result)); r.onerror = ()=>bad(r.error); r.readAsText(f); });
@@ -196,7 +197,7 @@ async function addFiles(list){
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
     if(isEntries(t)) F.ent = {name: f.name, text: t};
     else if(SS.hasScore(t)){ F.pool = {name: f.name, text: t}; if(F.ent && F.ent.auto) F.ent = null; entLook = ''; }
-    else msgs.push(f.name+': no "Savant Score" column, so it isn\'t used. Is the Savant Score column showing in Sim Savant before you export the lineup pool?'); }
+    else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
   prepare(msgs);
 }
 function savedEntries(){ try{ return JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){ return []; } }
@@ -242,12 +243,12 @@ function run(){
   RES = SS.pick(POOL, ENT, o);
   const P = RES.picks, avg = k => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN; };
   const ranks = P.map(r=>r.rank), sd = POOL.capIdx===0;
-  let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first). Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}.</div>`;
-  h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div><div class="tile"><b>${f1(avg('score'))}</b><span>avg Savant Score</span></div><div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${P.some(r=>!isNaN(r.proj)) ? `<div class="tile"><b>${f1(avg('proj'))}</b><span>avg projection</span></div>` : ''}${P.some(r=>!isNaN(r.sal)) ? `<div class="tile"><b>${Math.round(avg('sal')).toLocaleString()}</b><span>avg salary</span></div>` : ''}</div>`;
+  let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}.</div>`;
+  h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : `<div class="tile"><b>${f1(avg('score'))}</b><span>avg Savant Score</span></div>`}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${P.some(r=>!isNaN(r.proj)) ? `<div class="tile"><b>${f1(avg('proj'))}</b><span>avg projection</span></div>` : ''}${P.some(r=>!isNaN(r.sal)) ? `<div class="tile"><b>${Math.round(avg('sal')).toLocaleString()}</b><span>avg salary</span></div>` : ''}</div>`;
   const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
-  h += `<div class="steps">${loos.length ? `<span class="warn">The pool ran out at tolerance ${RES.steps[0].tol} points</span> (${RES.steps[0].picked} picks), so it loosened: ${loos.map(s=>`${s.picked} more at ${s.tol===Infinity ? 'no limit' : s.tol+' points'}`).join(', ')}.` : `All ${P.length} picks within the ${RES.steps[0].tol}-point tolerance.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short (try fewer players different).</span>` : ''}</div>`;
+  h += `<div class="steps">${loos.length ? `<span class="warn">Tolerance ${RES.steps[0].tol} points ran out at ${RES.steps[0].picked} picks</span>${o.depth<100 ? ` (within the pool's top ${o.depth}%)` : ''}, so it loosened: ${loos.map(s=>`${s.picked} more at ${s.tol===Infinity ? 'no limit' : s.tol+' points'}`).join(', ')}.` : `All ${P.length} picks within the ${RES.steps[0].tol}-point tolerance.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short (try fewer players different).</span>` : ''}</div>`;
   const label = id => ENT && ENT.idName.get(id) || id;
-  h += `<details style="margin-top:8px"><summary class="small">Show the ${P.length} picks</summary><div class="tw" style="margin-top:6px"><table><thead><tr><th class="n">#</th><th class="n">Rank</th><th class="n">Score</th>${POOL.slots.map(s=>`<th>${esc(s)}</th>`).join('')}</tr></thead><tbody>${P.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="n">${r.rank.toLocaleString()}</td><td class="n">${isNaN(r.score) ? '–' : r.score}</td>${r.ids.map(id=>`<td class="nw">${esc(label(id))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+  h += `<details style="margin-top:8px"><summary class="small">Show the ${P.length} picks</summary><div class="tw" style="margin-top:6px"><table><thead><tr><th class="n">#</th><th class="n">Rank</th>${POOL.byFile ? '' : '<th class="n">Score</th>'}${POOL.slots.map(s=>`<th>${esc(s)}</th>`).join('')}</tr></thead><tbody>${P.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="n">${r.rank.toLocaleString()}</td>${POOL.byFile ? '' : `<td class="n">${isNaN(r.score) ? '–' : r.score}</td>`}${r.ids.map(id=>`<td class="nw">${esc(label(id))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
   $('out').innerHTML = h;
   if(ENT){ RES.up = PC.uploadCSV(POOL, ENT, P); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
     $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
