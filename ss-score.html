@@ -131,6 +131,8 @@ th.srt{cursor:pointer;user-select:none}
 .xt td.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
 .xt td.df{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .xt tr.zero td.nm{color:var(--muted)}
+@media (max-width:600px){.xt th,.xt td{padding:6px 5px}.xt td.nm{max-width:130px}}
+.xt tr.in td:not(.df){background:color-mix(in srgb,var(--accent) 9%,var(--card))}
 /* picks table: lineup stats before the players, # stays put when scrolling sideways */
 .pt td.st,.pt th.st{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;background:color-mix(in srgb,var(--soft) 45%,var(--card))}
 .pt th.st{background:var(--card)}
@@ -188,7 +190,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <section class="card" id="expCard" hidden>
     <h3>4. Exposures: your picks vs the pool</h3>
     <div id="expOut"></div>
-    <div class="note">Every player in the pool, sorted by pool exposure (grey names: not in your picks). Diff = your picks minus the pool, in points: green = over, red = under; the stronger the color, the bigger the gap (full color at 20 points).</div>
+    <div class="note">Every player in the pool, sorted by pool exposure. Highlighted rows are players in your picks; grey names aren't. Diff = your picks minus the pool, in points; x pool = your picks ÷ pool. Green = over, red = under, and the color is stronger when the gap is big for that player's pool share (+10 on a 5% player is bright, +10 on a 40% player is faint; near full color at 2x or 0.5x for low-owned players).</div>
   </section>
 </main>
 
@@ -353,10 +355,15 @@ function renderExp(){
   const sd = POOL.capIdx===0, ALL = SS.exposure(POOL, nameEnt(), RES);
   const pc = x => (x>0 && x<10 ? x.toFixed(1) : Math.round(x))+'%';
   const df = x => (x>=0.05 ? '+' : x<=-0.05 ? '−' : '')+Math.abs(x).toFixed(Math.abs(x)<10 ? 1 : 0);
-  const shade = d => { const a = Math.min(1, Math.abs(d)/20); if(a < 0.05) return ''; const c = d > 0 ? '46,160,67' : '218,54,51';
-    return `background:rgba(${c},${(0.12 + 0.68*a).toFixed(2)});${a > 0.55 ? 'color:#fff' : ''}`; };
+  /* color strength = the gap relative to the player's pool share: log of (picks + 5) / (pool + 5), so +10 on a 5% player
+     (20/10) is strong and +10 on a 40% player (55/45) is faint; the +5 keeps 0% vs a 2% captain from looking huge.
+     Full color at 2.5x over or under. */
+  const shade = (pool, picks) => { const l = Math.log((picks+5)/(pool+5)), a = Math.min(1, Math.abs(l)/Math.log(2.5)); if(a < 0.06) return '';
+    const c = l > 0 ? '46,160,67' : '218,54,51'; return `background:rgba(${c},${(0.12 + 0.68*a).toFixed(2)});${a > 0.55 ? 'color:#fff' : ''}`; };
+  const xr = (pool, picks) => pool > 0 ? (picks/pool >= 10 ? Math.round(picks/pool) : (picks/pool).toFixed(1))+'x' : '–';
   const table = (title, kp, kk, kd, kc) => { const rows = ALL.filter(r=>r[kp]>0 || r[kc]>0).sort((x,y)=>y[kp]-x[kp] || y[kk]-x[kk]);
-    return `<div><h4>${title}</h4><div class="tw"><table class="xt"><thead><tr><th>Player</th><th class="n">Pool</th><th class="n">Picks</th><th class="n">Diff</th></tr></thead><tbody>${rows.map(r=>`<tr class="${r[kc] ? '' : 'zero'}"><td class="nm" title="${esc(r.name)}">${esc(r.name)}</td><td class="n">${pc(r[kp])}</td><td class="n"><b>${pc(r[kk])}</b></td><td class="df" style="${shade(r[kd])}">${df(r[kd])}</td></tr>`).join('')}</tbody></table></div></div>`; };
+    return `<div><h4>${title}</h4><div class="tw"><table class="xt"><thead><tr><th>Player</th><th class="n">Pool</th><th class="n">Picks</th><th class="n">Diff</th><th class="n" title="Your picks ÷ pool">× pool</th></tr></thead><tbody>${rows.map(r=>{ const sh = shade(r[kp], r[kk]);
+      return `<tr class="${r[kc] ? 'in' : 'zero'}"><td class="nm" title="${esc(r.name)}">${esc(r.name)}</td><td class="n">${pc(r[kp])}</td><td class="n"><b>${pc(r[kk])}</b></td><td class="df" style="${sh}">${df(r[kd])}</td><td class="df" style="${sh}">${xr(r[kp], r[kk])}</td></tr>`; }).join('')}</tbody></table></div></div>`; };
   $('expOut').innerHTML = `<div class="xt2${sd ? '' : ' one'}">${table(sd ? 'All slots' : 'Players', 'pool', 'picks', 'diff', 'count')}${sd ? table('Captain', 'poolCpt', 'picksCpt', 'diffCpt', 'countCpt') : ''}</div>`;
 }
 $('dl').onclick = ()=>{ if(!RES) return;
