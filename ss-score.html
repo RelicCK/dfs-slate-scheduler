@@ -234,6 +234,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/ss-score-core.js?v=5"></script>
 <script src="js/entry-sync.js?v=2"></script>
+<script src="js/ss-start.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -280,14 +281,36 @@ function showFiles(){
   const row = (lab, x, note) => `<div class="upl${x ? ' ok' : ''}"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+esc(note || 'missing')+'</span>'}</span></div>`;
   $('files').innerHTML = row('Pool', F.pool) + row('Entries', F.ent, entLook || 'optional: without it you get a plain list of picks');
 }
-function prepare(msgs){ PK.k = null;
+/* Player names: the entries file's player list first; otherwise (no entries file, or one without the player list,
+   e.g. Sim Savant's own entries export) DraftKings' public API names the pool's draftable IDs. Cached per ID. */
+const NAME_KEY = 'dkNameCache';
+let DKN = new Map(), nameLook = null;
+try{ DKN = new Map(Object.entries(JSON.parse(localStorage.getItem(NAME_KEY)||'{}'))); }catch(e){}
+const nameOf = id => (ENT && ENT.idName.get(id)) || DKN.get(id) || id;
+function nameEnt(){ const m = new Map(); for(const r of POOL.rows) for(const id of r.ids){ const n = nameOf(id); if(n!==id) m.set(id, n); } return {idName: m}; }
+async function lookupNames(){
+  if(!POOL || !window.SSStart) return;
+  const ids = [...new Set(POOL.rows.flatMap(r=>r.ids))];
+  if(!ids.every(id=>/^\d+$/.test(id))) return; // FanDuel IDs (123-456): names only from the entries file
+  if(ids.filter(id=>nameOf(id)!==id).length >= ids.length*0.98) return;
+  const want = POOL; if(nameLook===want) return; nameLook = want;
+  try{
+    const m = await SSStart.dkNames(ids, POOL.capIdx===0, F.pool ? SSStart.sportHint(F.pool.name) : '');
+    if(!m.size || POOL!==want) return;
+    for(const [k, v] of m) DKN.set(k, v);
+    const keep = [...DKN].slice(-4000); DKN = new Map(keep);
+    try{ localStorage.setItem(NAME_KEY, JSON.stringify(Object.fromEntries(keep))); }catch(e){}
+    run();
+  }catch(e){ /* DK unreachable: IDs stay */ }
+}
+function prepare(msgs){ PK.k = null; nameLook = null;
   const m = msgs || []; POOL = null; ENT = null; RES = null;
   if(F.pool){ try{ POOL = SS.parsePool(F.pool.text); }catch(e){ m.push(e.message); } }
   autoEntries();
   if(F.ent){ try{ ENT = PC.parseEntries(F.ent.text); if(POOL && ENT.slots.length!==POOL.slots.length){ m.push(`The entries file has ${ENT.slots.length} roster slots but the pool has ${POOL.slots.length}: are they the same slate and contest type?`); ENT = null; } }catch(e){ m.push(F.ent.name+': '+e.message); ENT = null; } }
   showFiles();
   $('fmsg').innerHTML = m.map(esc).join('<br>');
-  run();
+  run(); lookupNames();
 }
 const f1 = x => x==null || isNaN(x) ? '–' : x.toFixed(1);
 function run(){
@@ -305,11 +328,10 @@ function run(){
   let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}.</div>`;
   h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : `<div class="tile"><b>${f1(avg('score'))}</b><span>avg Savant Score</span></div>`}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${P.some(r=>!isNaN(r.proj)) ? `<div class="tile"><b>${f1(avg('proj'))}</b><span>avg projection</span></div>` : ''}${P.some(r=>!isNaN(r.sal)) ? `<div class="tile"><b>${Math.round(avg('sal')).toLocaleString()}</b><span>avg salary</span></div>` : ''}</div>`;
   const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
-  if(cl){ const top = SS.exposure(POOL, ENT, RES).slice(0, 3);
+  if(cl){ const top = SS.exposure(POOL, nameEnt(), RES).slice(0, 3);
     h += `<div class="steps">Every player capped at <b>${pct(RES.cap)}</b> of your picks (at most ${SS.capCount(RES.n, 0, RES.cap, true)} of ${RES.n})${RES.cap!==RES.autoCap ? ` (your number; auto would be ${pct(RES.autoCap)})` : ''}. Auto = average pool exposure of the top 3: ${top.map(r=>esc(r.name)+' '+pct(r.pool)).join(', ')}.</div>`; }
   const tl = s => cl ? (s.tol===Infinity ? 'no limit' : 'cap '+pct(s.tol)) : (s.tol===Infinity ? 'no limit' : s.tol+' points');
   h += `<div class="steps">${loos.length ? `<span class="warn">${cl ? 'Cap '+pct(RES.steps[0].tol) : 'Tolerance '+RES.steps[0].tol+' points'} ran out at ${RES.steps[0].picked} picks</span>${o.depth<100 ? ` (within the pool's top ${o.depth}%)` : ''}, so it loosened: ${loos.map(s=>`${s.picked} more at ${tl(s)}`).join(', ')}.` : `All ${P.length} picks within the ${cl ? pct(RES.steps[0].tol)+' cap' : RES.steps[0].tol+'-point tolerance'}.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short (try fewer players different).</span>` : ''}</div>`;
-  const label = id => ENT && ENT.idName.get(id) || id;
   h += `<details style="margin-top:8px" id="pkD"${PK.open ? ' open' : ''}><summary class="small">Show the ${P.length} picks</summary><div id="pkT" style="margin-top:6px"></div></details>`;
   $('out').innerHTML = h;
   $('pkD').ontoggle = ()=>{ PK.open = $('pkD').open; }; renderPicks();
@@ -324,7 +346,7 @@ const STAT_COLS = [[/^proj/i,'Proj'],[/^salary$/i,'Salary'],[/^own/i,'Own'],[/^t
 const numv = x => { const t = String(x==null ? '' : x).replace(/[%,$\s]/g,''); return t==='' || isNaN(t) ? NaN : Number(t); };
 function renderPicks(){
   if(!RES || !$('pkT')) return;
-  const P = RES.picks, H = POOL.header, label = id => ENT && ENT.idName.get(id) || id;
+  const P = RES.picks, H = POOL.header, label = nameOf;
   // stat columns the file has and the picks fill (Actual stays hidden until the games are played)
   const cols = []; for(const [re, lab] of STAT_COLS){ const i = H.findIndex(x=>re.test(x)); if(i>=0 && !cols.some(c=>c.i===i) && P.some(r=>String(r.raw[i]==null ? '' : r.raw[i]).trim()!=='')) cols.push({i, lab, pct: P.some(r=>/%/.test(String(r.raw[i]))), txt: P.some(r=>String(r.raw[i]).trim()!=='' && isNaN(numv(r.raw[i])))}); }
   if(!POOL.byFile) cols.unshift({i: -1, lab: 'Score', score: true});
@@ -345,7 +367,7 @@ function renderExp(){
   if(!RES || !RES.picks.length){ $('expCard').hidden = true; return; }
   $('expCard').hidden = false;
   const sd = POOL.capIdx===0, all = $('expAll').checked, n = RES.picks.length;
-  const ALL = SS.exposure(POOL, ENT, RES), NEAR = 5;
+  const ALL = SS.exposure(POOL, nameEnt(), RES), NEAR = 5;
   const st = d => d > NEAR ? 'over' : d < -NEAR ? 'under' : 'near';
   const pc = x => x==null ? '–' : (x>0 && x<10 ? x.toFixed(1) : Math.round(x))+'%';
   const df = x => (x>0.05 ? '+' : x<-0.05 ? '−' : '±')+Math.abs(x).toFixed(Math.abs(x)<10 ? 1 : 0);

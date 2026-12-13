@@ -33,6 +33,10 @@ const t = (name, cond, extra) => { if(cond){ pass++; console.log('  ok  ', name)
   t('entries file of the slate matches', S.entriesMatch(st, 'DKEntries.csv', ent));
   t('entries file of another slate does not', !S.entriesMatch(st, 'DKEntries.csv', ent.replace(/4524004\d|4524005\d/g, '45111111')));
   t('FD entries matched by slate ID in file name', S.entriesMatch({site:'FD', fdSlate:'137384'}, 'FanDuel-NFL-2026-12-07-137384-entries-upload-template.csv', '') && !S.entriesMatch({site:'FD', fdSlate:'137384'}, 'FanDuel-NFL-2026-12-07-137385-entries-upload-template.csv', ''));
+  { const api2 = Object.assign({}, api, {names: async dg=>new Map(dr[dg].map(x=>[String(x), 'P'+x]))});
+    const nm = await S.dkNames(ids.map(String), true, 'NBA', api2, now);
+    t('dkNames: names for the pool IDs from the draft group', nm.get(String(ids[0]))==='P'+ids[0] && nm.size===ids.length, [...nm].slice(0,2));
+    t('dkNames: FD-style IDs -> empty', (await S.dkNames(['137384-57439'], true, '', api2, now)).size===0); }
   t('DK entries link', S.DK_ENTRIES(157913)==='https://www.draftkings.com/bulkentryedit/getentriescsv?draftGroupId=157913');
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();

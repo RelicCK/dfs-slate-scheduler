@@ -1197,7 +1197,7 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=22"></script>
 <script src="js/entry-sync.js?v=2"></script>
-<script src="js/ss-start.js?v=1"></script>
+<script src="js/ss-start.js?v=2"></script>
 <script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };
   SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3); }</script>
 <script>setTimeout(()=>{ try{ syncEntryFiles(); }catch(e){} }, 1500);</script>
