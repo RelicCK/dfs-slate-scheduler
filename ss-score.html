@@ -123,49 +123,14 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 .subnav{font-size:14px;margin-top:4px}.subnav a,.subnav b{margin-right:12px}
 th.srt{cursor:pointer;user-select:none}
 .steps{font-size:13px;margin-top:6px}
-/* exposures: pool (grey) vs picks (colored) bars with the cap line */
-:root{--over:#d9480f;--under:#5b6cf0;--near:#2e8540;--pbar:#cfd5de}
-@media (prefers-color-scheme:dark){:root{--over:#ff8a4c;--under:#8f9bff;--near:#5fcf80;--pbar:#3a414d}}
-.xsum{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.xchip{display:inline-flex;align-items:baseline;gap:5px;font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg)}
-.xchip b{font-size:15px;font-variant-numeric:tabular-nums}
-.xchip.near b{color:var(--near)}.xchip.over b{color:var(--over)}.xchip.under b{color:var(--under)}
-.xlist{font-size:13px;margin:2px 0;line-height:1.6}
-.xlist{display:flex;flex-wrap:wrap;gap:0 12px;align-items:baseline}
-.xlist .k{color:var(--muted);min-width:118px}
-.xlist span.it{white-space:nowrap}
-.xtools{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;margin:10px 0 6px}
-.seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
-.seg button{border:none;background:none;padding:4px 9px;font-size:12.5px;border-radius:7px;color:var(--muted)}
-.seg button.on{background:var(--accent);color:#fff}
-.xleg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);align-items:center}
-.xleg i{display:inline-block;width:18px;height:8px;border-radius:3px;vertical-align:middle;margin-right:4px}
-.xleg i.p{background:var(--pbar);height:12px}.xleg i.k{background:linear-gradient(90deg,var(--near) 33%,var(--over) 33% 66%,var(--under) 66%)}
-.xleg i.c{width:0;height:12px;border-left:2px dashed var(--ink);border-radius:0}
-.xw{border:1px solid var(--line);border-radius:10px;max-height:70vh;overflow:auto;background:var(--card)}
-.xr{display:grid;grid-template-columns:minmax(110px,190px) minmax(0,1fr);gap:4px 14px;align-items:center;padding:7px 10px;border-top:1px solid var(--line)}
-.xw.sd .xr{grid-template-columns:minmax(110px,190px) minmax(0,1fr) minmax(0,1fr)}
-.xr.xh{position:sticky;top:0;z-index:2;background:var(--card);border-top:none;box-shadow:inset 0 -1px 0 var(--line);font-size:12px;font-weight:600;color:var(--muted);padding-top:6px;padding-bottom:6px}
-.xr .nm{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.xr.zero .nm{color:var(--muted)}
-.xb{position:relative;height:14px;border-radius:4px;background:color-mix(in srgb,var(--pbar) 35%,transparent)}
-.xb .p{position:absolute;left:0;top:0;bottom:0;background:var(--pbar);border-radius:4px}
-.xb .k{position:absolute;left:0;top:4px;height:6px;border-radius:3px}
-.xb .c{position:absolute;top:-3px;bottom:-3px;border-left:2px dashed var(--ink);opacity:.55}
-.near .xb .k{background:var(--near)}.over .xb .k{background:var(--over)}.under .xb .k{background:var(--under)}
-.xn{display:flex;gap:8px;align-items:baseline;font-size:12.5px;margin-top:3px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.xn b{font-size:13.5px;min-width:34px}
-.xn .d{margin-left:auto;font-weight:700}
-.near .xn .d{color:var(--near)}.over .xn .d{color:var(--over)}.under .xn .d{color:var(--under)}
-.xc.none .xb .k{display:none}
-@media (max-width:600px){
-  .xr{grid-template-columns:minmax(0,108px) minmax(0,1fr);gap:4px 10px;padding:6px 10px}
-  .xr .nm{font-size:13px;white-space:normal;line-height:1.25}
-  .xw.sd .xr{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:8px 10px}
-  .xw.sd .xr .nm{grid-column:1/-1;font-weight:600}
-  .xw.sd .xr.xh .nm{display:none}
-  .xlist .k{min-width:0;flex-basis:100%}
-}
+.xt2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:8px}
+.xt2.one{grid-template-columns:minmax(0,560px)}
+@media (max-width:700px){.xt2{grid-template-columns:minmax(0,1fr)}}
+.xt2 h4{margin:0 0 6px;font-size:14px}
+.xt2 .tw{max-height:70vh}
+.xt td.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.xt td.df{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.xt tr.zero td.nm{color:var(--muted)}
 /* picks table: lineup stats before the players, # stays put when scrolling sideways */
 .pt td.st,.pt th.st{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;background:color-mix(in srgb,var(--soft) 45%,var(--card))}
 .pt th.st{background:var(--card)}
@@ -222,11 +187,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
   <section class="card" id="expCard" hidden>
     <h3>4. Exposures: your picks vs the pool</h3>
-    <div id="expSum"></div>
-    <div class="xtools"><div class="seg" id="expSort"></div><label class="small"><input type="checkbox" id="expAll"> Show players you don't have</label></div>
-    <div class="xleg"><span><i class="p"></i>pool</span><span><i class="k"></i>your picks: close / over / under</span><span><i class="c"></i>cap</span></div>
-    <div id="expOut" style="margin-top:6px"></div>
-    <div class="note">Pool = share of the pool's lineups with the player; your picks = share of your picks. Close = within 5 points of the pool (green), over = more than 5 points above (orange), under = more than 5 below (blue). The dashed line is the most your picks could hold him (the cap after any loosening; none when the last step had no limit). With only a few lineups each one is a big step (1 of 5 = 20 points), so gaps are normal there.</div>
+    <div id="expOut"></div>
+    <div class="note">Every player in the pool, sorted by pool exposure (grey names: not in your picks). Diff = your picks minus the pool, in points: green = over, red = under; the stronger the color, the bigger the gap (full color at 20 points).</div>
   </section>
 </main>
 
@@ -254,6 +216,7 @@ async function addFiles(list){
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
     if(isEntries(t)) F.ent = {name: f.name, text: t};
     else if(SS.hasScore(t)){ F.pool = {name: f.name, text: t}; $('oCap').value = ''; if(F.ent && F.ent.auto) F.ent = null; entLook = ''; }
+    else if(projNames(t)){ PROJN = projNames(t); msgs.push(f.name+': player names read ('+PROJN.size+').'); }
     else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
   prepare(msgs);
 }
@@ -281,27 +244,49 @@ function showFiles(){
   const row = (lab, x, note) => `<div class="upl${x ? ' ok' : ''}"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+esc(note || 'missing')+'</span>'}</span></div>`;
   $('files').innerHTML = row('Pool', F.pool) + row('Entries', F.ent, entLook || 'optional: without it you get a plain list of picks');
 }
-/* Player names: the entries file's player list first; otherwise (no entries file, or one without the player list,
-   e.g. Sim Savant's own entries export) DraftKings' public API names the pool's draftable IDs. Cached per ID. */
+/* Player names, first that knows the ID: the entries file in use, any other entries file you added on Slate Locks
+   (this device, or synced), then DraftKings' public API. An entries file without the player list (Sim Savant's
+   own entries export) no longer leaves the page showing IDs. Names never change which lineups are picked. */
 const NAME_KEY = 'dkNameCache';
-let DKN = new Map(), nameLook = null;
+let DKN = new Map(), SAVEDN = new Map(), nameLook = null, NAMESRC = '';
 try{ DKN = new Map(Object.entries(JSON.parse(localStorage.getItem(NAME_KEY)||'{}'))); }catch(e){}
-const nameOf = id => (ENT && ENT.idName.get(id)) || DKN.get(id) || id;
+let PROJN = new Map();
+/* Sim Savant / DK projections or salaries file: a name column and an ID column ("DFS ID", "ID") */
+function projNames(t){ let rows; try{ rows = DupeCore.parseCSV(t).slice(0, 2000); }catch(e){ return null; } const h = (rows[0]||[]).map(x=>String(x).trim());
+  const iN = h.findIndex(x=>/^(name|player|player name)$/i.test(x)), iI = h.findIndex(x=>/^(dfs id|id|player id|draftable id)$/i.test(x));
+  if(iN<0 || iI<0) return null; const m = new Map(); for(const r of rows.slice(1)){ const id = String(r[iI]||'').trim(), n = String(r[iN]||'').trim(); if(id && n) m.set(id, n); } return m.size ? m : null; }
+const nameOf = id => (ENT && ENT.idName.get(id)) || PROJN.get(id) || SAVEDN.get(id) || DKN.get(id) || id;
 function nameEnt(){ const m = new Map(); for(const r of POOL.rows) for(const id of r.ids){ const n = nameOf(id); if(n!==id) m.set(id, n); } return {idName: m}; }
+const poolIds = () => [...new Set(POOL.rows.flatMap(r=>r.ids))];
+const named = () => { const ids = poolIds(); return ids.filter(id=>nameOf(id)!==id).length / (ids.length||1); };
+function namesFrom(texts, src){ // add player lists of entries files that share players with the pool
+  const ids = new Set(poolIds()); let got = 0;
+  for(const t of texts){ let e; try{ e = PC.parseEntries(t); }catch(err){ continue; }
+    let hit = 0; for(const id of e.idName.keys()) if(ids.has(id)) hit++;
+    if(!hit) continue;
+    for(const [id, n] of e.idName) if(ids.has(id) && !SAVEDN.has(id)){ SAVEDN.set(id, n); got++; } }
+  if(got && !NAMESRC) NAMESRC = src;
+  return got;
+}
 async function lookupNames(){
-  if(!POOL || !window.SSStart) return;
-  const ids = [...new Set(POOL.rows.flatMap(r=>r.ids))];
-  if(!ids.every(id=>/^\d+$/.test(id))) return; // FanDuel IDs (123-456): names only from the entries file
-  if(ids.filter(id=>nameOf(id)!==id).length >= ids.length*0.98) return;
+  if(!POOL) return;
   const want = POOL; if(nameLook===want) return; nameLook = want;
-  try{
-    const m = await SSStart.dkNames(ids, POOL.capIdx===0, F.pool ? SSStart.sportHint(F.pool.name) : '');
-    if(!m.size || POOL!==want) return;
-    for(const [k, v] of m) DKN.set(k, v);
-    const keep = [...DKN].slice(-4000); DKN = new Map(keep);
-    try{ localStorage.setItem(NAME_KEY, JSON.stringify(Object.fromEntries(keep))); }catch(e){}
-    run();
-  }catch(e){ /* DK unreachable: IDs stay */ }
+  SAVEDN = new Map(); NAMESRC = '';
+  if(named() < 0.98) namesFrom(savedEntries().map(x=>x.text), 'your Slate Locks entries files');
+  if(named() < 0.98 && window.EntrySync && EntrySync.configured()){
+    try{ const files = await EntrySync.remoteFiles(savedEntries().map(x=>x.text), 15); if(POOL!==want) return; namesFrom(files.map(f=>f.text||''), 'your synced entries files'); }catch(e){}
+  }
+  const ids = poolIds();
+  if(named() < 0.98 && window.SSStart && ids.every(id=>/^\d+$/.test(id))){
+    try{
+      const m = await SSStart.dkNames(ids, POOL.capIdx===0, F.pool ? SSStart.sportHint(F.pool.name) : '');
+      if(POOL!==want) return;
+      if(m.size){ for(const [k, v] of m) DKN.set(k, v); const keep = [...DKN].slice(-4000); DKN = new Map(keep);
+        try{ localStorage.setItem(NAME_KEY, JSON.stringify(Object.fromEntries(keep))); }catch(e){}
+        if(!NAMESRC) NAMESRC = 'DraftKings'; }
+    }catch(e){}
+  }
+  if(POOL===want) run();
 }
 function prepare(msgs){ PK.k = null; nameLook = null;
   const m = msgs || []; POOL = null; ENT = null; RES = null;
@@ -325,7 +310,7 @@ function run(){
   $('oCap').placeholder = cl ? String(Math.round(RES.autoCap*10)/10) : '';
   const P = RES.picks, avg = k => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN; };
   const ranks = P.map(r=>r.rank), sd = POOL.capIdx===0;
-  let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}.</div>`;
+  let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}. ${(()=>{ const f = named(); return f >= 0.98 ? (ENT && RES.how==='names' ? '' : 'Names from '+esc(NAMESRC || 'the entries file')+'.') : `<span class="warn">${f ? 'Only '+Math.round(f*100)+'% of players named' : 'No player names'} (add the DraftKings entries file with its player list, or the Sim Savant projections file).</span>`; })()}</div>`;
   h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : `<div class="tile"><b>${f1(avg('score'))}</b><span>avg Savant Score</span></div>`}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${P.some(r=>!isNaN(r.proj)) ? `<div class="tile"><b>${f1(avg('proj'))}</b><span>avg projection</span></div>` : ''}${P.some(r=>!isNaN(r.sal)) ? `<div class="tile"><b>${Math.round(avg('sal')).toLocaleString()}</b><span>avg salary</span></div>` : ''}</div>`;
   const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
   if(cl){ const top = SS.exposure(POOL, nameEnt(), RES).slice(0, 3);
@@ -362,39 +347,18 @@ function renderPicks(){
   $('pkT').querySelectorAll('th[data-k]').forEach(t=>t.onclick = ()=>{ const k = t.dataset.k==='rank' ? 'rank' : Number(t.dataset.k);
     if(PK.k===k) PK.dir = -PK.dir; else { PK.k = k; PK.dir = k==='rank' || /^Own$/.test((cols[k]||{}).lab||'') ? 1 : -1; } renderPicks(); });
 }
-const EXP_SORT = {k: 'pool'};
 function renderExp(){
   if(!RES || !RES.picks.length){ $('expCard').hidden = true; return; }
   $('expCard').hidden = false;
-  const sd = POOL.capIdx===0, all = $('expAll').checked, n = RES.picks.length;
-  const ALL = SS.exposure(POOL, nameEnt(), RES), NEAR = 5;
-  const st = d => d > NEAR ? 'over' : d < -NEAR ? 'under' : 'near';
-  const pc = x => x==null ? '–' : (x>0 && x<10 ? x.toFixed(1) : Math.round(x))+'%';
-  const df = x => (x>0.05 ? '+' : x<-0.05 ? '−' : '±')+Math.abs(x).toFixed(Math.abs(x)<10 ? 1 : 0);
-  // summary: players you have or the pool leans on (>= 5% of the pool), so 1% pool scrubs don't flood the counts
-  const rel = ALL.filter(r=>r.count>0 || r.pool>=5), cnt = {near:0, over:0, under:0}; for(const r of rel) cnt[st(r.diff)]++;
-  const top = (arr, k, sign) => arr.filter(r=>sign*r[k] > NEAR).sort((x,y)=>sign*(y[k]-x[k])).slice(0, 3);
-  const items = (arr, k, cls) => arr.length ? arr.map(r=>`<span class="it">${esc(r.name)} <b class="${cls==='over' ? 'pos2' : 'neg2'}" style="color:var(--${cls})">${df(r[k])}</b></span>`).join('') : '<span class="muted">none</span>';
-  let sm = `<div class="xsum"><span class="xchip near"><b>${cnt.near}</b> close to the pool</span><span class="xchip over"><b>${cnt.over}</b> over</span><span class="xchip under"><b>${cnt.under}</b> under</span>${sd ? (()=>{ const c = {near:0, over:0, under:0}; for(const r of ALL.filter(r=>r.countCpt>0 || r.poolCpt>=5)) c[st(r.diffCpt)]++; return `<span class="xchip"><span class="muted">Captains:</span> <b style="color:var(--near)">${c.near}</b> close · <b style="color:var(--over)">${c.over}</b> over · <b style="color:var(--under)">${c.under}</b> under</span>`; })() : ''}</div>`;
-  sm += `<div class="xlist"><span class="k">Most over the pool</span>${items(top(ALL, 'diff', 1), 'diff', 'over')}</div><div class="xlist"><span class="k">Most under the pool</span>${items(top(ALL, 'diff', -1), 'diff', 'under')}</div>`;
-  if(sd) sm += `<div class="xlist"><span class="k">Captain over</span>${items(top(ALL, 'diffCpt', 1), 'diffCpt', 'over')}</div><div class="xlist"><span class="k">Captain under</span>${items(top(ALL, 'diffCpt', -1), 'diffCpt', 'under')}</div>`;
-  if(n < 20) sm += `<div class="tiny muted" style="margin-top:4px">${n} lineups: each lineup moves a player ${Math.round(100/n)} points, so small gaps can't be avoided.</div>`;
-  $('expSum').innerHTML = sm;
-  const SORTS = [['pool','Pool'],['picks','Your picks'],['gap','Biggest gap'],...(sd ? [['poolCpt','CPT pool'],['gapCpt','CPT gap']] : []),['name','Name']];
-  if(!SORTS.some(x=>x[0]===EXP_SORT.k)) EXP_SORT.k = 'pool';
-  $('expSort').innerHTML = SORTS.map(([k, l])=>`<button type="button" data-k="${k}" class="${EXP_SORT.k===k ? 'on' : ''}">${l}</button>`).join('');
-  $('expSort').querySelectorAll('button').forEach(b=>b.onclick = ()=>{ EXP_SORT.k = b.dataset.k; renderExp(); });
-  const rows = ALL.filter(r=>all || r.count>0 || (sd && r.countCpt>0));
-  const v = r => ({pool: r.pool, picks: r.picks, gap: Math.abs(r.diff), poolCpt: r.poolCpt, gapCpt: Math.abs(r.diffCpt||0)})[EXP_SORT.k];
-  rows.sort((x,y)=>EXP_SORT.k==='name' ? x.name.localeCompare(y.name) : (v(y)-v(x)) || (y.pool-x.pool) || x.name.localeCompare(y.name));
-  const scale = (ks) => { let m = 0; for(const r of rows) for(const k of ks) if(r[k]!=null && isFinite(r[k])) m = Math.max(m, r[k]); return Math.min(100, Math.max(10, Math.ceil(m/10)*10)); };
-  const S1 = scale(['pool','picks','cap']), S2 = sd ? scale(['poolCpt','picksCpt','capCpt']) : 0;
-  const w = (x, S) => Math.max(0, Math.min(100, x/S*100)).toFixed(2)+'%';
-  const cell = (pool, picks, cap, d, S, count) => `<div class="xc ${st(d)}${count ? '' : ' none'}"><div class="xb" title="pool ${pc(pool)}, your picks ${pc(picks)}${cap!=null ? ', cap '+pc(cap) : ''}"><span class="p" style="width:${w(pool, S)}"></span><span class="k" style="width:${w(picks, S)}"></span>${cap!=null ? `<span class="c" style="left:${w(cap, S)}"></span>` : ''}</div><div class="xn"><b>${pc(picks)}</b><span class="muted">pool ${pc(pool)}</span><span class="d">${df(d)}</span></div></div>`;
-  const capTxt = sd ? 'cap: pool + tolerance' : (RES.tolUsed===Infinity ? 'no cap' : 'cap '+pc(RES.tolUsed)+' each');
-  $('expOut').innerHTML = `<div class="xw${sd ? ' sd' : ''}"><div class="xr xh"><span class="nm">Player</span><span>${sd ? 'All slots' : 'Exposure'} <span style="font-weight:400">(scale 0–${S1}%, ${capTxt})</span></span>${sd ? `<span>Captain <span style="font-weight:400">(0–${S2}%)</span></span>` : ''}</div>${rows.map(r=>`<div class="xr${r.count || (sd && r.countCpt) ? '' : ' zero'}"><span class="nm" title="${esc(r.name)}">${esc(r.name)}</span>${cell(r.pool, r.picks, r.cap, r.diff, S1, r.count)}${sd ? cell(r.poolCpt, r.picksCpt, r.capCpt, r.diffCpt, S2, r.countCpt) : ''}</div>`).join('') || '<div class="xr"><span class="muted small">No players.</span></div>'}</div>`;
+  const sd = POOL.capIdx===0, ALL = SS.exposure(POOL, nameEnt(), RES);
+  const pc = x => (x>0 && x<10 ? x.toFixed(1) : Math.round(x))+'%';
+  const df = x => (x>=0.05 ? '+' : x<=-0.05 ? '−' : '')+Math.abs(x).toFixed(Math.abs(x)<10 ? 1 : 0);
+  const shade = d => { const a = Math.min(1, Math.abs(d)/20); if(a < 0.05) return ''; const c = d > 0 ? '46,160,67' : '218,54,51';
+    return `background:rgba(${c},${(0.12 + 0.68*a).toFixed(2)});${a > 0.55 ? 'color:#fff' : ''}`; };
+  const table = (title, kp, kk, kd, kc) => { const rows = ALL.filter(r=>r[kp]>0 || r[kc]>0).sort((x,y)=>y[kp]-x[kp] || y[kk]-x[kk]);
+    return `<div><h4>${title}</h4><div class="tw"><table class="xt"><thead><tr><th>Player</th><th class="n">Pool</th><th class="n">Picks</th><th class="n">Diff</th></tr></thead><tbody>${rows.map(r=>`<tr class="${r[kc] ? '' : 'zero'}"><td class="nm" title="${esc(r.name)}">${esc(r.name)}</td><td class="n">${pc(r[kp])}</td><td class="n"><b>${pc(r[kk])}</b></td><td class="df" style="${shade(r[kd])}">${df(r[kd])}</td></tr>`).join('')}</tbody></table></div></div>`; };
+  $('expOut').innerHTML = `<div class="xt2${sd ? '' : ' one'}">${table(sd ? 'All slots' : 'Players', 'pool', 'picks', 'diff', 'count')}${sd ? table('Captain', 'poolCpt', 'picksCpt', 'diffCpt', 'countCpt') : ''}</div>`;
 }
-$('expAll').onchange = renderExp;
 $('dl').onclick = ()=>{ if(!RES) return;
   const csv = ENT ? RES.up.csv : SS.picksCSV(POOL, RES), name = ENT ? F.ent.name.replace(/\.csv$/i,'')+'-savant-score.csv' : (F.pool.name.replace(/\.csv$/i,'')||'pool')+'-savant-picks.csv';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
