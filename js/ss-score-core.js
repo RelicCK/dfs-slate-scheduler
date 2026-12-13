@@ -9,6 +9,7 @@
      2026-12-13) lets a player who is rare in the pool still reach 5% of the picks.
    - Every pick differs from every other pick by at least U players (ignoring slots; a captain swap of the same
      players counts as 0 different).
+   - Only the pool's top depth% (default 25%) by Savant Score is used until the last step.
    - When the pool runs out of lineups before N, the tolerance loosens (+5, +10, +20, +40 points, then no caps) and the
      walk starts again from the top, keeping the picks made so far. Each step is reported.
    Identity, entries file parsing and the upload file come from picker-core.js. */
@@ -19,20 +20,27 @@ const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
 const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
-const DEFAULTS = {tol: 5, minCap: 5, uniques: 1, lowFirst: false};
+/* (a pool without the column is ranked by file order, see parsePool) */
+const DEFAULTS = {tol: 5, minCap: 5, uniques: 1, lowFirst: false, depth: 25};
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
-function hasScore(text){ const rows = DC.parseCSV(String(text||'').split(/\r?\n/).slice(0,1).join('\n')); return findScore((rows[0]||[]).map(x=>String(x).trim())) >= 0; }
+const head = text => (DC.parseCSV(String(text||'').split(/\r?\n/).slice(0,1).join('\n'))[0]||[]).map(x=>String(x).trim());
+// a Sim Savant pool export: a Savant Score column, or the usual Sim Savant columns (IterScore / Top 1%) after Proj
+function hasScore(text){ const h = head(text); return findScore(h) >= 0 || (h.some(x=>/^proj/i.test(x)) && h.some(x=>/^(iterscore|top\s*1\s*%)/i.test(x))); }
 
 /* Pool: {header, slots, capIdx, scoreCol, rows:[{i, ids, score, proj, sal, raw, rank}]}. Throws with a plain message. */
 function parsePool(text){
   const rows = DC.parseCSV(text).filter(r=>r.some(c=>String(c).trim()!==''));
   if(!rows.length) throw new Error('The pool file is empty.');
   const h = rows[0].map(x=>String(x).trim());
-  const iS = findScore(h);
-  if(iS<0) throw new Error('No "Savant Score" column in this file. Export the lineup pool from Sim Savant with the Savant Score column showing.');
+  let iS = findScore(h);
+  /* No Savant Score column (Sim Savant's export of 2026-12-13 leaves it out): the file comes sorted by Savant Score,
+     best first (NFL DK LAC@LV: row order tracks Proj / P90, Spearman -0.53), so file order is the Savant Score order. */
+  const byFile = iS < 0;
+  if(byFile && !h.some(x=>/^proj/i.test(x))) throw new Error('No "Savant Score" column and this doesn\'t look like a Sim Savant lineup pool export.');
   let iProj = h.findIndex(x=>/^proj/i.test(x));
+  if(byFile) iS = -1;
   if(iProj<0){ // roster columns = the leading columns that hold IDs in the first row
     iProj = 0; const r1 = rows[1] || []; while(iProj < h.length && iProj !== iS && /^[\d-]+$/.test(String(r1[iProj]||'').trim()) && h[iProj]!=='') iProj++; }
   const slots = h.slice(0, iProj);
@@ -43,12 +51,13 @@ function parsePool(text){
   for(let r=1;r<rows.length;r++){
     const x = rows[r], ids = slots.map((_,j)=>String(x[j]==null?'':x[j]).trim());
     if(ids.some(v=>v==='')) continue;
-    out.push({i:out.length, ids, score:num(x[iS]), proj: iProj<h.length ? num(x[iProj]) : NaN, sal: iSal>=0 ? num(x[iSal]) : NaN,
+    out.push({i:out.length, ids, score: byFile ? NaN : num(x[iS]), proj: iProj<h.length ? num(x[iProj]) : NaN, sal: iSal>=0 ? num(x[iSal]) : NaN,
       top1: iTop1>=0 ? num(x[iTop1]) : NaN, own: iOwn>=0 ? num(x[iOwn]) : NaN, raw:x});
   }
   if(!out.length) throw new Error('No complete lineups in the pool file.');
-  if(!out.some(r=>!isNaN(r.score))) throw new Error('The "'+h[iS]+'" column is empty.');
-  return {header:h, slots, capIdx, scoreCol:h[iS], rows:out};
+  if(byFile) for(const r of out) r.score = out.length - r.i; // file order: first row scores highest
+  if(!byFile && !out.some(r=>!isNaN(r.score))) throw new Error('The "'+h[iS]+'" column is empty.');
+  return {header:h, slots, capIdx, scoreCol: byFile ? 'File order' : h[iS], byFile, rows:out};
 }
 
 // sorted pool (best first) and rank of every row (1 = best; competition ranking)
@@ -68,7 +77,7 @@ function poolShares(pool, key){
   return {player: pl, cpt: cp};
 }
 
-/* pool, ent (parsed entries or null), opt {n, tol (points), minCap (%), uniques, lowFirst}.
+/* pool, ent (parsed entries or null), opt {n, tol (points), minCap (%), uniques, lowFirst, depth (% of pool)}.
    Returns {picks, key, how, shares, steps:[{tol, picked}], short, tolUsed} */
 function pick(pool, ent, opt){
   const o = Object.assign({}, DEFAULTS, opt||{}), N = Math.max(0, Math.floor(o.n||0));
@@ -85,7 +94,10 @@ function pick(pool, ent, opt){
   for(const t of tols){
     if(picks.length >= N) break;
     const before = picks.length; tolUsed = t;
-    for(const r of sorted){
+    // depth: only the pool's top X% by Savant Score until the last step (no limit), so the caps loosen before the walk
+    // reaches weak lineups (LAC@LV Dec 13, 150 picks: tolerance 5 took a rank 9,998 lineup)
+    const deep = t===Infinity || !(o.depth > 0 && o.depth < 100) ? sorted.length : Math.max(N, Math.ceil(sorted.length*o.depth/100));
+    for(let q=0; q<deep; q++){ const r = sorted[q];
       if(picks.length >= N) break;
       if(taken.has(r.i) || isNaN(r.score)) continue;
       const ks = keysOf.get(r.i);
@@ -108,7 +120,7 @@ function pick(pool, ent, opt){
 function exposure(pool, ent, res){
   const key = res.key, n = res.picks.length || 1, names = new Map();
   const label = id => ent && ent.idName && ent.idName.get(id) || null;
-  for(const r of pool.rows) for(const id of r.ids){ const k = key(id); if(!names.has(k) || (!names.get(k).real && label(id))) names.set(k, {name: label(id) || id, real: !!label(id)}); }
+  for(const r of pool.rows) for(const id of [...r.ids].reverse()){ const k = key(id); if(!names.has(k) || (!names.get(k).real && label(id))) names.set(k, {name: label(id) || id, real: !!label(id)}); }
   const pc = new Map(), cc = new Map();
   for(const r of res.picks){ for(const k of new Set(r.ids.map(key))) pc.set(k, (pc.get(k)||0)+1); if(pool.capIdx===0){ const c = key(r.ids[0]); cc.set(c, (cc.get(c)||0)+1); } }
   const sd = pool.capIdx===0;
@@ -121,7 +133,7 @@ function exposure(pool, ent, res){
 
 /* Plain picks CSV (no entries file): the pool's roster headers, the picks' IDs, then Savant Score. */
 function picksCSV(pool, res){
-  return DC.toCSV([[...pool.slots, pool.scoreCol, 'Rank'], ...res.picks.map(r=>[...r.ids, isNaN(r.score) ? '' : r.score, r.rank])])+'\r\n';
+  return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
 const api = {DEFAULTS, LOOSEN, hasScore, parsePool, order, poolShares, pick, exposure, picksCSV};

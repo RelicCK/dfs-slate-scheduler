@@ -40,7 +40,8 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 
 - Drop a Sim Savant lineup pool export that has the "Savant Score" column (found by name; the page says so when it's missing), plus optionally the DK / FD entries file (the one added on Slate Locks is found by itself).
 - Walks the pool in Savant Score order (highest first; switchable) and skips a lineup when a player would go over his share of the pool's lineups plus a tolerance (default 5 points), never below a min cap (default 5% of picks; every player may appear once). Showdown captains have their own limit from their captain share of the pool. Picks differ by at least 1 player (no exact copies or captain swaps; 2 or 3 selectable).
-- When the pool runs out, the tolerance loosens (+5, +10, +20, +40 points, then no limit), keeping earlier picks.
+- Only the pool's top 25% by Savant Score is used until the last loosening step, so the caps loosen before weak lineups get in. When that runs out, the tolerance loosens (+5, +10, +20, +40 points, then no limit), keeping earlier picks.
+- Sim Savant's export (Dec 13) has no Savant Score column; the file comes sorted by it, best first, so without the column the page ranks by file order.
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file with an entries file, else a plain picks CSV. Not part of the contest ledger.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
