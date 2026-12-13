@@ -12,6 +12,9 @@
    - Only the pool's top depth% (default 25%) by Savant Score is used until the last step.
    - When the pool runs out of lineups before N, the tolerance loosens (+5, +10, +20, +40 points, then no caps) and the
      walk starts again from the top, keeping the picks made so far. Each step is reported.
+   Classic (no captain slot; person's rule 2026-12-13): no tolerance or min cap. Every player gets the same flat cap:
+   the average pool share of the pool's 3 most-exposed players (editable, classicCap %). The cap loosens the same way
+   (+5, +10, +20, +40 points, then none); depth, order and no exact copies are unchanged.
    Identity, entries file parsing and the upload file come from picker-core.js. */
 (function(root){
 'use strict';
@@ -21,7 +24,7 @@ const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
 const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
 /* (a pool without the column is ranked by file order, see parsePool) */
-const DEFAULTS = {tol: 5, minCap: 5, uniques: 1, lowFirst: false, depth: 25};
+const DEFAULTS = {tol: 5, minCap: 5, uniques: 1, lowFirst: false, depth: 25, classicCap: 0}; // classicCap 0 = auto (avg of the top 3 pool shares)
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
@@ -77,8 +80,15 @@ function poolShares(pool, key){
   return {player: pl, cpt: cp};
 }
 
+/* Classic flat cap in %: average pool share of the 3 most-exposed players. */
+function flatCap(shares){
+  const v = [...shares.player.values()].sort((a,b)=>b-a).slice(0, 3);
+  return v.length ? v.reduce((a,b)=>a+b, 0)/v.length*100 : 100;
+}
+
 /* pool, ent (parsed entries or null), opt {n, tol (points), minCap (%), uniques, lowFirst, depth (% of pool)}.
-   Returns {picks, key, how, shares, steps:[{tol, picked}], short, tolUsed} */
+   Classic: the steps' tol is the flat cap % in use. Returns {picks, key, how, shares, steps:[{tol, picked}], short,
+   tolUsed, classic, autoCap, cap} */
 function pick(pool, ent, opt){
   const o = Object.assign({}, DEFAULTS, opt||{}), N = Math.max(0, Math.floor(o.n||0));
   const id = PC.identity(pool, ent), key = id.key, shares = poolShares(pool, key);
@@ -87,10 +97,13 @@ function pick(pool, ent, opt){
   const capKey = r => pool.capIdx===0 ? key(r.ids[0]) : null;
   const plC = new Map(), cpC = new Map(), picks = [], taken = new Set(), sets = [], exact = new Set(), steps = [];
   const mc = Math.max(0, Number(o.minCap)||0)/100;
-  const limit = (share, t) => t===Infinity ? Infinity : Math.max(1, Math.floor(N*Math.max(mc, share + t/100) + 1e-9));
+  const classic = pool.capIdx!==0, autoCap = classic ? flatCap(shares) : NaN;
+  const cap = classic ? (Number(o.classicCap) > 0 ? Math.min(100, Number(o.classicCap)) : autoCap) : NaN;
+  const limit = (share, t) => t===Infinity ? Infinity : Math.max(1, Math.floor(N*(classic ? t/100 : Math.max(mc, share + t/100)) + 1e-9));
   const sig = r => (pool.capIdx===0 ? key(r.ids[0])+'|' : '')+r.ids.slice(pool.capIdx===0 ? 1 : 0).map(key).sort().join(',');
-  const tols = [o.tol, ...LOOSEN.map(x=>x===Infinity ? Infinity : o.tol + x)];
-  let tolUsed = o.tol;
+  const base = classic ? cap : o.tol;
+  const tols = [base, ...LOOSEN.map(x=>x===Infinity ? Infinity : base + x)];
+  let tolUsed = base;
   for(const t of tols){
     if(picks.length >= N) break;
     const before = picks.length; tolUsed = t;
@@ -113,7 +126,7 @@ function pick(pool, ent, opt){
     }
     steps.push({tol: t, picked: picks.length - before});
   }
-  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N};
+  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap};
 }
 
 /* Exposure rows: [{key, name, pool, picks, diff, poolCpt, picksCpt, diffCpt}] in % (0..100), sorted by pool share. */
@@ -136,6 +149,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {DEFAULTS, LOOSEN, hasScore, parsePool, order, poolShares, pick, exposure, picksCSV};
+const api = {DEFAULTS, LOOSEN, flatCap, hasScore, parsePool, order, poolShares, pick, exposure, picksCSV};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
