@@ -35,6 +35,21 @@ const res = S.pick(cp, ent, {n: ent.entries.length, tol: 100, uniques: 1});
 const up = P.uploadCSV(cp, ent, res.picks);
 t('upload fills 2 entries', up.filled===2 && /11,Big \$1K,900,\$5,4,5,6/.test(up.csv), up.csv);
 t('picks CSV', /PG,SG,SF,Savant Score,Rank/.test(S.picksCSV(cp, res)));
+// classic flat cap: avg pool share of the top 3 players, the same cap for everyone
+{ const CH = ['QB','RB','RB','WR','WR','WR','TE','FLEX','DST','Proj','Savant Score'];
+  const rows = [CH]; for(let i=0;i<40;i++){ const ids = [1, 2, 3+(i%2), 10+i, 60+i, 110+i, 160+i, 210+i, 260+(i%3)]; rows.push([...ids.map(String), '100', String(1000-i)]); }
+  const kp = S.parsePool(csv(rows)), kr = S.pick(kp, null, {n:10, depth:100});
+  // shares: 1 = 100%, 2 = 100%, 260..262 = 35/32.5/32.5%, 3/4 = 50% -> top 3 = 100,100,50 -> 83.33%
+  t('classic auto cap = avg of top 3 pool shares', kr.classic && Math.abs(kr.autoCap - 250/3) < 1e-9 && kr.cap===kr.autoCap, kr.autoCap);
+  const cnt = k => kr.picks.filter(r=>r.ids.includes(k)).length;
+  t('classic: every player held to the flat cap (8 of 10), then loosens', cnt('1')===10 && kr.steps[0].picked===8 && kr.steps[0].tol===kr.autoCap, [kr.steps, cnt('3'), cnt('4')]);
+  const k2 = S.pick(kp, null, {n:10, depth:100, classicCap:30});
+  t('classic cap editable: 30% -> 3 of 10 first', k2.cap===30 && k2.steps[0].picked===3 && k2.steps[1].tol===35, k2.steps);
+  t('showdown keeps the tolerance rule', !S.pick(pool, null, {n:3, tol:0, minCap:0, depth:100}).classic);
+  const KE = ['Entry ID','Contest Name','Contest ID','Entry Fee','QB','RB','RB','WR','WR','WR','TE','FLEX','DST','','Instructions'];
+  const ke = P.parseEntries(csv([KE, ...[1,2,3].map(i=>[String(100+i),'GPP','77','$3','','','','','','','','','','',''])]));
+  const ku = P.uploadCSV(kp, ke, S.pick(kp, ke, {n:3, depth:100}).picks);
+  t('classic DK upload: 3 entries filled in slot order', ku.filled===3 && /101,GPP,77,\$3,1,2,3,10,60,110,160,210,260/.test(ku.csv), ku.csv); }
 // 10,000-row pool runs fast
 const big = [H]; let seed = 7; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
 for(let i=0;i<10000;i++){ const p = new Set(); while(p.size<6) p.add(1+Math.floor(rnd()*20)); const a=[...p]; big.push(L(a[0], a.slice(1), (rnd()*100).toFixed(2))); }
