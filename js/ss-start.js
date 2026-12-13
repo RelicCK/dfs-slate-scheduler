@@ -82,14 +82,27 @@ async function findGroup(info, hint, api, now){
 }
 
 const liveApi = (()=>{ let groups = null; const dr = {};
-  return {
+  const me = {
     groups: async ()=> groups ||= (async ()=>{ const r = await fetch(API); if(!r.ok) throw new Error('DraftKings answered '+r.status); return (await r.json()).draftGroups || []; })().catch(e=>{ groups = null; throw e; }),
     draftables: async dg => dr[dg] ||= (async ()=>{ const r = await fetch(API+'draftgroups/'+dg+'/draftables'); if(!r.ok) throw new Error('draftables '+r.status); const j = await r.json();
       dr[dg+'_games'] = (j.competitions||[]).map(c=>({away: c.awayTeam && c.awayTeam.abbreviation, home: c.homeTeam && c.homeTeam.abbreviation, ms: Date.parse(c.startTime)}));
+      dr[dg+'_names'] = new Map((j.draftables||[]).filter(d=>d.displayName).map(d=>[String(d.draftableId), d.displayName]));
       return (j.draftables||[]).map(d=>d.draftableId); })(),
+    names: async dg => { await me.draftables(dg); return dr[dg+'_names'] || new Map(); },
     games: dg => dr[dg+'_games'] || []
   };
+  return me;
 })();
+
+/* Player names for DraftKings draftable IDs (a pool or entries file without a player list): find the draft group
+   holding them on DK's public API, then read its draftables. Returns Map id -> name (empty if not found). */
+async function dkNames(ids, showdown, hint, api, now){
+  api = api || liveApi;
+  const nums = [...new Set(ids.filter(v=>/^\d+$/.test(String(v))).map(Number))];
+  if(!nums.length) return new Map();
+  const g = await findGroup({ids: nums, showdown: !!showdown}, hint || '', api, now);
+  return g ? await api.names(g.draftGroupId) : new Map();
+}
 
 /* Does an entries file belong to this start? DK: its player IDs; FD: the slate ID in the name or player IDs. */
 function entriesMatch(st, name, text){
@@ -195,7 +208,7 @@ function render(el, pickFile){
   el.querySelectorAll('.ssup').forEach(b=>b.onclick = ()=>pickFile());
 }
 
-const api = {sniff, readIds, sportHint, findGroup, entriesMatch, label, DK_ENTRIES,
+const api = {sniff, readIds, sportHint, findGroup, dkNames, entriesMatch, label, DK_ENTRIES,
   add, entriesAdded, render, remove, getFile, list: load, setOnChange: f=>{ onChange = f; }};
 if(typeof module!=='undefined' && module.exports) module.exports = api;
 root.SSStart = api;
