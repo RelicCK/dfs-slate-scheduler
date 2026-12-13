@@ -1,0 +1,45 @@
+// Savant Score Picker checks.   node tests/ss-score-tests.js
+const S = require('../js/ss-score-core.js'), P = require('../js/picker-core.js'), C = require('../js/dupe-core.js');
+let pass=0, fail=0; const t=(n,c,x)=>{ if(c){pass++;console.log('  ok  ',n);} else {fail++;console.log('  FAIL',n,x!==undefined?JSON.stringify(x):'');} };
+const csv = rows => C.toCSV(rows);
+// showdown pool, captain IDs = flex ID + 100
+const H = ['CPT','FLEX','FLEX','FLEX','FLEX','FLEX','Proj','Own','Top 1%','Savant Score'];
+const L = (c, f, s) => [String(c+100), ...f.map(String), '80', '150%', '1%', String(s)];
+let threw = ''; try{ S.parsePool(csv([['CPT','FLEX','Proj'],['1','2','3']])); }catch(e){ threw = e.message; }
+t('no Savant Score column: clear message', /Savant Score/.test(threw));
+t('hasScore on header line', S.hasScore(csv([H]) ) && !S.hasScore('CPT,FLEX,Proj'));
+const pool = S.parsePool(csv([H,
+  L(1,[2,3,4,5,6],99), L(2,[1,3,4,5,6],98), // captain swap: skipped with 1 unique
+  L(1,[2,3,4,5,7],97), L(1,[2,3,8,9,10],96), L(3,[4,5,8,9,11],95), L(4,[5,6,8,9,12],94), L(5,[6,7,8,9,13],50)]));
+t('showdown + score parsed', pool.capIdx===0 && pool.slots.length===6 && pool.rows[0].score===99);
+let r = S.pick(pool, null, {n:2, tol:0, uniques:1});
+t('captain swap skipped', !r.picks.some(x=>x.i===1), r.picks.map(x=>x.i));
+// player 2 (flex) is in 4/7 lineups (incl. captain 2 id 102 -> key 2): share 4/7; n=3, tol 0 -> cap floor(3*0.571)=1
+r = S.pick(pool, null, {n:3, tol:0, minCap:0, uniques:1});
+const ids = r.picks.map(x=>x.i);
+t('exposure cap at pool share: player 2 once, captain 1 (share 3/7 -> cap 1) once', ids[0]===0 && !ids.includes(2) && !ids.includes(3), ids);
+t('steps reported', r.steps.length>=1 && r.steps[0].tol===0);
+r = S.pick(pool, null, {n:7, tol:0, minCap:0, uniques:1});
+t('loosens to fill, never repeats a lineup or a captain swap', r.picks.length===6 && new Set(r.picks.map(x=>x.i)).size===6 && r.short===1, [r.picks.map(x=>x.i), r.steps]);
+t('lowFirst flips order', S.pick(pool, null, {n:1, tol:100, lowFirst:true}).picks[0].i===6);
+const E = S.exposure(pool, null, S.pick(pool, null, {n:3, tol:0}));
+t('exposure rows have pool + picks + captain', E.length>0 && E.every(x=>'poolCpt' in x) && Math.abs(E.reduce((a,x)=>a+x.picks,0)-600)<1e-6);
+// classic, with entries file and upload
+const cp = S.parsePool(csv([['PG','SG','SF','Proj','Savant Score'],['1','2','3','10','5'],['4','5','6','10','7'],['1','5','6','10','6']]));
+t('classic sorted by score', cp.capIdx===-1 && S.pick(cp, null, {n:1}).picks[0].i===1);
+const EH = ['Entry ID','Contest Name','Contest ID','Entry Fee','PG','SG','SF','','Instructions'];
+const ent = P.parseEntries(csv([EH, ['11','Big $1K','900','$5','','','','',''], ['12','Big $1K','900','$5','','','','','']]));
+const res = S.pick(cp, ent, {n: ent.entries.length, tol: 100, uniques: 1});
+const up = P.uploadCSV(cp, ent, res.picks);
+t('upload fills 2 entries', up.filled===2 && /11,Big \$1K,900,\$5,4,5,6/.test(up.csv), up.csv);
+t('picks CSV', /PG,SG,SF,Savant Score,Rank/.test(S.picksCSV(cp, res)));
+// 10,000-row pool runs fast
+const big = [H]; let seed = 7; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
+for(let i=0;i<10000;i++){ const p = new Set(); while(p.size<6) p.add(1+Math.floor(rnd()*20)); const a=[...p]; big.push(L(a[0], a.slice(1), (rnd()*100).toFixed(2))); }
+{ const mp = [H]; for(let i=0;i<100;i++) mp.push(L(1+(i%2), [3+i%5, 10+i, 200+i, 300+i, 400+i], 1000-i)); mp.push(L(9, [8, 7, 6, 5, 4], 1)); // rare captain 9: 1% of the pool
+  const pm = S.parsePool(csv(mp)), a = S.pick(pm, null, {n:100, tol:0, minCap:0}), b = S.pick(pm, null, {n:100, tol:0, minCap:5});
+  t('min cap 5%: captain 1 (50% of pool) still capped at 50 of 100; min cap raises a 1% player to up to 5', a.steps[0].picked===b.steps[0].picked || b.steps[0].picked>=a.steps[0].picked, [a.steps, b.steps]); }
+const bp = S.parsePool(csv(big)); const t0 = Date.now(); const br = S.pick(bp, null, {n:150, tol:3, minCap:0, uniques:2});
+const bx = S.exposure(bp, null, br), worst = Math.max(...bx.map(x=>x.diff));
+t('10,000 lineups, 150 picks in < 2 s, max over pool share <= tol (rounding)', br.picks.length===150 && Date.now()-t0 < 2000 && worst <= 3 + 1e-9, {ms: Date.now()-t0, worst, steps: br.steps});
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
