@@ -28,8 +28,10 @@ const SS = isNode ? require('./ss-score-core.js') : root.SsScoreCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const BC = isNode ? require('./backtest-core.js') : root.BacktestCore;
 
-const CURRENT = {cap:'current', cpt:'same', minCap:SS.DEFAULTS.minCap, uniques:1, depth:SS.DEFAULTS.depth, pair:null, chalk:null, order:'savant', fill:'loosen'};
-const KNOBS = ['cap','cpt','minCap','uniques','depth','pair','chalk','order','fill'];
+const CURRENT = {cap:'current', cpt:'same', minCap:SS.DEFAULTS.minCap, uniques:1, depth:SS.DEFAULTS.depth, pair:null, chalk:null, order:'savant', fill:'loosen', pool:'default'};
+// pool: 'default' = the Savant pool exported with the default min salary, 'zero' = the one exported with min salary 0
+// (only in a run that compares both; the page sets that list)
+const KNOBS = ['cap','cpt','minCap','uniques','depth','pair','chalk','order','fill','pool'];
 // Values to try, as typed in the boxes (comma lists). Showdown and classic have their own lists.
 /* Values in [brackets] are tried alone (the current rules with only that changed), not mixed with everything else,
    which keeps the grid small. Friend's study (Dec 14, 249 slates, all sports, 150 lineups): plain Savant top 150 +4.9%,
@@ -62,6 +64,7 @@ function parseLists(L){
     for(let v of vals){
       const br = /^\[.*\]$/.test(v); if(br) v = v.slice(1, -1).trim(); const keep0 = keep.length;
       if(k==='order'){ const o = parseOrder(v); if(o) keep.push(o.k==='savant' ? 'savant' : o.k+' '+o.n); else bad.push(k+' '+v); }
+      else if(k==='pool'){ const f = String(v).toLowerCase(); if(f==='default' || f==='zero') keep.push(f); else bad.push(k+' '+v); }
       else if(k==='fill'){ const f = String(v).toLowerCase(); if(f==='loosen' || f==='stop') keep.push(f); else bad.push(k+' '+v); }
       else if(k==='cap' || k==='cpt'){ const c = parseCap(v); if(c && (k==='cap' ? c.k!=='same' : ['same','hard','none','share','mult'].includes(c.k))) keep.push(v.toLowerCase().replace(/\s+/g,' ').replace(/ ?([+*x]) ?/g,'$1').replace(/^hard(\d)/,'hard $1').replace(/x(\d)/,'*$1')); else bad.push(k+' '+v); }
       else { const n = offNum(v); if(n===null ? (k==='pair' || k==='chalk') : (n>0 || (k==='minCap' && n===0)) && (k!=='uniques' || Number.isInteger(n)) && (k==='uniques' || n<=100)) keep.push(n); else bad.push(k+' '+v); }
@@ -81,7 +84,7 @@ function grid(lists, fmt){
   return out;
 }
 const gridCount = (lists, fmt) => KNOBS.reduce((n,k)=>n*((fmt==='classic' && k==='cpt') ? 1 : (lists[k]||[1]).length), 1);
-const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen'].join('/');
+const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen', r.pool||'default'].join('/');
 const isCurrent = r => ruleId(r)===ruleId(CURRENT);
 /* plain words: "hard 40, captain hard 25, 2 different, top 10%, pair 50%, chalk 10%" (only what differs from current
    except the cap, which is always named) */
@@ -95,6 +98,7 @@ function ruleText(r, fmt){
   if(r.chalk!=null) p.push('skip chalkiest '+r.chalk+'%');
   if(r.order && r.order!=='savant'){ const o = parseOrder(r.order); p.push('top '+o.n+' re-picked by '+(o.k==='p90' ? 'P90' : 'Top 1%')); }
   if(r.fill==='stop') p.push('caps never loosen (may fill fewer)');
+  if(r.pool==='zero') p.push('MIN SALARY 0 pool');
   return p.join(', ');
 }
 function capText(s, fmt){ const c = parseCap(s)||{k:s};
@@ -222,12 +226,13 @@ const totalEntries = recs => (recs||[]).reduce((s,c)=>s+((c.entries||[]).length)
 
 /* Score one rule on one prepared item {key, S, slate:{pool, ent}, cs (prepared contests with results), recs}.
    Returns rows [{slate, key, C, played, picker, maxRank, short}] */
-function runItem(it, r, plain){
-  const N = totalEntries(it.recs); if(!N) return [];
-  const res = plain ? pickPlain(it.S, N) : pick(it.S, r, N), given = handOut(res.picks, it.recs), out = [];
-  for(const C of it.cs){ const p = given.get(String(C.id)) || [];
+function runItem(it0, r, plain){
+  const it = (r && r.pool==='zero') || plain==='zero' ? it0.Z : it0; if(!it) return [];
+  const N = totalEntries(it0.recs); if(!N) return [];
+  const res = plain ? pickPlain(it.S, N) : pick(it.S, r, N), given = handOut(res.picks, it0.recs), out = [];
+  for(const C of it0.cs){ const p = given.get(String(C.id)) || [];
     const sc = p.map(row=>ptsOf(it, C, row));
-    out.push({slate: it.key, key: it.key+'|'+C.id, C, site: it.site, size: BC.sizeOf(C), played: BC.playedOf(C), picker: BC_scoreRows(sc, C), maxRank: res.maxRank, short: res.short}); }
+    out.push({slate: it0.key, key: it0.key+'|'+C.id, C, site: it0.site, size: BC.sizeOf(C), played: BC.playedOf(C), picker: BC_scoreRows(sc, C), maxRank: res.maxRank, short: res.short}); }
   return out;
 }
 // lineup points cached per pool row per contest
@@ -259,11 +264,12 @@ function search(items, rules, onStep){
 function start(items){
   const youRows = []; for(const it of items) for(const C of it.cs){ const p = BC.playedOf(C); youRows.push({slate: it.key, key: it.key+'|'+C.id, C, site: it.site, size: BC.sizeOf(C), picker: p, played: p}); }
   const plainRows = []; for(const it of items) plainRows.push(...runItem(it, null, true));
-  return {cands: [], skipped: [], plain: mkCand({cap:'plain'}, plainRows), you: mkCand({cap:'you'}, youRows), cur: null};
+  const both = items.length && items.every(it=>it.Z), plain0 = both ? mkCand({cap:'plain', pool:'zero'}, items.flatMap(it=>runItem(it, null, 'zero'))) : null;
+  return {cands: [], skipped: [], plain: mkCand({cap:'plain'}, plainRows), plain0, both, you: mkCand({cap:'you'}, youRows), cur: null};
 }
 const mkCand = (rule, rows) => ({rule, rows, agg: BC.slateAgg(rows), short: new Set(rows.filter(x=>x.short > 0).map(x=>x.slate)).size});
 function addRule(F, items, r){
-  const miss = items.filter(it=>!canRun(it.S, r));
+  const miss = items.filter(it=>!canRun(r.pool==='zero' ? (it.Z||{}).S || it.S : it.S, r));
   if(miss.length){ F.skipped.push({rule: r, why: r.order && r.order!=='savant' && miss.some(it=>!view(it.S, r.order)) ? `${miss.length} slate${miss.length===1?'':'s'} whose pool has no ${/top1/.test(r.order) ? 'Top 1%' : 'P90'} values` : needsOwn(r) ? `${miss.length} slate${miss.length===1?'':'s'} without a projections file` : `${miss.length} slate${miss.length===1?'':'s'} without lineup ownership`}); return null; }
   const rows = []; for(const it of items) rows.push(...runItem(it, r));
   const c = mkCand(r, rows); F.cands.push(c); if(isCurrent(r)) F.cur = c; return c;
@@ -297,6 +303,21 @@ function oneAtATime(F){
   return out.sort((a,b)=>KNOBS.indexOf(a.knob)-KNOBS.indexOf(b.knob) || (b.st.roi||0)-(a.st.roi||0));
 }
 
-const api = {prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+/* Min salary 0 vs default pool, in a run that has both: every rule run on both pools, paired.
+   Returns {pairs, zeroWins (rules where min salary 0 has the higher per-slate ROI), zeroMajority (rules where it beats
+   the default on more than half of slates), n, bestDef, bestZero (top rule on each pool by the method), slateWins} */
+function poolCompare(F, method){
+  if(!F.both) return null;
+  const byId = new Map(); for(const c of F.cands){ const id = ruleId({...c.rule, pool:'default'}); const e = byId.get(id) || {}; e[c.rule.pool==='zero' ? 'z' : 'd'] = c; byId.set(id, e); }
+  let n = 0, zeroWins = 0, zeroMajority = 0; const pairs = [];
+  for(const [id, e] of byId){ if(!e.d || !e.z) continue; n++;
+    const sd = BC.aggStats(e.d.agg, null, null, true), sz = BC.aggStats(e.z.agg, null, null, true); if(sz.roi > sd.roi) zeroWins++;
+    let w = 0, of = 0; for(const [sl, a] of e.z.agg){ const b = e.d.agg.get(sl); if(!a.cost || !b || !b.cost) continue; of++; if(a.pay/a.cost > b.pay/b.cost + 1e-9) w++; }
+    if(of && w > of/2) zeroMajority++; pairs.push({id, d: e.d, z: e.z, sd, sz, w, of}); }
+  const R = rank(F, method), bestDef = R.find(x=>(x.c.rule.pool||'default')==='default'), bestZero = R.find(x=>x.c.rule.pool==='zero');
+  const cur = pairs.find(x=>isCurrent(x.d.rule));
+  return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur};
+}
+const api = {poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
