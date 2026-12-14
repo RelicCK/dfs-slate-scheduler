@@ -1117,6 +1117,9 @@ function paint(){
   box.querySelectorAll('[data-skipsets]').forEach(b=>b.onclick = ()=>skipSets(b.dataset.skipsets, true));
   box.querySelectorAll('[data-unskipsets]').forEach(a=>a.onclick = e=>{ e.preventDefault(); skipSets(a.dataset.unskipsets, false); });
   box.querySelectorAll('[data-addf]').forEach(a=>a.onclick = e=>{ e.preventDefault(); const p = split(a.dataset.addf), kind = p[p.length-1], key = keyOf(p);
+    // Savant pools: pick both (default + min salary 0) at once; placeSavant tells them apart by lowest lineup salary
+    if(kind==='sv_pool' || kind==='sv_pool0'){ pick('.csv,text/csv', true, async files=>{ if(!files.length) return; const out = []; let bad = false;
+      for(const f of files){ try{ out.push((await placeSavant(key, f)).msg); }catch(err){ out.push(f.name+': '+err.message); bad = true; } } say(out.join(' '), bad); }); return; }
     pick('.csv,text/csv', false, async ([f])=>{ if(!f) return; try{ say(await addSlateFile(key, kind, f)); }catch(err){ say(err.message, true); } }); });
 }
 
