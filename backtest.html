@@ -150,7 +150,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <details class="gbox" id="svBox"><summary>Values to try for <span id="svFmtL">Showdown</span> <span class="muted tiny" id="svSum"></span></summary>
       <div class="opts" id="svOpts"></div>
       <div class="row" style="margin-top:8px"><button class="sm" id="svReset">Reset values</button></div>
-      <div class="note">Separate values with commas. <b>Player cap</b>: current = the page's rule (showdown pool share +5 points with a 5% min cap; classic one flat cap = average pool share of the top 3 players); share+10 = pool share +10 points; share*1.5 = 1.5x pool share; hard 40 = 40% for every player; field*2 = twice the player's projected field ownership (only slates with a projections file); top2 / top5 = flat cap = average pool share of the top 2 / 5 players, top3*0.9 = 0.9x the current classic cap; none = no cap. <b>Min cap %</b>: the share and field rules never cap a player under this (the page uses 5). <b>Captain cap</b> (showdown): same = the player cap rule using the captain's own pool share / ownership; share+0 / share+10 = captain pool share +0 / +10 points; hard 25 = 25%; none. <b>Players different</b>: how many players every lineup must differ by (a captain swap counts as 0). <b>Pool depth %</b>: how deep into the pool the picks may go before the caps loosen (the page: top half of it while caps loosen +5, +10, then all of it while they loosen +10, +20, +40, then anything). <b>Pair cap %</b>: no two players together in more than that share of your lineups ("off" = none). <b>Skip chalkiest %</b>: leave out that share of the pool with the highest total ownership until the last resort ("off" = none). Every mix is tried, plus each value alone on the current rules. Showdown and classic keep their own lists, saved on this device.</div>
+      <div class="note">Separate values with commas. <b>Player cap</b>: current = the page's rule (showdown pool share +5 points with a 5% min cap; classic one flat cap = average pool share of the top 3 players); share+10 = pool share +10 points; share*1.5 = 1.5x pool share; hard 40 = 40% for every player; field*2 = twice the player's projected field ownership (only slates with a projections file); top2 / top5 = flat cap = average pool share of the top 2 / 5 players, top3*0.9 = 0.9x the current classic cap; none = no cap. <b>Min cap %</b>: the share and field rules never cap a player under this (the page uses 5). <b>Captain cap</b> (showdown): same = the player cap rule using the captain's own pool share / ownership; share+0 / share+10 = captain pool share +0 / +10 points; hard 25 = 25%; none. <b>Players different</b>: how many players every lineup must differ by (a captain swap counts as 0). <b>Pool depth %</b>: how deep into the pool the picks may go before the caps loosen (the page: top half of it while caps loosen +5, +10, then all of it while they loosen +10, +20, +40, then anything). <b>Pair cap %</b>: no two players together in more than that share of your lineups ("off" = none). <b>Skip chalkiest %</b>: leave out that share of the pool with the highest total ownership until the last resort ("off" = none). <b>Pick order</b>: savant = the pool's order; p90 500 = the pool's top 500 re-picked by P90 (top1 500: by Top 1%, only pools that have it). <b>When caps run out</b>: loosen = as the page (caps loosen step by step so every entry gets a lineup); stop = caps never loosen, so some slates may get fewer lineups (Slates short column). Every mix of the plain values is tried; a value in [brackets] is only tried alone, on the current rules, which keeps the run short. Showdown and classic keep their own lists, saved on this device.</div>
     </details>
     <div class="small" id="svCount" style="margin-top:8px"></div>
     <div class="prog" id="svProg" hidden><i></i></div>
@@ -209,7 +209,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=6"></script>
-<script src="js/ss-backtest-core.js?v=2"></script>
+<script src="js/ss-backtest-core.js?v=3"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1088,7 +1088,7 @@ window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInL
 /* ---------- Savant Score backtest (js/ss-backtest-core.js) ---------- */
 (function(){
 const SV = window.SsBacktestCore; if(!SV) return;
-const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %'};
+const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %', order:'Pick order', fill:'When caps run out'};
 const lsKey = fmt => 'svLists:'+fmt;
 const listsTyped = fmt => { try{ return Object.assign({}, SV.LISTS[fmt], JSON.parse(localStorage.getItem(lsKey(fmt))||'{}')); }catch(e){ return {...SV.LISTS[fmt]}; } };
 const fmtNow = () => $('svFmt').value;
@@ -1157,17 +1157,17 @@ const contestsOf = F => F.cur ? F.cur.rows.filter(x=>x.picker && x.picker.n).len
 function render(){
   if(!SVF) return; const {F, items, notes, fmt, src} = SVF, meth = $('svRank').value, R = SV.rank(F, meth), cur = SV.stats(F.cur, F.cur.agg);
   const st = c => SV.stats(c, F.cur.agg), rt = r => esc(SV.ruleText(r, fmt));
-  const row = (name, s, extra) => `<tr><td>${name}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesOf ? s.slatesBeat+' / '+s.slatesOf : '–'}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>${extra==null ? '' : '<td class="nw">'+extra+'</td>'}</tr>`;
-  const head = (first, extra) => `<tr><th>${first}</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
+  const row = (name, s, extra, c) => `<tr><td>${name}</td><td class="nw">${c && c.short!=null ? c.short : '–'}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesOf ? s.slatesBeat+' / '+s.slatesOf : '–'}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>${extra==null ? '' : '<td class="nw">'+extra+'</td>'}</tr>`;
+  const head = (first, extra) => `<tr><th>${first}</th><th title="Slates where the rule couldn't fill all your entries (caps that never loosen)">Slates short</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
   const mr = c => { const m = c.rows.map(x=>x.maxRank).filter(Boolean); if(!m.length) return '–'; const u = [...new Set(c.rows.map(x=>x.slate+'|'+x.maxRank))].map(x=>+x.split('|').pop()).sort((a,b)=>a-b); return u[Math.floor((u.length-1)/2)].toLocaleString(); };
   let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(SVF.sport)} ${fmt} slate${items.length===1?'':'s'}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does. ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : 'Savant Score pools.'} Every slate counts once, whatever its fees (contests on one slate move together).</div>`;
   h += `<h4 style="margin:12px 0 4px">Verdict</h4>`;
   for(const [m, name] of BC.METHODS){ const v = SV.verdict(F, m), top = v.top;
     h += `<div class="small" style="margin-bottom:4px"><b>${esc(name.replace('contest','slate').replace('defaults','current rules'))}:</b> ${!top ? '–' : SV.isCurrent(top.c.rule) ? 'the current rules rank first. <b>Keep them.</b>' : `top rule ${rt(top.c.rule)} (${p0(top.st.roi)} vs current ${p0(cur.roi)}). ${v.change ? '<b class="pos">Worth a change</b>: ' : '<b>Keep the current rules</b>: it '}${esc(v.why)}.`} ${v.H && v.H.roi!=null ? `<span class="muted">Holdout (choose on the other slates, score on the left-out one): ${p0(v.H.roi)} vs current ${p0(v.H.def.roi)}, beat it on ${v.H.beat} of ${v.H.of} slates.</span>` : ''}</div>`; }
-  h += `<h4 style="margin:12px 0 4px">Baselines</h4><div class="svt"><table class="tbl small">${head('', 'Median deepest pick')}${row('Current rules', cur, mr(F.cur))}${row('No diversification (top lineups, no exact copies)', st(F.plain), mr(F.plain))}${row('Your entries (what you played)', st(F.you), '')}</table></div>`;
-  h += `<h4 style="margin:12px 0 4px">Top 15 by ${esc(($('svRank').selectedOptions[0]||{}).text||meth)}</h4><div class="svt"><table class="tbl small">${head('Rule', 'Median deepest pick')}${R.slice(0, 15).map(x=>row(rt(x.c.rule)+(SV.isCurrent(x.c.rule) ? ' <b>(current)</b>' : ''), x.st, mr(x.c))).join('')}</table></div>`;
+  h += `<h4 style="margin:12px 0 4px">Baselines</h4><div class="svt"><table class="tbl small">${head('', 'Median deepest pick')}${row('Current rules', cur, mr(F.cur), F.cur)}${row('No diversification (Savant top X: top lineups, no exact copies)', st(F.plain), mr(F.plain), F.plain)}${row('Your entries (what you played)', st(F.you), '')}</table></div>`;
+  h += `<h4 style="margin:12px 0 4px">Top 15 by ${esc(($('svRank').selectedOptions[0]||{}).text||meth)}</h4><div class="svt"><table class="tbl small">${head('Rule', 'Median deepest pick')}${R.slice(0, 15).map(x=>row(rt(x.c.rule)+(SV.isCurrent(x.c.rule) ? ' <b>(current)</b>' : ''), x.st, mr(x.c), x.c)).join('')}</table></div>`;
   const one = SV.oneAtATime(F);
-  h += `<h4 style="margin:12px 0 4px">One change at a time <span class="muted tiny" style="font-weight:400">the current rules with only that one thing changed</span></h4><div class="svt"><table class="tbl small">${head('Change')}${one.map(o=>row(o.knob ? esc(LBL[o.knob])+': '+rt(o.c.rule) : 'Current rules', o.st)).join('')}</table></div>`;
+  h += `<h4 style="margin:12px 0 4px">One change at a time <span class="muted tiny" style="font-weight:400">the current rules with only that one thing changed</span></h4><div class="svt"><table class="tbl small">${head('Change')}${one.map(o=>row(o.knob ? esc(LBL[o.knob])+': '+rt(o.c.rule) : 'Current rules', o.st, null, o.c)).join('')}</table></div>`;
   if(F.skipped.length){ const by = new Map(); for(const s of F.skipped) by.set(s.why, (by.get(s.why)||0)+1); h += `<div class="tiny muted" style="margin-top:6px">Not run: ${[...by].map(([w, n])=>n+' rule'+(n===1?'':'s')+' ('+esc(w)+')').join(', ')}.</div>`; }
   if(notes.length) h += `<div class="tiny muted" style="margin-top:6px">Left out: ${esc(notes.join(' · '))}</div>`;
   h += `<div class="row" style="margin-top:10px"><button class="sm" id="svCopy">Copy results</button><span class="small" id="svCopyMsg"></span></div>`;
@@ -1177,13 +1177,13 @@ function render(){
 }
 function exportText(){
   const {F, items, fmt, src, site, sport} = SVF, cur = SV.stats(F.cur, F.cur.agg), L = [];
-  const line = (name, s) => `${name}: ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}, beat current ${s.slatesBeat}/${s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})`;
+  const line = (name, s, c) => `${name}: ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}, beat current ${s.slatesBeat}/${s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})${c && c.short ? ', short on '+c.short+' slates' : ''}`;
   L.push(`SAVANT SCORE BACKTEST ${sport} ${fmt} ${site==='all' ? 'DK+FD' : site}, ${items.length} slates, ${contestsOf(F)} contests, ${src==='old' ? 'OLDER POOLS (Top 1% order, stand-in)' : 'Savant Score pools'}, ${F.cands.length} rules`);
   L.push('Slates: '+items.map(it=>it.date+' '+it.site+' '+it.label).join('; '));
   L.push(line('Current rules', cur)); L.push(line('No diversification', SV.stats(F.plain, F.cur.agg))); L.push(line('Your entries', SV.stats(F.you, F.cur.agg)));
   for(const [m, name] of BC.METHODS){ const v = SV.verdict(F, m); L.push(''); L.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: ${v.change ? 'CHANGE' : 'KEEP'} (${v.why})${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs current ${p0(v.H.def.roi)}, ${v.H.beat}/${v.H.of}` : ''}`);
-    SV.rank(F, m).slice(0, 10).forEach((x, i)=>L.push(`${i+1}. ${line(SV.ruleText(x.c.rule, fmt), x.st)}`)); }
-  L.push(''); L.push('ONE CHANGE AT A TIME'); for(const o of SV.oneAtATime(F)) L.push(line(o.knob ? SV.ruleText(o.c.rule, fmt) : 'Current rules', o.st));
+    SV.rank(F, m).slice(0, 10).forEach((x, i)=>L.push(`${i+1}. ${line(SV.ruleText(x.c.rule, fmt), x.st, x.c)}`)); }
+  L.push(''); L.push('ONE CHANGE AT A TIME'); for(const o of SV.oneAtATime(F)) L.push(line(o.knob ? SV.ruleText(o.c.rule, fmt) : 'Current rules', o.st, o.c));
   L.push(''); L.push('PER SLATE (ROI current / no diversification / you)');
   for(const it of items){ const a = F.cur.agg.get(it.key), b = F.plain.agg.get(it.key), y = F.you.agg.get(it.key), r = x => x && x.cost ? p0(x.pay/x.cost-1) : '–'; L.push(`${it.date} ${it.site} ${it.label}: ${r(a)} / ${r(b)} / ${r(y)}`); }
   return L.join('\n');

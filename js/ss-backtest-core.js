@@ -28,12 +28,16 @@ const SS = isNode ? require('./ss-score-core.js') : root.SsScoreCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const BC = isNode ? require('./backtest-core.js') : root.BacktestCore;
 
-const CURRENT = {cap:'current', cpt:'same', minCap:SS.DEFAULTS.minCap, uniques:1, depth:SS.DEFAULTS.depth, pair:null, chalk:null};
-const KNOBS = ['cap','cpt','minCap','uniques','depth','pair','chalk'];
+const CURRENT = {cap:'current', cpt:'same', minCap:SS.DEFAULTS.minCap, uniques:1, depth:SS.DEFAULTS.depth, pair:null, chalk:null, order:'savant', fill:'loosen'};
+const KNOBS = ['cap','cpt','minCap','uniques','depth','pair','chalk','order','fill'];
 // Values to try, as typed in the boxes (comma lists). Showdown and classic have their own lists.
+/* Values in [brackets] are tried alone (the current rules with only that changed), not mixed with everything else,
+   which keeps the grid small. Friend's study (Dec 14, 249 slates, all sports, 150 lineups): plain Savant top 150 +4.9%,
+   flat 30% +9.4% (132 slates short), share x2 +8.0%, flat 40% +7.8%, share+20 +5.1%, flat 50% +5.0%, x1.5 +3.7%,
+   x1.25 -1.5%, re-pick top 500/1000 by P90 or Top 1% worse, min 2 uniques -4%, 3 uniques -19%. */
 const LISTS = {
-  showdown: {cap:'current, share+0, share+3, share+8, share+10, share+20, share*1.25, share*1.5, hard 30, hard 40, hard 50, hard 60, field*2, field*3, none', cpt:'same, share+0, share+10, hard 15, hard 25, hard 35', minCap:'5, 10', uniques:'1, 2', depth:'5, 10, 25', pair:'off', chalk:'off, 10'},
-  classic: {cap:'current, top2, top5, top3*0.8, top3*0.9, top3*1.1, top3*1.2, share+5, share+10, share*1.5, hard 20, hard 30, hard 40, hard 50, field*2, field*3, none', cpt:'same', minCap:'5', uniques:'1, 2, 3', depth:'5, 10, 25', pair:'off, 50', chalk:'off, 10'}};
+  showdown: {cap:'current, share+0, [share+3], [share+8], share+10, share+20, share*1.25, share*1.5, share*2, hard 30, hard 40, hard 50, [hard 60], field*2, [field*3], none', cpt:'same, share+10, hard 25, [share+0], [hard 15], [hard 35], [none]', minCap:'5, [2], [10]', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'},
+  classic: {cap:'current, top2, top5, top3*0.8, top3*0.9, top3*1.1, top3*1.2, [share+5], [share+10], share*1.5, share*2, hard 20, hard 30, hard 40, hard 50, [field*2], [field*3], none', cpt:'same', minCap:'5', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'}};
 const MIN_CAP = SS.DEFAULTS.minCap;
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
@@ -47,15 +51,21 @@ function parseCap(s){
   m = /^hard ?(\d+(?:\.\d+)?)%?$/.exec(s); if(m) return {k:'hard', a:+m[1]};
   return null;
 }
+// order: 'savant' (pool order) or '<p90|top1> K' = the pool's top K re-picked by P90 / Top 1% (rest after, in pool order)
+const parseOrder = s => { s = String(s).trim().toLowerCase().replace(/\s+/g,' '); if(s==='savant' || s==='pool') return {k:'savant'}; const m = /^(p90|top1|top 1%?) ?(\d+)$/.exec(s); return m && +m[2]>0 ? {k: m[1]==='p90' ? 'p90' : 'top1', n:+m[2]} : null; };
 const offNum = s => { s = String(s).trim().toLowerCase(); return s==='off' || s==='' || s==='none' ? null : Number(s); };
 /* Value lists from the boxes: {cap:[...], ...}; bad values go to .bad */
 function parseLists(L){
-  const out = {}, bad = [];
-  for(const k of KNOBS){ const vals = String((L||{})[k]==null ? '' : L[k]).split(',').map(x=>x.trim()).filter(Boolean), keep = [];
-    for(const v of vals){
-      if(k==='cap' || k==='cpt'){ const c = parseCap(v); if(c && (k==='cap' ? c.k!=='same' : ['same','hard','none','share','mult'].includes(c.k))) keep.push(v.toLowerCase().replace(/\s+/g,' ').replace(/ ?([+*x]) ?/g,'$1').replace(/^hard(\d)/,'hard $1').replace(/x(\d)/,'*$1')); else bad.push(k+' '+v); }
-      else { const n = offNum(v); if(n===null ? (k==='pair' || k==='chalk') : (n>0 || (k==='minCap' && n===0)) && (k!=='uniques' || Number.isInteger(n)) && (k==='uniques' || n<=100)) keep.push(n); else bad.push(k+' '+v); } }
-    out[k] = [...new Set(keep)]; if(!out[k].length) out[k] = [CURRENT[k]]; }
+  const out = {alone:{}}, bad = [];
+  for(const k of KNOBS){ const vals = String((L||{})[k]==null ? '' : L[k]).split(',').map(x=>x.trim()).filter(Boolean), keep = [], solo = [];
+    for(let v of vals){
+      const br = /^\[.*\]$/.test(v); if(br) v = v.slice(1, -1).trim(); const keep0 = keep.length;
+      if(k==='order'){ const o = parseOrder(v); if(o) keep.push(o.k==='savant' ? 'savant' : o.k+' '+o.n); else bad.push(k+' '+v); }
+      else if(k==='fill'){ const f = String(v).toLowerCase(); if(f==='loosen' || f==='stop') keep.push(f); else bad.push(k+' '+v); }
+      else if(k==='cap' || k==='cpt'){ const c = parseCap(v); if(c && (k==='cap' ? c.k!=='same' : ['same','hard','none','share','mult'].includes(c.k))) keep.push(v.toLowerCase().replace(/\s+/g,' ').replace(/ ?([+*x]) ?/g,'$1').replace(/^hard(\d)/,'hard $1').replace(/x(\d)/,'*$1')); else bad.push(k+' '+v); }
+      else { const n = offNum(v); if(n===null ? (k==='pair' || k==='chalk') : (n>0 || (k==='minCap' && n===0)) && (k!=='uniques' || Number.isInteger(n)) && (k==='uniques' || n<=100)) keep.push(n); else bad.push(k+' '+v); }
+      if(br && keep.length > keep0) solo.push(keep.pop()); }
+    out[k] = [...new Set(keep)]; if(!out[k].length) out[k] = [CURRENT[k]]; out.alone[k] = [...new Set(solo)].filter(v=>!out[k].includes(v)); }
   out.bad = bad; return out;
 }
 /* Every mix of the lists, plus each value alone on the current rule (always in, for the "one change at a time" table).
@@ -64,13 +74,13 @@ function grid(lists, fmt){
   const L = {...lists}; if(fmt==='classic'){ L.cpt = ['same']; }
   const out = [], seen = new Set(), add = r => { const id = ruleId(r); if(!seen.has(id)){ seen.add(id); out.push(r); } };
   add({...CURRENT});
-  for(const k of KNOBS) for(const v of L[k]) add({...CURRENT, [k]: v});
+  for(const k of KNOBS) for(const v of [...L[k], ...((L.alone||{})[k]||[])]) if(fmt!=='classic' || k!=='cpt') add({...CURRENT, [k]: v});
   const rec = (i, r) => { if(i===KNOBS.length){ add(r); return; } for(const v of L[KNOBS[i]]) rec(i+1, {...r, [KNOBS[i]]: v}); };
   rec(0, {});
   return out;
 }
 const gridCount = (lists, fmt) => KNOBS.reduce((n,k)=>n*((fmt==='classic' && k==='cpt') ? 1 : (lists[k]||[1]).length), 1);
-const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk].join('/');
+const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen'].join('/');
 const isCurrent = r => ruleId(r)===ruleId(CURRENT);
 /* plain words: "hard 40, captain hard 25, 2 different, top 10%, pair 50%, chalk 10%" (only what differs from current
    except the cap, which is always named) */
@@ -82,6 +92,8 @@ function ruleText(r, fmt){
   if(r.depth!==CURRENT.depth) p.push('top '+r.depth+'% of pool');
   if(r.pair!=null) p.push('pairs max '+r.pair+'%');
   if(r.chalk!=null) p.push('skip chalkiest '+r.chalk+'%');
+  if(r.order && r.order!=='savant'){ const o = parseOrder(r.order); p.push('top '+o.n+' re-picked by '+(o.k==='p90' ? 'P90' : 'Top 1%')); }
+  if(r.fill==='stop') p.push('caps never loosen (may fill fewer)');
   return p.join(', ');
 }
 function capText(s, fmt){ const c = parseCap(s)||{k:s};
@@ -110,7 +122,10 @@ function prep(pool, key, own){
   let ownv = rows.map(x=>x.r.own);
   if(ownv.some(v=>isNaN(v))) ownv = fOwn ? rows.map(x=>{ let s = 0; x.r.ids.forEach((id, j)=>{ const k = idx.get(key(id)); s += (sd && j===0 ? fCpt[k] : (sd ? fOwn[k]-fCpt[k] : fOwn[k])) || 0; }); return s; }) : null;
   let chalkRank = null; if(ownv){ const o = ownv.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]); chalkRank = new Float64Array(rows.length); o.forEach(([, i], k)=>{ chalkRank[i] = k/rows.length; }); }
-  return {pool, key, rows, P, share, cshare, top3, topAvg, fOwn, fCpt, chalkRank, size: pool.slots.length, sd, classic: !sd, names};
+  const colOf = re => pool.header.findIndex(x=>re.test(x)), num = v => { const t = String(v==null?'':v).replace(/[%,$\s]/g,''); return t==='' || isNaN(t) ? NaN : Number(t); };
+  const metric = re => { const j = colOf(re); if(j<0) return null; const a = Float64Array.from(rows, x=>num(x.r.raw[j])); return a.some(v=>!isNaN(v)) ? a : null; };
+  const met = {p90: metric(/^p90$/i), top1: metric(/^top\s*1\s*%/i)};
+  return {met, _v: new Map(), pool, key, rows, P, share, cshare, top3, topAvg, fOwn, fCpt, chalkRank, size: pool.slots.length, sd, classic: !sd, names};
 }
 /* Slate from ledger file texts -> {S, slate, sport} or {skip}. The entries file names the players (standings use names). */
 function prepareItem({poolText, entText, projText}){
@@ -121,10 +136,20 @@ function prepareItem({poolText, entText, projText}){
   let own = null; if(projText){ try{ own = PC.parseProjections(projText, id.key); }catch(e){} }
   return {S: prep(pool, id.key, own), slate: {pool, ent}, pool, ent};
 }
+// the slate's rows in this rule's order: the top K by pool order re-sorted by P90 / Top 1%, then the rest
+function view(S, ord){
+  const o = parseOrder(ord||'savant'); if(!o || o.k==='savant') return S;
+  const id = o.k+' '+o.n; if(S._v.has(id)) return S._v.get(id);
+  const m = S.met[o.k]; if(!m){ S._v.set(id, null); return null; }
+  const K = Math.min(S.rows.length, o.n), idx = Array.from({length: K}, (_, i)=>i).sort((a,b)=>((isNaN(m[b]) ? -Infinity : m[b]) - (isNaN(m[a]) ? -Infinity : m[a])) || a-b);
+  for(let i=K;i<S.rows.length;i++) idx.push(i);
+  const V = {...S, rows: idx.map(i=>S.rows[i]), chalkRank: S.chalkRank ? Float64Array.from(idx, i=>S.chalkRank[i]) : null};
+  S._v.set(id, V); return V;
+}
 const needsOwn = r => { const c = parseCap(r.cap)||{}; return c.k==='field'; };
 const needsChalk = r => r.chalk!=null;
 // can this rule run on this slate?
-const canRun = (S, r) => (!needsOwn(r) || !!S.fOwn) && (!needsChalk(r) || !!S.chalkRank);
+const canRun = (S, r) => (!needsOwn(r) || !!S.fOwn) && (!needsChalk(r) || !!S.chalkRank) && (!r.order || r.order==='savant' || !!view(S, r.order));
 
 /* Most picks (of N) a player may have under cap spec c at extra loosening points x; captain = by captain share / own */
 function limitFn(S, c, N, forCpt, mcPct){
@@ -141,14 +166,16 @@ function limitFn(S, c, N, forCpt, mcPct){
 }
 
 /* Pick N lineups under rule r. Returns {picks:[pool rows], short, maxRank} */
-function pick(S, r, N){
-  N = Math.max(0, Math.floor(N||0));
+function pick(S0, r, N){
+  N = Math.max(0, Math.floor(N||0)); const S = view(S0, r.order) || S0;
   const capC = parseCap(r.cap) || {k:'current'}, cptC = r.cpt==='same' ? capC : (parseCap(r.cpt) || {k:'none'});
   const lim = limitFn(S, capC, N, false, r.minCap), clim = S.sd ? limitFn(S, cptC, N, true, r.minCap) : null;
   const D = r.depth > 0 && r.depth < 100 ? r.depth : 100;
   const sched = [[0, D/2], [5, D/2], [10, D/2], [10, D], [20, D], [40, D]].map(([x, d])=>({x, d}));
   if(D >= 100) sched.splice(0, 3, {x:0, d:100}, {x:5, d:100});
   sched.push({x: Infinity, d: 100});
+  // "stop": the caps never loosen; the walk goes through the whole pool once and may end short (friend's study)
+  if(r.fill==='stop') sched.splice(0, sched.length, {x:0, d:100});
   const pc = new Int32Array(S.P), cc = new Int32Array(S.P), holders = Array.from({length: S.P}, ()=>[]);
   const maxShared = S.size - Math.max(0, Math.floor(r.uniques||0)), checkU = maxShared < S.size;
   const taken = new Uint8Array(S.rows.length), exact = new Set(), picks = [];
@@ -233,10 +260,10 @@ function start(items){
   const plainRows = []; for(const it of items) plainRows.push(...runItem(it, null, true));
   return {cands: [], skipped: [], plain: mkCand({cap:'plain'}, plainRows), you: mkCand({cap:'you'}, youRows), cur: null};
 }
-const mkCand = (rule, rows) => ({rule, rows, agg: BC.slateAgg(rows)});
+const mkCand = (rule, rows) => ({rule, rows, agg: BC.slateAgg(rows), short: new Set(rows.filter(x=>x.short > 0).map(x=>x.slate)).size});
 function addRule(F, items, r){
   const miss = items.filter(it=>!canRun(it.S, r));
-  if(miss.length){ F.skipped.push({rule: r, why: needsOwn(r) ? `${miss.length} slate${miss.length===1?'':'s'} without a projections file` : `${miss.length} slate${miss.length===1?'':'s'} without lineup ownership`}); return null; }
+  if(miss.length){ F.skipped.push({rule: r, why: r.order && r.order!=='savant' && miss.some(it=>!view(it.S, r.order)) ? `${miss.length} slate${miss.length===1?'':'s'} whose pool has no ${/top1/.test(r.order) ? 'Top 1%' : 'P90'} values` : needsOwn(r) ? `${miss.length} slate${miss.length===1?'':'s'} without a projections file` : `${miss.length} slate${miss.length===1?'':'s'} without lineup ownership`}); return null; }
   const rows = []; for(const it of items) rows.push(...runItem(it, r));
   const c = mkCand(r, rows); F.cands.push(c); if(isCurrent(r)) F.cur = c; return c;
 }
