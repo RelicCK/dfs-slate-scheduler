@@ -164,6 +164,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
     <div id="files" class="small" style="margin-top:8px"></div>
     <div class="msg warn" id="fmsg"></div>
+    <div class="tiny muted" id="lgMsg"></div>
   </section>
 
   <section class="card">
@@ -199,10 +200,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ss-score-core.js?v=6"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=3"></script>
+<script src="js/ledger.js?v=23"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const F = {pool:null, ent:null}; let POOL = null, ENT = null, RES = null, entLook = '';
+const F = {pool:null, ent:null, proj:null}; let POOL = null, ENT = null, RES = null, entLook = '';
 const OPT_KEY = 'ssScoreOpts';
 const loadOpt = () => { try{ const v = JSON.parse(localStorage.getItem(OPT_KEY)||'{}');
   if(v.dv!==2){ if(v.depth===25) v.depth = SS.DEFAULTS.depth; v.dv = 2; try{ localStorage.setItem(OPT_KEY, JSON.stringify(v)); }catch(e){} } // old default 25% -> 10% (Dec 14)
@@ -220,7 +222,7 @@ async function addFiles(list){
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
     if(isEntries(t)) F.ent = {name: f.name, text: t};
     else if(SS.hasScore(t)){ F.pool = {name: f.name, text: t}; $('oCap').value = ''; if(F.ent && F.ent.auto) F.ent = null; entLook = ''; }
-    else if(projNames(t)){ PROJN = projNames(t); msgs.push(f.name+': player names read ('+PROJN.size+').'); }
+    else if(projNames(t)){ PROJN = projNames(t); F.proj = {name: f.name, text: t}; msgs.push(f.name+': player names read ('+PROJN.size+').'); }
     else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
   prepare(msgs);
 }
@@ -299,7 +301,22 @@ function prepare(msgs){ PK.k = null; nameLook = null;
   if(F.ent){ try{ ENT = PC.parseEntries(F.ent.text); if(POOL && ENT.slots.length!==POOL.slots.length){ m.push(`The entries file has ${ENT.slots.length} roster slots but the pool has ${POOL.slots.length}: are they the same slate and contest type?`); ENT = null; } }catch(e){ m.push(F.ent.name+': '+e.message); ENT = null; } }
   showFiles();
   $('fmsg').innerHTML = m.map(esc).join('<br>');
-  run(); lookupNames();
+  run(); lookupNames(); saveLedger();
+}
+/* Save the pool (and the projections file, if dropped) on the slate in your contest ledger, for the Savant Score backtest
+   (Backtest tab). Needs the entries file: it ties the pool to your contests, whose standings the ledger asks for next day. */
+let lgT = null;
+function saveLedger(){
+  clearTimeout(lgT); $('lgMsg').textContent = '';
+  if(!window.Ledger || !POOL) return;
+  if(!ENT){ $('lgMsg').textContent = 'Not saved for the Savant Score backtest yet: it needs the entries file for this slate.'; return; }
+  const p = F.pool, e = F.ent, pr = F.proj, ent = ENT, pool = POOL;
+  lgT = setTimeout(async ()=>{
+    let projText = ''; if(pr){ try{ PC.parseProjections(pr.text, x=>x); projText = pr.text; }catch(err){} } // only a file with ownership columns
+    try{ await Ledger.recordSlate({site: ent.site || 'DK', sport: PC.detectSport(p.name, pool, ent), svName: p.name, svText: p.text, entName: e.name, entText: e.text, ent, pool, projName: projText ? pr.name : '', projText});
+      if(F.pool===p) $('lgMsg').textContent = 'Pool saved on this slate in your contest ledger for the Savant Score backtest (Backtest tab).'; }
+    catch(err){ if(F.pool===p) $('lgMsg').textContent = 'Contest ledger: '+err.message; }
+  }, 800);
 }
 const f1 = x => x==null || isNaN(x) ? '–' : x.toFixed(1);
 function run(){
