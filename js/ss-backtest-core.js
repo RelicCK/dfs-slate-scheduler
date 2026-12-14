@@ -39,7 +39,7 @@ const KNOBS = ['cap','cpt','minCap','uniques','depth','pair','chalk','order','fi
    x1.25 -1.5% (his "Nx pool exposure" = ONE flat cap = N x the most-exposed player's pool share: top1*N here; share*N is
    the per-player version), re-pick top 500/1000 by P90 or Top 1% worse, min 2 uniques -4%, 3 uniques -19%. */
 const LISTS = {
-  showdown: {cap:'current, top1*1.25, top1*1.5, top1*2, top1+20, share+0, [share+3], [share+8], share+10, [share+20], [share*1.25], share*1.5, share*2, hard 30, hard 40, hard 50, [hard 60], field*2, [field*3], none', cpt:'same, share+10, hard 25, [share+0], [hard 15], [hard 35], [none]', minCap:'5, [2], [10]', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'},
+  showdown: {cap:'current, top1*1.25, top1*1.5, top1*2, top1+20, share+0, [share+3], share+5, [share+8], share+10, [share+20], [share*1.25], [share*1.75], share*2, hard 30, hard 40, hard 50, [hard 60], field*2, [field*3], none', cpt:'same, share+10, hard 25, [share+0], [hard 15], [hard 35], [none]', minCap:'5, [2], [10]', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'},
   classic: {cap:'current, top1*1.25, top1*1.5, top1*2, top1+20, top2, top5, top3*0.8, top3*0.9, top3*1.1, top3*1.2, [share+5], [share+10], share*1.5, share*2, hard 20, hard 30, hard 40, hard 50, [field*2], [field*3], none', cpt:'same', minCap:'5', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'}};
 const MIN_CAP = SS.DEFAULTS.minCap;
 
@@ -102,7 +102,7 @@ function ruleText(r, fmt){
   return p.join(', ');
 }
 function capText(s, fmt){ const c = parseCap(s)||{k:s};
-  return c.k==='current' ? (fmt==='classic' ? 'flat cap = top 3 avg (current)' : 'pool share +5 (current)') : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
+  return c.k==='current' ? (fmt==='classic' ? 'flat cap = top 3 avg (current)' : 'pool share x'+SS.DEFAULTS.mult+(SS.DEFAULTS.tol ? ' +'+SS.DEFAULTS.tol : '')+' (current)') : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
     : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? 'hard '+c.a+'%' : c.k==='top' ? (c.n===1 ? 'flat cap = top player\'s pool share' : 'flat cap = top '+c.n+' avg')+(c.a!==1 ? ' x'+c.a : '')+(c.b ? ' +'+c.b : '') : c.k==='none' ? 'no player cap' : s; }
 
 /* ---------- prepared slate ----------
@@ -164,7 +164,8 @@ function limitFn(S, c, N, forCpt, mcPct){
   if(c.k==='hard') return (i, x) => flat(c.a + x);
   if(c.k==='current' && S.classic) return (i, x) => flat(S.top3 + x);
   if(c.k==='top'){ const v = S.topAvg(c.n)*c.a + (c.b||0); return (i, x) => flat(v + x); }
-  if(c.k==='current' || c.k==='share') { const t = c.k==='current' ? SS.DEFAULTS.tol : c.a; return (i, x) => SS.capCount(N, sh[i], t + x, false, mc); }
+  if(c.k==='current') return (i, x) => SS.capCount(N, sh[i], SS.DEFAULTS.tol + x, false, mc, SS.DEFAULTS.mult);
+  if(c.k==='share') return (i, x) => SS.capCount(N, sh[i], c.a + x, false, mc);
   if(c.k==='mult') return (i, x) => Math.max(1, Math.ceil(N*sh[i] - 1e-9), Math.floor(N*Math.max(mc, sh[i]*c.a + x/100) + 1e-9));
   if(c.k==='field') return (i, x) => Math.max(1, Math.floor(N*Math.max(mc, ((fo[i]||0)*c.a + x)/100) + 1e-9));
   return () => Infinity;
@@ -226,8 +227,16 @@ const totalEntries = recs => (recs||[]).reduce((s,c)=>s+((c.entries||[]).length)
 
 /* Score one rule on one prepared item {key, S, slate:{pool, ent}, cs (prepared contests with results), recs}.
    Returns rows [{slate, key, C, played, picker, maxRank, short}] */
-function runItem(it0, r, plain){
+/* mode 'entries' (default): one pick for all your entries, handed out like the upload file. mode 'max' ("contest max"):
+   each contest with standings gets its own pick at the most entries anyone had in it (single entry = 1), the extra DK
+   contests you didn't enter included; picks of the same size are shared within a slate. */
+function runItem(it0, r, plain, mode){
   const it = (r && r.pool==='zero') || plain==='zero' ? it0.Z : it0; if(!it) return [];
+  if(mode==='max'){ const out = [], byN = new Map();
+    for(const C of it0.cs){ const N = Math.max(1, C.maxN||1); if(!byN.has(N)) byN.set(N, plain ? pickPlain(it.S, N) : pick(it.S, r, N));
+      const res = byN.get(N), sc = res.picks.map(row=>ptsOf(it, C, row));
+      out.push({slate: it0.key, key: it0.key+'|'+C.id, C, site: it0.site, size: BC.sizeOf(C), played: BC.playedOf(C), picker: BC_scoreRows(sc, C), maxRank: res.maxRank, short: res.short}); }
+    return out; }
   const N = totalEntries(it0.recs); if(!N) return [];
   const res = plain ? pickPlain(it.S, N) : pick(it.S, r, N), given = handOut(res.picks, it0.recs), out = [];
   for(const C of it0.cs){ const p = given.get(String(C.id)) || [];
@@ -263,18 +272,39 @@ function search(items, rules, onStep){
 // the pieces, so a page can run rules in chunks: start -> addRule for each -> finish
 function start(items){
   const youRows = []; for(const it of items) for(const C of it.cs){ const p = BC.playedOf(C); youRows.push({slate: it.key, key: it.key+'|'+C.id, C, site: it.site, size: BC.sizeOf(C), picker: p, played: p}); }
-  const plainRows = []; for(const it of items) plainRows.push(...runItem(it, null, true));
-  const both = items.length && items.every(it=>it.Z), plain0 = both ? mkCand({cap:'plain', pool:'zero'}, items.flatMap(it=>runItem(it, null, 'zero'))) : null;
-  return {cands: [], skipped: [], plain: mkCand({cap:'plain'}, plainRows), plain0, both, you: mkCand({cap:'you'}, youRows), cur: null};
+  const both = items.length && items.every(it=>it.Z);
+  const run2 = (rule, f) => mkCand2(rule, items.flatMap(it=>f(it, 'entries')), items.flatMap(it=>f(it, 'max')));
+  const plain = run2({cap:'plain'}, (it, m)=>runItem(it, null, true, m)), plain0 = both ? run2({cap:'plain', pool:'zero'}, (it, m)=>runItem(it, null, 'zero', m)) : null;
+  const you = mkCand({cap:'you'}, youRows); you.max = you; // your entries are the same in both modes
+  return {cands: [], skipped: [], plain, plain0, both, you, cur: null, _views: {}};
 }
+// a candidate in both modes: entries-mode fields at the top level, contest-max ones under .max
+const mkCand2 = (rule, rows, maxRows) => { const c = mkCand(rule, rows); c.max = mkCand(rule, maxRows); return c; };
 const mkCand = (rule, rows) => ({rule, rows, agg: BC.slateAgg(rows), short: new Set(rows.filter(x=>x.short > 0).map(x=>x.slate)).size});
 function addRule(F, items, r){
   const miss = items.filter(it=>!canRun(r.pool==='zero' ? (it.Z||{}).S || it.S : it.S, r));
   if(miss.length){ F.skipped.push({rule: r, why: r.order && r.order!=='savant' && miss.some(it=>!view(it.S, r.order)) ? `${miss.length} slate${miss.length===1?'':'s'} whose pool has no ${/top1/.test(r.order) ? 'Top 1%' : 'P90'} values` : needsOwn(r) ? `${miss.length} slate${miss.length===1?'':'s'} without a projections file` : `${miss.length} slate${miss.length===1?'':'s'} without lineup ownership`}); return null; }
-  const rows = []; for(const it of items) rows.push(...runItem(it, r));
-  const c = mkCand(r, rows); F.cands.push(c); if(isCurrent(r)) F.cur = c; return c;
+  const rows = [], mrows = []; for(const it of items){ rows.push(...runItem(it, r)); mrows.push(...runItem(it, r, false, 'max')); }
+  const c = mkCand2(r, rows, mrows); F.cands.push(c); if(isCurrent(r)) F.cur = c; return c;
 }
-function finish(F){ if(!F.cur) F.cur = F.cands.find(c=>isCurrent(c.rule)) || null; return F; }
+function finish(F){ if(!F.cur) F.cur = F.cands.find(c=>isCurrent(c.rule)) || null; F._views = {}; return F; }
+/* The run seen in one mode: 'entries' = F itself, 'max' = the same rules' contest-max results (same shape, so rank,
+   verdict, holdout, oneAtATime and poolCompare work on either). */
+function modeView(F, mode){
+  if(mode!=='max') return F; if(F._views && F._views.max) return F._views.max;
+  const m = c => c ? (c.max || c) : c, cands = F.cands.map(m);
+  const V = {...F, cands, cur: m(F.cur), plain: m(F.plain), plain0: m(F.plain0), you: F.you, mode: 'max'};
+  (F._views ||= {}).max = V; return V;
+}
+/* Rules that beat the current rules on more than half of slates in BOTH modes (person's rule: a change has to win both
+   ways), best first by the lower of the two "without best slate" ROIs. */
+function bothModes(F){
+  const M = modeView(F, 'max'); if(!F.cur || !M.cur) return [];
+  const out = [];
+  F.cands.forEach((c, i)=>{ if(isCurrent(c.rule)) return; const a = stats(c, F.cur.agg), b = stats(M.cands[i], M.cur.agg);
+    if(a.slatesOf && b.slatesOf && a.slatesBeat > a.slatesOf/2 && b.slatesBeat > b.slatesOf/2) out.push({c, a, b, score: Math.min(a.trim, b.trim)}); });
+  return out.sort((x, y)=>y.score-x.score || simpler(x.c.rule)-simpler(y.c.rule));
+}
 const stats = (c, curAgg, skip) => BC.aggStats(c.agg, curAgg, skip, true);
 /* Rank candidates by a method ('robust' = per-slate ROI without the best slate, 'slates' = share of slates beating the
    current rule, 'roi' = per-slate ROI). Returns [{c, st, score}] best first. */
@@ -318,6 +348,6 @@ function poolCompare(F, method){
   const cur = pairs.find(x=>isCurrent(x.d.rule));
   return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur};
 }
-const api = {poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

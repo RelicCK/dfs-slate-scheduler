@@ -24,7 +24,7 @@ const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
 const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
 /* (a pool without the column is ranked by file order, see parsePool) */
-const DEFAULTS = {tol: 5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0}; // classicCap 0 = auto (avg of the top 3 pool shares)
+const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0}; // classicCap 0 = auto (avg of the top 3 pool shares)
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
@@ -84,10 +84,11 @@ function poolShares(pool, key){
    Small N (few lineups): plain floor(N x cap) can sit far below the pool share (N 3, player in 82% of the pool,
    tol 5: floor(2.6) = 2 of 3), so a showdown player may always reach his pool share rounded up, and the classic
    flat cap rounds to the nearest lineup (60% of 3 = 2, not 1). From ~20 lineups on this changes nothing. Never below 1. */
-function capCount(N, share, t, classic, mc){
+function capCount(N, share, t, classic, mc, mult){
   if(t===Infinity) return Infinity;
   if(classic) return Math.max(1, Math.round(N*t/100 - 1e-9));
-  return Math.max(1, Math.ceil(N*share - 1e-9), Math.floor(N*Math.max(mc||0, share + t/100) + 1e-9));
+  const m = mult > 0 ? mult : 1; // showdown cap = pool share x mult + t points (default x1.5 + 0, Dec 14 backtest)
+  return Math.max(1, Math.ceil(N*share - 1e-9), Math.floor(N*Math.max(mc||0, share*m + t/100) + 1e-9));
 }
 
 /* Classic flat cap in %: average pool share of the 3 most-exposed players. */
@@ -109,7 +110,8 @@ function pick(pool, ent, opt){
   const mc = Math.max(0, Number(o.minCap)||0)/100;
   const classic = pool.capIdx!==0, autoCap = classic ? flatCap(shares) : NaN;
   const cap = classic ? (Number(o.classicCap) > 0 ? Math.min(100, Number(o.classicCap)) : autoCap) : NaN;
-  const limit = (share, t) => capCount(N, share, t, classic, mc);
+  const mult = Number(o.mult) > 0 ? Number(o.mult) : 1;
+  const limit = (share, t) => capCount(N, share, t, classic, mc, mult);
   const sig = r => (pool.capIdx===0 ? key(r.ids[0])+'|' : '')+r.ids.slice(pool.capIdx===0 ? 1 : 0).map(key).sort().join(',');
   const base = classic ? cap : o.tol;
   const D = o.depth > 0 && o.depth < 100 ? o.depth : 100;
@@ -141,14 +143,14 @@ function pick(pool, ent, opt){
     }
     steps.push({tol: t, depth: d, picked: picks.length - before});
   }
-  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100};
+  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100, mult};
 }
 
 /* Cap in % of the picks for a player (or captain) with this pool share (0..1), at the last tolerance the walk used
    (after any loosening); null when the last step had no limit. */
 function capPct(res, share){
   const t = res.tolUsed, N = res.n; if(t===Infinity || !(N > 0)) return null;
-  return Math.min(100, capCount(N, share||0, t, res.classic, (res.minCap||0)/100)/N*100);
+  return Math.min(100, capCount(N, share||0, t, res.classic, (res.minCap||0)/100, res.mult)/N*100);
 }
 
 /* Exposure rows: [{key, name, pool, picks, diff, cap, poolCpt, picksCpt, diffCpt, capCpt}] in % (0..100), sorted by pool share. */
