@@ -34,17 +34,18 @@ const KNOBS = ['cap','cpt','minCap','uniques','depth','pair','chalk','order','fi
 /* Values in [brackets] are tried alone (the current rules with only that changed), not mixed with everything else,
    which keeps the grid small. Friend's study (Dec 14, 249 slates, all sports, 150 lineups): plain Savant top 150 +4.9%,
    flat 30% +9.4% (132 slates short), share x2 +8.0%, flat 40% +7.8%, share+20 +5.1%, flat 50% +5.0%, x1.5 +3.7%,
-   x1.25 -1.5%, re-pick top 500/1000 by P90 or Top 1% worse, min 2 uniques -4%, 3 uniques -19%. */
+   x1.25 -1.5% (his "Nx pool exposure" = ONE flat cap = N x the most-exposed player's pool share: top1*N here; share*N is
+   the per-player version), re-pick top 500/1000 by P90 or Top 1% worse, min 2 uniques -4%, 3 uniques -19%. */
 const LISTS = {
-  showdown: {cap:'current, share+0, [share+3], [share+8], share+10, share+20, share*1.25, share*1.5, share*2, hard 30, hard 40, hard 50, [hard 60], field*2, [field*3], none', cpt:'same, share+10, hard 25, [share+0], [hard 15], [hard 35], [none]', minCap:'5, [2], [10]', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'},
-  classic: {cap:'current, top2, top5, top3*0.8, top3*0.9, top3*1.1, top3*1.2, [share+5], [share+10], share*1.5, share*2, hard 20, hard 30, hard 40, hard 50, [field*2], [field*3], none', cpt:'same', minCap:'5', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'}};
+  showdown: {cap:'current, top1*1.25, top1*1.5, top1*2, top1+20, share+0, [share+3], [share+8], share+10, [share+20], [share*1.25], share*1.5, share*2, hard 30, hard 40, hard 50, [hard 60], field*2, [field*3], none', cpt:'same, share+10, hard 25, [share+0], [hard 15], [hard 35], [none]', minCap:'5, [2], [10]', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'},
+  classic: {cap:'current, top1*1.25, top1*1.5, top1*2, top1+20, top2, top5, top3*0.8, top3*0.9, top3*1.1, top3*1.2, [share+5], [share+10], share*1.5, share*2, hard 20, hard 30, hard 40, hard 50, [field*2], [field*3], none', cpt:'same', minCap:'5', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'}};
 const MIN_CAP = SS.DEFAULTS.minCap;
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
   s = String(s==null?'':s).trim().toLowerCase().replace(/\s+/g,' ');
   if(s==='current' || s==='none' || s==='same') return {k:s};
-  let t = /^top ?(\d+)(?: ?[*x] ?(\d+(?:\.\d+)?))?$/.exec(s); if(t && +t[1]>=1 && +t[1]<=20) return {k:'top', n:+t[1], a: t[2]==null ? 1 : +t[2]};
+  let t = /^top ?(\d+)(?: ?([*x+]) ?(\d+(?:\.\d+)?))?$/.exec(s); if(t && +t[1]>=1 && +t[1]<=20) return {k:'top', n:+t[1], a: t[2] && t[2]!=='+' ? +t[3] : 1, b: t[2]==='+' ? +t[3] : 0};
   let m = /^share ?\+ ?(\d+(?:\.\d+)?)$/.exec(s); if(m) return {k:'share', a:+m[1]};
   m = /^share ?[*x] ?(\d+(?:\.\d+)?)$/.exec(s); if(m) return {k:'mult', a:+m[1]};
   m = /^field ?[*x] ?(\d+(?:\.\d+)?)$/.exec(s); if(m) return {k:'field', a:+m[1]};
@@ -97,8 +98,8 @@ function ruleText(r, fmt){
   return p.join(', ');
 }
 function capText(s, fmt){ const c = parseCap(s)||{k:s};
-  return c.k==='current' ? (fmt==='classic' ? 'flat cap = top 3 avg (current)' : 'pool share +5 (current)') : c.k==='share' ? 'pool share +'+c.a : c.k==='mult' ? 'pool share x'+c.a
-    : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? 'hard '+c.a+'%' : c.k==='top' ? 'flat cap = top '+c.n+' avg'+(c.a!==1 ? ' x'+c.a : '') : c.k==='none' ? 'no player cap' : s; }
+  return c.k==='current' ? (fmt==='classic' ? 'flat cap = top 3 avg (current)' : 'pool share +5 (current)') : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
+    : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? 'hard '+c.a+'%' : c.k==='top' ? (c.n===1 ? 'flat cap = top player\'s pool share' : 'flat cap = top '+c.n+' avg')+(c.a!==1 ? ' x'+c.a : '')+(c.b ? ' +'+c.b : '') : c.k==='none' ? 'no player cap' : s; }
 
 /* ---------- prepared slate ----------
    pool (SS.parsePool), key (player identity), own (PC.parseProjections fn or null). Players get small integer ids. */
@@ -158,7 +159,7 @@ function limitFn(S, c, N, forCpt, mcPct){
   if(c.k==='none') return () => Infinity;
   if(c.k==='hard') return (i, x) => flat(c.a + x);
   if(c.k==='current' && S.classic) return (i, x) => flat(S.top3 + x);
-  if(c.k==='top'){ const v = S.topAvg(c.n)*c.a; return (i, x) => flat(v + x); }
+  if(c.k==='top'){ const v = S.topAvg(c.n)*c.a + (c.b||0); return (i, x) => flat(v + x); }
   if(c.k==='current' || c.k==='share') { const t = c.k==='current' ? SS.DEFAULTS.tol : c.a; return (i, x) => SS.capCount(N, sh[i], t + x, false, mc); }
   if(c.k==='mult') return (i, x) => Math.max(1, Math.ceil(N*sh[i] - 1e-9), Math.floor(N*Math.max(mc, sh[i]*c.a + x/100) + 1e-9));
   if(c.k==='field') return (i, x) => Math.max(1, Math.floor(N*Math.max(mc, ((fo[i]||0)*c.a + x)/100) + 1e-9));
