@@ -142,10 +142,15 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <button class="primary" id="svRun">Run</button>
     </div>
     <div class="small" id="svData" style="margin-top:8px"></div>
+    <details class="gbox" id="svAddBox"><summary>Add Savant Score pools to saved slates <span class="muted tiny" id="svMissN"></span></summary>
+      <div class="row" style="margin-top:8px"><button class="sm primary" id="svAdd">Add pool files</button><span class="small muted">Pick any number of Sim Savant pool exports; each goes to the slate whose players it has.</span></div>
+      <div class="small" id="svAddMsg" style="margin-top:6px"></div>
+      <div id="svMiss" style="margin-top:6px"></div>
+    </details>
     <details class="gbox" id="svBox"><summary>Values to try for <span id="svFmtL">Showdown</span> <span class="muted tiny" id="svSum"></span></summary>
       <div class="opts" id="svOpts"></div>
       <div class="row" style="margin-top:8px"><button class="sm" id="svReset">Reset values</button></div>
-      <div class="note">Separate values with commas. <b>Player cap</b>: current = the page's rule (showdown pool share +5 points with a 5% min cap; classic one flat cap = average pool share of the top 3 players); share+10 = pool share +10 points; share*1.5 = 1.5x pool share; hard 40 = 40% for every player; field*2 = twice the player's projected field ownership (only slates with a projections file); top3 = the classic flat cap; none = no cap. The share and field rules never cap a player under 5% of your lineups. <b>Captain cap</b> (showdown): same = the player cap rule using the captain's own pool share / ownership; hard 25 = 25%; none. <b>Players different</b>: how many players every lineup must differ by (a captain swap counts as 0). <b>Pool depth %</b>: how deep into the pool the picks may go before the caps loosen (the page: top half of it while caps loosen +5, +10, then all of it while they loosen +10, +20, +40, then anything). <b>Pair cap %</b>: no two players together in more than that share of your lineups ("off" = none). <b>Skip chalkiest %</b>: leave out that share of the pool with the highest total ownership until the last resort ("off" = none). Every mix is tried, plus each value alone on the current rules. Showdown and classic keep their own lists, saved on this device.</div>
+      <div class="note">Separate values with commas. <b>Player cap</b>: current = the page's rule (showdown pool share +5 points with a 5% min cap; classic one flat cap = average pool share of the top 3 players); share+10 = pool share +10 points; share*1.5 = 1.5x pool share; hard 40 = 40% for every player; field*2 = twice the player's projected field ownership (only slates with a projections file); top2 / top5 = flat cap = average pool share of the top 2 / 5 players, top3*0.9 = 0.9x the current classic cap; none = no cap. <b>Min cap %</b>: the share and field rules never cap a player under this (the page uses 5). <b>Captain cap</b> (showdown): same = the player cap rule using the captain's own pool share / ownership; share+0 / share+10 = captain pool share +0 / +10 points; hard 25 = 25%; none. <b>Players different</b>: how many players every lineup must differ by (a captain swap counts as 0). <b>Pool depth %</b>: how deep into the pool the picks may go before the caps loosen (the page: top half of it while caps loosen +5, +10, then all of it while they loosen +10, +20, +40, then anything). <b>Pair cap %</b>: no two players together in more than that share of your lineups ("off" = none). <b>Skip chalkiest %</b>: leave out that share of the pool with the highest total ownership until the last resort ("off" = none). Every mix is tried, plus each value alone on the current rules. Showdown and classic keep their own lists, saved on this device.</div>
     </details>
     <div class="small" id="svCount" style="margin-top:8px"></div>
     <div class="prog" id="svProg" hidden><i></i></div>
@@ -204,7 +209,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=6"></script>
-<script src="js/ss-backtest-core.js?v=1"></script>
+<script src="js/ss-backtest-core.js?v=2"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1083,7 +1088,7 @@ window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInL
 /* ---------- Savant Score backtest (js/ss-backtest-core.js) ---------- */
 (function(){
 const SV = window.SsBacktestCore; if(!SV) return;
-const LBL = {cap:'Player cap', cpt:'Captain cap', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %'};
+const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %'};
 const lsKey = fmt => 'svLists:'+fmt;
 const listsTyped = fmt => { try{ return Object.assign({}, SV.LISTS[fmt], JSON.parse(localStorage.getItem(lsKey(fmt))||'{}')); }catch(e){ return {...SV.LISTS[fmt]}; } };
 const fmtNow = () => $('svFmt').value;
@@ -1117,7 +1122,7 @@ function svData(){
   const L = Ledger.load(), all = Object.values(L.slates), sv = all.filter(r=>r.files && r.files.sv_pool), svRes = sv.filter(r=>Object.values(r.contests||{}).some(c=>c.result));
   const old = all.filter(r=>r.files && r.files.pool && r.files.entries && Object.values(r.contests||{}).some(c=>c.result));
   $('svData').innerHTML = `Savant Score pools saved: <b>${sv.length}</b> slate${sv.length===1?'':'s'}, ${svRes.length} with standings. Older pools (sorted by Top 1%) with standings: ${old.length}. `+
-    `<span class="muted">The Savant Score Picker saves its pool on the slate when it has your entries file; for a pool you used before that, tap "+ Savant pool" on the slate in the Picker tab's contest ledger. The older pools rank by Top 1%, not Savant Score, so their results only show how the diversification rules behave and stay separate.</span>`;
+    `<span class="muted">The Savant Score Picker saves its pool on the slate when it has your entries file; for older slates, use "Add Savant Score pools to saved slates" below. The older pools rank by Top 1%, not Savant Score, so their results only show how the diversification rules behave and stay separate.</span>`;
 }
 const tick = () => new Promise(r=>setTimeout(r, 0));
 const p0 = v => v==null || !isFinite(v) ? '–' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
@@ -1183,12 +1188,35 @@ function exportText(){
   for(const it of items){ const a = F.cur.agg.get(it.key), b = F.plain.agg.get(it.key), y = F.you.agg.get(it.key), r = x => x && x.cost ? p0(x.pay/x.cost-1) : '–'; L.push(`${it.date} ${it.site} ${it.label}: ${r(a)} / ${r(b)} / ${r(y)}`); }
   return L.join('\n');
 }
+
+// slates with standings and an entries file but no Savant Score pool, most useful first: this sport and slate type,
+// most contests with standings, newest first
+let svShowAll = false;
+function svMissing(){
+  const sport = $('svSport').value, fmt = fmtNow(), out = [];
+  for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
+    if(!f.entries || f.sv_pool || !n) continue; out.push({key, r, n, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
+  return out.sort((a,b)=>(b.mine?1:0)-(a.mine?1:0) || b.n-a.n || (b.r.date > a.r.date ? 1 : -1));
+}
+function renderMiss(){
+  const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
+  $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(every slate with standings has one)';
+  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td>${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
+  $('svMiss').querySelectorAll('[data-svadd]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svadd]; pickFiles(false, async ([f])=>{ if(!f) return;
+    try{ $('svAddMsg').textContent = await Ledger.addSlateFile(x.key, 'sv_pool', f); }catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } }); });
+  const mo = $('svMore'); if(mo) mo.onclick = e=>{ e.preventDefault(); svShowAll = !svShowAll; renderMiss(); };
+}
+const pickFiles = (multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,text/csv'; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
+$('svAdd').onclick = ()=>pickFiles(true, async files=>{ if(!files.length) return;
+  try{ const r = await Ledger.addSavantPools(files, t=>{ $('svAddMsg').textContent = t; });
+    $('svAddMsg').innerHTML = `<span class="${r.bad ? 'warn' : 'good'}">${r.ok} pool${r.ok===1?'':'s'} added${r.bad ? ', '+r.bad+' not added' : ''}.</span> `+esc(r.msgs.join(' · ')); }
+  catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } });
 function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
 $('svRun').onclick = run; $('svRank').onchange = render;
-for(const id of ['svSport','svSrc','svSite']) $(id).onchange = svCount;
-$('svFmt').onchange = renderOpts;
-renderSports(); renderOpts(); svData();
-window.addEventListener('ledger-change', ()=>{ renderSports(); svData(); svCount(); });
+for(const id of ['svSport','svSrc','svSite']) $(id).onchange = ()=>{ svCount(); renderMiss(); };
+$('svFmt').onchange = ()=>{ renderOpts(); renderMiss(); };
+renderSports(); renderOpts(); svData(); renderMiss();
+window.addEventListener('ledger-change', ()=>{ renderSports(); svData(); svCount(); renderMiss(); });
 })();
 </script>
 <script src="js/version.js?v=1"></script>

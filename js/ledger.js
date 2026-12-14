@@ -768,6 +768,30 @@ async function startSbSlate(file, text, ids, fd){
 }
 const SB_PLAYED_MAX = 1000;
 const sbRowCount = t => { let n = 0; for(const l of String(t).split(/\r?\n/).slice(1)) if(l.replace(/[,\s"]/g,'')) n++; return n; };
+/* Savant Score pools for saved slates, many at once: each file goes to the slate whose entries file lists (nearly) all
+   its player IDs, nearest the date in the file name; a slate with standings wins a tie. Returns {ok, bad, msgs}. */
+async function addSavantPools(files, onStep){
+  const PC = root.PickerCore; if(!PC || !root.DupeCore) throw new Error('Reload the page and try again.');
+  const msgs = []; let ok = 0, bad = 0;
+  for(let fi=0; fi<files.length; fi++){ const file = files[fi];
+    if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
+    const text = await file.text();
+    if(!KIND_CHECK.sv_pool(text)){ msgs.push(`${file.name}: not a Sim Savant lineup pool export.`); bad++; continue; }
+    const ids = new Set(); { const rows = root.DupeCore.parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim()); let n = h.findIndex(x=>/^proj/i.test(x)); if(n<0) n = 6;
+      for(const r of rows.slice(1, 3001)) for(let j=0;j<n;j++){ const v = String(r[j]==null?'':r[j]).trim(); if(v) ids.add(v); } }
+    if(!ids.size){ msgs.push(`${file.name}: no lineups.`); bad++; continue; }
+    const day = nameDate(file.name), dist = r => day ? Math.abs(new Date(r.date+'T12:00Z') - new Date(day+'T12:00Z')) : 0;
+    const hasRes = r => Object.values(r.contests||{}).some(c=>c.result);
+    const cands = Object.entries(load().slates).filter(([, r])=>(r.files||{}).entries).sort((a,b)=>dist(a[1])-dist(b[1]) || (hasRes(b[1])?1:0)-(hasRes(a[1])?1:0) || (b[1].date > a[1].date ? 1 : -1));
+    let hit = null;
+    for(const [k, r] of cands){ const have = await slatePlayerIds(r); if(!have || !have.size) continue;
+      let n = 0; for(const x of ids) if(have.has(x)) n++; if(n/ids.size >= 0.95){ hit = [k, r]; break; } }
+    if(!hit){ msgs.push(`${file.name}: no saved slate's entries file has these players.`); bad++; continue; }
+    try{ await addSlateFile(hit[0], 'sv_pool', file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label}`); }
+    catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; }
+  }
+  return {ok, bad, msgs};
+}
 async function addSaberSimFiles(files, onStep){
   const SBC = sbc(); if(!SBC || !root.PickerCore) throw new Error('Reload the page and try again.');
   const msgs = []; let ok = 0, bad = 0, started = 0;
@@ -1084,7 +1108,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
