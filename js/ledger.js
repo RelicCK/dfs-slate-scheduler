@@ -40,7 +40,7 @@ const addDays = (ymd, n) => { const d = new Date(ymd+'T12:00Z'); d.setUTCDate(d.
 const dayLabel = ymd => new Date(ymd+'T12:00Z').toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric', timeZone:'UTC'});
 const timeStr = t => new Date(t).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
 const kb = n => n >= 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.max(1, Math.round(n/1e3))+' KB';
-const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV', sb_pool:'SaberSim pool', sb_proj:'SaberSim projections', sb_played:'SaberSim lineups'};
+const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV', sb_pool:'SaberSim pool', sb_proj:'SaberSim projections', sb_played:'SaberSim lineups', sv_pool:'Savant pool'}; // sv_pool: a Sim Savant pool export sorted by Savant Score (Savant Score page; Backtest: Savant Score backtest)
 const SB_KINDS = ['sb_pool','sb_proj','sb_played']; // SaberSim lineup pool + projections exports (Backtest: SaberSim analysis) + the entries file with the lineups SaberSim assigned (what you played)
 /* Sim Savant lineup sets (DraftKings upload files filled by Sim Savant), kept per slate for backtests. */
 const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','Coverage + rec dupes','Coverage + rec dupes'],
@@ -329,6 +329,7 @@ async function recordSlate(o){
   const contests = contestsFrom(o.ent);
   const add = {};
   if(o.poolText) add.pool = await storeBytes(o.poolName||'pool.csv', enc(o.poolText));
+  if(o.svText) add.sv_pool = await storeBytes(o.svName||'savant-pool.csv', enc(o.svText));
   if(o.projText) add.proj = await storeBytes(o.projName||'projections.csv', enc(o.projText));
   if(o.entText) add.entries = await storeBytes(o.entName||'entries.csv', enc(o.entText));
   const L = load(), key = findKey(L, meta, contests, add.pool && add.pool.hash), old = L.slates[key], now = Date.now();
@@ -608,10 +609,10 @@ function createSlate({date, sport, label, site}){
 /* Add a pool, projections or entries file to a saved slate (e.g. re-exported from Sim Savant afterwards).
    An entries file also fills in contest names, fees and your entry IDs. */
 const sbc = () => root.SaberSimCore;
-const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
+const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), sv_pool: t=>{ const h = t.split(/\r?\n/)[0]||''; return /savant\s*score/i.test(h) || (/(^|,)\s*proj/i.test(h) && /iterscore|top\s*1\s*%/i.test(h)); }, proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
 async function addSlateFile(key, kind, file){
   const text = await file.text();
-  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'SaberSim lineups export (pool format) or entries file with lineups filled in'})[kind]}.`);
+  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'SaberSim lineups export (pool format) or entries file with lineups filled in', sv_pool:'Sim Savant lineup pool export (sorted by Savant Score)'})[kind]}.`);
   const f = await storeBytes(file.name, enc(text));
   const L = load(), r = L.slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const out = {...r, files:{...r.files, [kind]: f}, updatedAt: Date.now()};
@@ -767,6 +768,30 @@ async function startSbSlate(file, text, ids, fd){
 }
 const SB_PLAYED_MAX = 1000;
 const sbRowCount = t => { let n = 0; for(const l of String(t).split(/\r?\n/).slice(1)) if(l.replace(/[,\s"]/g,'')) n++; return n; };
+/* Savant Score pools for saved slates, many at once: each file goes to the slate whose entries file lists (nearly) all
+   its player IDs, nearest the date in the file name; a slate with standings wins a tie. Returns {ok, bad, msgs}. */
+async function addSavantPools(files, onStep){
+  const PC = root.PickerCore; if(!PC || !root.DupeCore) throw new Error('Reload the page and try again.');
+  const msgs = []; let ok = 0, bad = 0;
+  for(let fi=0; fi<files.length; fi++){ const file = files[fi];
+    if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
+    const text = await file.text();
+    if(!KIND_CHECK.sv_pool(text)){ msgs.push(`${file.name}: not a Sim Savant lineup pool export.`); bad++; continue; }
+    const ids = new Set(); { const rows = root.DupeCore.parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim()); let n = h.findIndex(x=>/^proj/i.test(x)); if(n<0) n = 6;
+      for(const r of rows.slice(1, 3001)) for(let j=0;j<n;j++){ const v = String(r[j]==null?'':r[j]).trim(); if(v) ids.add(v); } }
+    if(!ids.size){ msgs.push(`${file.name}: no lineups.`); bad++; continue; }
+    const day = nameDate(file.name), dist = r => day ? Math.abs(new Date(r.date+'T12:00Z') - new Date(day+'T12:00Z')) : 0;
+    const hasRes = r => Object.values(r.contests||{}).some(c=>c.result);
+    const cands = Object.entries(load().slates).filter(([, r])=>(r.files||{}).entries).sort((a,b)=>dist(a[1])-dist(b[1]) || (hasRes(b[1])?1:0)-(hasRes(a[1])?1:0) || (b[1].date > a[1].date ? 1 : -1));
+    let hit = null;
+    for(const [k, r] of cands){ const have = await slatePlayerIds(r); if(!have || !have.size) continue;
+      let n = 0; for(const x of ids) if(have.has(x)) n++; if(n/ids.size >= 0.95){ hit = [k, r]; break; } }
+    if(!hit){ msgs.push(`${file.name}: no saved slate's entries file has these players.`); bad++; continue; }
+    try{ await addSlateFile(hit[0], 'sv_pool', file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label}`); }
+    catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; }
+  }
+  return {ok, bad, msgs};
+}
 async function addSaberSimFiles(files, onStep){
   const SBC = sbc(); if(!SBC || !root.PickerCore) throw new Error('Reload the page and try again.');
   const msgs = []; let ok = 0, bad = 0, started = 0;
@@ -971,7 +996,7 @@ function setsRow(key, r, due){
     <div class="row" style="margin-top:4px">${anyMissing ? `<button class="sm${due && !coreDone && !pending.some(p=>p.key===key)?' primary':''}" data-sets="${esc(key)}">Add several</button>` : ''}${due && !coreDone ? `<button class="sm" data-skipsets="${esc(key)}">Skip sets</button>` : ''}${r.setsSkip && !coreDone ? `<a href="#" class="small" data-unskipsets="${esc(key)}">ask again</a>` : ''}</div>`;
 }
 function filesRow(key, r, standings){
-  const kinds = ssPaused() ? ['entries'] : ['pool','proj','entries']; // SaberSim files: SaberSim tab
+  const kinds = ssPaused() ? ['entries','sv_pool'] : ['pool','proj','entries','sv_pool']; // SaberSim files: SaberSim tab. Savant pool: the Savant Score page saves it; + here for a file exported before that
   return `<div class="row" style="gap:4px;margin-top:2px">${kinds.map(x=>{ const f = (r.files||{})[x];
       return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(key)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
         : `<button class="sm chip" data-addf="${esc(key)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(key)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
@@ -1083,7 +1108,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

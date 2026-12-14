@@ -107,6 +107,7 @@ td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
 .prog{height:6px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:8px}
 .prog i{display:block;height:100%;background:var(--accent);width:0}
 .nw{white-space:nowrap}
+.svt{overflow-x:auto}.svt table td:first-child{min-width:200px}
 .runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
 
 </style>
@@ -128,6 +129,33 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <h3>Data</h3>
     <div class="small" id="data"></div>
     <div class="tiny muted" id="sync" style="margin-top:4px"></div>
+  </section>
+
+  <section class="card" id="svCard">
+    <h3>Savant Score backtest <span class="muted tiny" style="font-weight:400">which diversification rules work best for the <a href="ss-score.html">Savant Score Picker</a></span></h3>
+    <div class="row">
+      <label class="small">Sport <select id="svSport"></select></label>
+      <label class="small">Slate type <select id="svFmt"><option value="showdown">Showdown</option><option value="classic">Classic</option></select></label>
+      <label class="small">Pools <select id="svSrc"><option value="sv">Savant Score pools</option><option value="old">Older pools, Top 1% order (stand-in)</option></select></label>
+      <label class="small">Site <select id="svSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
+      <label class="small">Rank by <select id="svRank"><option value="robust">ROI without its best slate</option><option value="slates">Slates beating the current rules</option><option value="roi">Plain ROI</option></select></label>
+      <button class="primary" id="svRun">Run</button>
+    </div>
+    <div class="small" id="svData" style="margin-top:8px"></div>
+    <details class="gbox" id="svAddBox"><summary>Add Savant Score pools to saved slates <span class="muted tiny" id="svMissN"></span></summary>
+      <div class="row" style="margin-top:8px"><button class="sm primary" id="svAdd">Add pool files</button><span class="small muted">Pick any number of Sim Savant pool exports; each goes to the slate whose players it has.</span></div>
+      <div class="small" id="svAddMsg" style="margin-top:6px"></div>
+      <div id="svMiss" style="margin-top:6px"></div>
+    </details>
+    <details class="gbox" id="svBox"><summary>Values to try for <span id="svFmtL">Showdown</span> <span class="muted tiny" id="svSum"></span></summary>
+      <div class="opts" id="svOpts"></div>
+      <div class="row" style="margin-top:8px"><button class="sm" id="svReset">Reset values</button></div>
+      <div class="note">Separate values with commas. <b>Player cap</b>: current = the page's rule (showdown pool share +5 points with a 5% min cap; classic one flat cap = average pool share of the top 3 players); share+10 = pool share +10 points; share*1.5 = 1.5x each player's own pool share; hard 40 = 40% for every player; field*2 = twice the player's projected field ownership (only slates with a projections file); top1*2 = one flat cap for everyone = 2x the most-exposed player's pool share (top1+20 = his share +20 points); top2 / top5 = flat cap = average pool share of the top 2 / 5 players, top3*0.9 = 0.9x the current classic cap; none = no cap. <b>Min cap %</b>: the share and field rules never cap a player under this (the page uses 5). <b>Captain cap</b> (showdown): same = the player cap rule using the captain's own pool share / ownership; share+0 / share+10 = captain pool share +0 / +10 points; hard 25 = 25%; none. <b>Players different</b>: how many players every lineup must differ by (a captain swap counts as 0). <b>Pool depth %</b>: how deep into the pool the picks may go before the caps loosen (the page: top half of it while caps loosen +5, +10, then all of it while they loosen +10, +20, +40, then anything). <b>Pair cap %</b>: no two players together in more than that share of your lineups ("off" = none). <b>Skip chalkiest %</b>: leave out that share of the pool with the highest total ownership until the last resort ("off" = none). <b>Pick order</b>: savant = the pool's order; p90 500 = the pool's top 500 re-picked by P90 (top1 500: by Top 1%, only pools that have it). <b>When caps run out</b>: loosen = as the page (caps loosen step by step so every entry gets a lineup); stop = caps never loosen, so some slates may get fewer lineups (Slates short column). Every mix of the plain values is tried; a value in [brackets] is only tried alone, on the current rules, which keeps the run short. Showdown and classic keep their own lists, saved on this device.</div>
+    </details>
+    <div class="small" id="svCount" style="margin-top:8px"></div>
+    <div class="prog" id="svProg" hidden><i></i></div>
+    <div class="msg" id="svMsg"></div>
+    <div id="svOut"></div>
   </section>
 
   <section class="card" id="ssPausedCard" hidden>
@@ -177,9 +205,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=22"></script>
+<script src="js/ledger.js?v=23"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
+<script src="js/ss-score-core.js?v=6"></script>
+<script src="js/ss-backtest-core.js?v=4"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1053,6 +1083,141 @@ applyPause();
 renderRules(); renderData();
 let shownSports = sportsInLedger().join();
 window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInLedger().join(); if(s!==shownSports){ shownSports = s; renderRules(); renderSportPick(); } gridCount(); });
+</script>
+<script>
+/* ---------- Savant Score backtest (js/ss-backtest-core.js) ---------- */
+(function(){
+const SV = window.SsBacktestCore; if(!SV) return;
+const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %', order:'Pick order', fill:'When caps run out'};
+const lsKey = fmt => 'svLists:'+fmt;
+const listsTyped = fmt => { try{ return Object.assign({}, SV.LISTS[fmt], JSON.parse(localStorage.getItem(lsKey(fmt))||'{}')); }catch(e){ return {...SV.LISTS[fmt]}; } };
+const fmtNow = () => $('svFmt').value;
+let SVF = null; // last run
+function renderOpts(){
+  const fmt = fmtNow(), L = listsTyped(fmt); $('svFmtL').textContent = fmt==='classic' ? 'Classic' : 'Showdown';
+  $('svOpts').innerHTML = SV.KNOBS.filter(k=>fmt!=='classic' || k!=='cpt').map(k=>`<label class="small"${k==='cap' || k==='cpt' ? ' style="grid-column:1/-1"' : ''}>${LBL[k]}<input type="text" data-sv="${k}" value="${esc(L[k])}" style="width:100%"></label>`).join('');
+  $('svOpts').querySelectorAll('[data-sv]').forEach(i=>i.onchange = ()=>{ const v = listsTyped(fmt); v[i.dataset.sv] = i.value; try{ localStorage.setItem(lsKey(fmt), JSON.stringify(v)); }catch(e){} svCount(); });
+  svCount();
+}
+function svCount(){
+  const fmt = fmtNow(), P = SV.parseLists(listsTyped(fmt)), n = SV.grid(P, fmt).length, sl = svSlates().length;
+  $('svSum').textContent = `(${n.toLocaleString()} rules)`;
+  $('svCount').innerHTML = `${n.toLocaleString()} rules to try on ${sl} slate${sl===1?'':'s'}.`+(P.bad.length ? ` <span class="warn">Not understood: ${esc(P.bad.join(', '))}</span>` : '');
+}
+$('svReset').onclick = ()=>{ try{ localStorage.removeItem(lsKey(fmtNow())); }catch(e){} renderOpts(); };
+// ledger slates with standings, an entries file and the chosen kind of pool
+function svSlates(){
+  const src = $('svSrc').value, sport = $('svSport').value, fmt = fmtNow(), site = $('svSite').value, out = [];
+  for(const [key, r] of Object.entries(Ledger.load().slates)){
+    const f = r.files||{}, pool = src==='sv' ? f.sv_pool : f.pool, res = Object.values(r.contests||{}).filter(c=>c.result);
+    if(!pool || !f.entries || !res.length) continue;
+    if(r.sport && r.sport!==sport) continue;
+    if(fmtOfRec(r)!==fmt) continue;
+    if(site!=='all' && (r.site||'DK')!==site) continue;
+    out.push({key, r, res, pool});
+  }
+  return out.sort((a,b)=>a.r.date<b.r.date?-1:a.r.date>b.r.date?1:0);
+}
+function svData(){
+  const L = Ledger.load(), all = Object.values(L.slates), sv = all.filter(r=>r.files && r.files.sv_pool), svRes = sv.filter(r=>Object.values(r.contests||{}).some(c=>c.result));
+  const old = all.filter(r=>r.files && r.files.pool && r.files.entries && Object.values(r.contests||{}).some(c=>c.result));
+  $('svData').innerHTML = `Savant Score pools saved: <b>${sv.length}</b> slate${sv.length===1?'':'s'}, ${svRes.length} with standings. Older pools (sorted by Top 1%) with standings: ${old.length}. `+
+    `<span class="muted">The Savant Score Picker saves its pool on the slate when it has your entries file; for older slates, use "Add Savant Score pools to saved slates" below. The older pools rank by Top 1%, not Savant Score, so their results only show how the diversification rules behave and stay separate.</span>`;
+}
+const tick = () => new Promise(r=>setTimeout(r, 0));
+const p0 = v => v==null || !isFinite(v) ? '–' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
+async function run(){
+  const fmt = fmtNow(), sport = $('svSport').value, src = $('svSrc').value, list = svSlates(), P = SV.parseLists(listsTyped(fmt)), rules = SV.grid(P, fmt);
+  const say = (t, f) => { $('svMsg').innerHTML = t; if(f!=null){ $('svProg').hidden = false; $('svProg').firstChild.style.width = Math.round(f*100)+'%'; } };
+  if(!list.length){ say(`<span class="warn">No ${esc(sport)} ${fmt} slates with ${src==='sv' ? 'a Savant Score pool' : 'an older pool'}, your entries file and standings yet.</span>`); return; }
+  $('svRun').disabled = true; $('svOut').innerHTML = ''; SVF = null;
+  try{
+    const items = [], notes = [];
+    for(let i=0;i<list.length;i++){ const {key, r, res, pool} = list[i];
+      say(`Loading slate ${i+1} of ${list.length}: ${esc(r.date+' '+(r.site||'')+' '+r.label)}…`, i/list.length*0.15); await tick();
+      try{
+        const ck = 'sv|'+pool.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '');
+        if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : ''}));
+        const it = prepCache.get(ck); if(it.skip){ notes.push(`${r.date} ${r.label}: ${it.skip}`); continue; }
+        if((it.S.sd ? 'showdown' : 'classic')!==fmt) continue;
+        const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: ${err.message}`); } }
+        if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, cs, recs: Object.values(r.contests||{})});
+      }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
+    }
+    if(!items.length){ say('<span class="warn">None of those slates could be read.</span> '+esc(notes.join(' · '))); return; }
+    const F = SV.start(items); let t = Date.now();
+    for(let i=0;i<rules.length;i++){ SV.addRule(F, items, rules[i]);
+      if(Date.now()-t > 120){ say(`Trying rule ${i+1} of ${rules.length} on ${items.length} slates…`, 0.15 + i/rules.length*0.85); await tick(); t = Date.now(); } }
+    SV.finish(F); SVF = {F, items, notes, fmt, sport, src, site: $('svSite').value, at: new Date()};
+    say(''); $('svProg').hidden = true; render();
+  }catch(err){ console.error(err); say('<span class="warn">'+esc(err.message)+'</span>'); }
+  finally{ $('svRun').disabled = false; }
+}
+const contestsOf = F => F.cur ? F.cur.rows.filter(x=>x.picker && x.picker.n).length : 0;
+function render(){
+  if(!SVF) return; const {F, items, notes, fmt, src} = SVF, meth = $('svRank').value, R = SV.rank(F, meth), cur = SV.stats(F.cur, F.cur.agg);
+  const st = c => SV.stats(c, F.cur.agg), rt = r => esc(SV.ruleText(r, fmt));
+  const row = (name, s, extra, c) => `<tr><td>${name}</td><td class="nw">${c && c.short!=null ? c.short : '–'}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesOf ? s.slatesBeat+' / '+s.slatesOf : '–'}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>${extra==null ? '' : '<td class="nw">'+extra+'</td>'}</tr>`;
+  const head = (first, extra) => `<tr><th>${first}</th><th title="Slates where the rule couldn't fill all your entries (caps that never loosen)">Slates short</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
+  const mr = c => { const m = c.rows.map(x=>x.maxRank).filter(Boolean); if(!m.length) return '–'; const u = [...new Set(c.rows.map(x=>x.slate+'|'+x.maxRank))].map(x=>+x.split('|').pop()).sort((a,b)=>a-b); return u[Math.floor((u.length-1)/2)].toLocaleString(); };
+  let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(SVF.sport)} ${fmt} slate${items.length===1?'':'s'}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does. ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : 'Savant Score pools.'} Every slate counts once, whatever its fees (contests on one slate move together).</div>`;
+  h += `<h4 style="margin:12px 0 4px">Verdict</h4>`;
+  for(const [m, name] of BC.METHODS){ const v = SV.verdict(F, m), top = v.top;
+    h += `<div class="small" style="margin-bottom:4px"><b>${esc(name.replace('contest','slate').replace('defaults','current rules'))}:</b> ${!top ? '–' : SV.isCurrent(top.c.rule) ? 'the current rules rank first. <b>Keep them.</b>' : `top rule ${rt(top.c.rule)} (${p0(top.st.roi)} vs current ${p0(cur.roi)}). ${v.change ? '<b class="pos">Worth a change</b>: ' : '<b>Keep the current rules</b>: it '}${esc(v.why)}.`} ${v.H && v.H.roi!=null ? `<span class="muted">Holdout (choose on the other slates, score on the left-out one): ${p0(v.H.roi)} vs current ${p0(v.H.def.roi)}, beat it on ${v.H.beat} of ${v.H.of} slates.</span>` : ''}</div>`; }
+  h += `<h4 style="margin:12px 0 4px">Baselines</h4><div class="svt"><table class="tbl small">${head('', 'Median deepest pick')}${row('Current rules', cur, mr(F.cur), F.cur)}${row('No diversification (Savant top X: top lineups, no exact copies)', st(F.plain), mr(F.plain), F.plain)}${row('Your entries (what you played)', st(F.you), '')}</table></div>`;
+  h += `<h4 style="margin:12px 0 4px">Top 15 by ${esc(($('svRank').selectedOptions[0]||{}).text||meth)}</h4><div class="svt"><table class="tbl small">${head('Rule', 'Median deepest pick')}${R.slice(0, 15).map(x=>row(rt(x.c.rule)+(SV.isCurrent(x.c.rule) ? ' <b>(current)</b>' : ''), x.st, mr(x.c), x.c)).join('')}</table></div>`;
+  const one = SV.oneAtATime(F);
+  h += `<h4 style="margin:12px 0 4px">One change at a time <span class="muted tiny" style="font-weight:400">the current rules with only that one thing changed</span></h4><div class="svt"><table class="tbl small">${head('Change')}${one.map(o=>row(o.knob ? esc(LBL[o.knob])+': '+rt(o.c.rule) : 'Current rules', o.st, null, o.c)).join('')}</table></div>`;
+  if(F.skipped.length){ const by = new Map(); for(const s of F.skipped) by.set(s.why, (by.get(s.why)||0)+1); h += `<div class="tiny muted" style="margin-top:6px">Not run: ${[...by].map(([w, n])=>n+' rule'+(n===1?'':'s')+' ('+esc(w)+')').join(', ')}.</div>`; }
+  if(notes.length) h += `<div class="tiny muted" style="margin-top:6px">Left out: ${esc(notes.join(' · '))}</div>`;
+  h += `<div class="row" style="margin-top:10px"><button class="sm" id="svCopy">Copy results</button><span class="small" id="svCopyMsg"></span></div>`;
+  h += `<div class="note">More rules give luck more chances to look like skill: switch only when the top rule beats the current rules on more than half of slates and in the holdout. Payouts are estimates (the Dupe Checker model).</div>`;
+  $('svOut').innerHTML = h;
+  $('svCopy').onclick = async ()=>{ const t = exportText(), ok = await copyText(t); $('svCopyMsg').innerHTML = ok ? '<span class="good"> Copied. Paste it into the chat.</span>' : '<textarea class="exptxt" readonly>'+esc(t)+'</textarea>'; };
+}
+function exportText(){
+  const {F, items, fmt, src, site, sport} = SVF, cur = SV.stats(F.cur, F.cur.agg), L = [];
+  const line = (name, s, c) => `${name}: ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}, beat current ${s.slatesBeat}/${s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})${c && c.short ? ', short on '+c.short+' slates' : ''}`;
+  L.push(`SAVANT SCORE BACKTEST ${sport} ${fmt} ${site==='all' ? 'DK+FD' : site}, ${items.length} slates, ${contestsOf(F)} contests, ${src==='old' ? 'OLDER POOLS (Top 1% order, stand-in)' : 'Savant Score pools'}, ${F.cands.length} rules`);
+  L.push('Slates: '+items.map(it=>it.date+' '+it.site+' '+it.label).join('; '));
+  L.push(line('Current rules', cur)); L.push(line('No diversification', SV.stats(F.plain, F.cur.agg))); L.push(line('Your entries', SV.stats(F.you, F.cur.agg)));
+  for(const [m, name] of BC.METHODS){ const v = SV.verdict(F, m); L.push(''); L.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: ${v.change ? 'CHANGE' : 'KEEP'} (${v.why})${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs current ${p0(v.H.def.roi)}, ${v.H.beat}/${v.H.of}` : ''}`);
+    SV.rank(F, m).slice(0, 10).forEach((x, i)=>L.push(`${i+1}. ${line(SV.ruleText(x.c.rule, fmt), x.st, x.c)}`)); }
+  L.push(''); L.push('ONE CHANGE AT A TIME'); for(const o of SV.oneAtATime(F)) L.push(line(o.knob ? SV.ruleText(o.c.rule, fmt) : 'Current rules', o.st, o.c));
+  L.push(''); L.push('PER SLATE (ROI current / no diversification / you)');
+  for(const it of items){ const a = F.cur.agg.get(it.key), b = F.plain.agg.get(it.key), y = F.you.agg.get(it.key), r = x => x && x.cost ? p0(x.pay/x.cost-1) : '–'; L.push(`${it.date} ${it.site} ${it.label}: ${r(a)} / ${r(b)} / ${r(y)}`); }
+  return L.join('\n');
+}
+
+// slates with standings and an entries file but no Savant Score pool, most useful first: this sport and slate type,
+// most contests with standings, newest first
+let svShowAll = false;
+function svMissing(){
+  const sport = $('svSport').value, fmt = fmtNow(), out = [];
+  for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
+    if(!f.entries || f.sv_pool || !n) continue; out.push({key, r, n, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
+  return out.sort((a,b)=>(b.mine?1:0)-(a.mine?1:0) || b.n-a.n || (b.r.date > a.r.date ? 1 : -1));
+}
+function renderMiss(){
+  const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
+  $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(every slate with standings has one)';
+  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td>${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
+  $('svMiss').querySelectorAll('[data-svadd]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svadd]; pickFiles(false, async ([f])=>{ if(!f) return;
+    try{ $('svAddMsg').textContent = await Ledger.addSlateFile(x.key, 'sv_pool', f); }catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } }); });
+  const mo = $('svMore'); if(mo) mo.onclick = e=>{ e.preventDefault(); svShowAll = !svShowAll; renderMiss(); };
+}
+const pickFiles = (multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,text/csv'; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
+$('svAdd').onclick = ()=>pickFiles(true, async files=>{ if(!files.length) return;
+  try{ const r = await Ledger.addSavantPools(files, t=>{ $('svAddMsg').textContent = t; });
+    $('svAddMsg').innerHTML = `<span class="${r.bad ? 'warn' : 'good'}">${r.ok} pool${r.ok===1?'':'s'} added${r.bad ? ', '+r.bad+' not added' : ''}.</span> `+esc(r.msgs.join(' · ')); }
+  catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } });
+function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
+$('svRun').onclick = run; $('svRank').onchange = render;
+for(const id of ['svSport','svSrc','svSite']) $(id).onchange = ()=>{ svCount(); renderMiss(); };
+$('svFmt').onchange = ()=>{ renderOpts(); renderMiss(); };
+renderSports(); renderOpts(); svData(); renderMiss();
+window.addEventListener('ledger-change', ()=>{ renderSports(); svData(); svCount(); renderMiss(); });
+})();
 </script>
 <script src="js/version.js?v=1"></script>
 </body>

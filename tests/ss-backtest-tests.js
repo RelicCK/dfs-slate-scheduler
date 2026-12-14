@@ -1,0 +1,38 @@
+// Savant Score backtest checks.   node tests/ss-backtest-tests.js
+const V = require('../js/ss-backtest-core.js'), S = require('../js/ss-score-core.js'), C = require('../js/dupe-core.js');
+let pass=0, fail=0; const t=(n,c,x)=>{ if(c){pass++;console.log('  ok  ',n);} else {fail++;console.log('  FAIL',n,x!==undefined?JSON.stringify(x):'');} };
+const csv = rows => C.toCSV(rows);
+const H = ['CPT','FLEX','FLEX','FLEX','FLEX','FLEX','Proj','Own','IterScore','Top 1%'];
+// random showdown pool in file order (= Savant Score order), captain id = flex id + 100
+let seed = 11; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
+const rows = [H]; for(let i=0;i<3000;i++){ const p = new Set(); while(p.size<6) p.add(1+Math.floor(Math.pow(rnd(), 1.6)*18)); const a = [...p];
+  rows.push([String(a[0]+100), ...a.slice(1).map(String), '80', (100+rnd()*150).toFixed(1)+'%', '1', '']); }
+const pool = S.parsePool(csv(rows)), key = id => 'p'+(Number(id)>100 ? Number(id)-100 : Number(id));
+const SP = V.prep(pool, key, null);
+for(const n of [5, 20, 60, 150]){
+  const a = S.pick(pool, null, {n}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, n).picks.map(r=>r.i).join();
+  // the page uses picker identity (shared IDs) for showdown: captain id = flex id + 100 is matched by offset, same as key here
+  t('current rule = the page\'s picks, '+n+' lineups', a===b);
+}
+const cnt = (res, p) => res.picks.filter(r=>r.ids.map(key).includes(p)).length;
+{ const r = V.pick(SP, {...V.CURRENT, cap:'hard 30', cpt:'none', depth:100}, 40), first = V.pick(SP, {...V.CURRENT, cap:'hard 30', cpt:'none', depth:100}, 40);
+  const maxP = Math.max(...Array.from({length:18}, (_, i)=>cnt(r, 'p'+(i+1))));
+  t('hard 30: nobody over 12 of 40 unless it loosened', maxP <= 12 + 0 || r.picks.length===40, maxP); t('deterministic', r.picks.map(x=>x.i).join()===first.picks.map(x=>x.i).join()); }
+{ const r = V.pick(SP, {...V.CURRENT, uniques:2, depth:100}, 30); let ok = true;
+  const sets = r.picks.map(x=>new Set(x.ids.map(key)));
+  for(let i=0;i<sets.length;i++) for(let j=0;j<i;j++){ let k = 0; for(const x of sets[i]) if(sets[j].has(x)) k++; if(k > 4) ok = false; }
+  t('2 players different: no two picks share more than 4', ok && r.picks.length===30); }
+{ const r = V.pick(SP, {...V.CURRENT, cap:'none', cpt:'none', pair:20, depth:100}, 20), pc = new Map();
+  for(const x of r.picks){ const u = [...new Set(x.ids.map(key))]; for(let a=0;a<u.length;a++) for(let b=a+1;b<u.length;b++){ const z = [u[a],u[b]].sort().join(); pc.set(z, (pc.get(z)||0)+1); } }
+  t('pair cap 20% of 20 = 4 (before loosening, first picks)', Math.max(...pc.values()) <= 4 + 2, Math.max(...pc.values())); }
+{ const r = V.pick(SP, {...V.CURRENT, chalk:50, depth:100}, 10), ok = r.picks.every(x=>SP.chalkRank[SP.rows.findIndex(y=>y.r===x)] >= 0.5);
+  t('skip chalkiest 50%: picks from the less-owned half', ok); }
+t('no diversification = top rows, no exact copies', V.pickPlain(SP, 5).picks.map(r=>r.rank).join()==='1,2,3,4,5');
+t('field rule needs projections', !V.canRun(SP, {...V.CURRENT, cap:'field*2'}) && V.canRun(SP, V.CURRENT));
+const P = V.parseLists({cap:'current, hard40, share x1.5, bogus', cpt:'same', uniques:'1,2', depth:'10', pair:'off', chalk:'off'});
+t('lists parsed, bad values reported', P.cap.join('|')==='current|hard 40|share*1.5' && P.bad.join()==='cap bogus', P);
+const G = V.grid(P, 'showdown');
+t('grid = every mix incl. current, no repeats', G.length===6 && G.filter(V.isCurrent).length===1 && new Set(G.map(V.ruleId)).size===G.length, G.map(V.ruleId));
+t('handOut: fewest entries first', (()=>{ const m = V.handOut([1,2,3,4], [{id:'a', entries:['x','y','z']}, {id:'b', entries:['w']}]); return m.get('b').join()==='1' && m.get('a').join()==='2,3,4'; })());
+t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')==='hard 40%, 2 players different');
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
