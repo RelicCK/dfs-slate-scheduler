@@ -154,6 +154,9 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 .glabel .gl2{font-size:11.5px;padding-left:2px}
 #noteDlg{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card);color:var(--ink);width:min(440px,calc(100vw - 32px));box-shadow:0 10px 40px rgba(0,0,0,.25)}
 .sh-r{display:flex;align-items:center;gap:4px;flex:none}
+.dlb{flex:none;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--accent);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;text-decoration:none}
+.dlb:hover{background:var(--soft)}
+.dlb.busy{opacity:.5;pointer-events:none}
 .money{flex:none;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dk);background:color-mix(in srgb,var(--dk) 14%,transparent);border-radius:6px;padding:1px 7px;white-space:nowrap}
 #noteDlg::backdrop{background:rgba(0,0,0,.35)}
 #noteDlg .row{display:flex;justify-content:flex-end;gap:8px}
@@ -501,7 +504,7 @@ async function handleFiles(files){
       const old = slates[s.key], ck = c => c.id || (c.name||'').slice(0,60)+'|'+c.fee; // synced copies used to have no contest ID
       const byId = Object.fromEntries(old.contests.map(c=>[ck(c),c]));
       for(const c of s.contests){ delete byId[(c.name||'').slice(0,60)+'|'+c.fee]; byId[ck(c)]=c; } s.contests = Object.values(byId);
-      if(old.done) s.done = old.done; if(old.notes) s.notes = old.notes; // keep marks and notes
+      if(old.done) s.done = old.done; if(old.notes) s.notes = old.notes; if(old.dg) s.dg = old.dg; // keep marks, notes, DK draft group
     }
     slates[s.key] = s;
     rememberContests(s);
@@ -667,6 +670,70 @@ document.addEventListener('pointerdown', e=>{ const b = e.target.closest('button
   clearTimeout(lpTimer); lpTimer = setTimeout(()=>{ lpFired = true; openNote(decodeURIComponent(b.dataset.key), +b.dataset.t); }, 500); });
 for(const ev of ['pointerup','pointercancel','pointerleave']) document.addEventListener(ev, ()=>clearTimeout(lpTimer));
 document.addEventListener('contextmenu', e=>{ const b = e.target.closest('button.gtick'); if(!b) return; e.preventDefault(); clearTimeout(lpTimer); lpFired=true; openNote(decodeURIComponent(b.dataset.key), +b.dataset.t); });
+// ---------- download entries (to load a slate into SaberSim) ----------
+// DK: a link to the slate's entries CSV on DraftKings (your own tap; you must be logged in to DK in that browser).
+// The page finds the slate's DK draft group on DK's public API, from the player IDs in the entries file you added
+// (or the slate's games and start time on a device that only has the synced slate).
+// FD: FanDuel has no link for this, so it downloads the copy of the entries file you added here.
+const DL_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10"/></svg>';
+const dlTitle = s => s.site=='DK' ? 'Download this slate\'s DK entries file (for SaberSim)' : 'Download the FD entries file you added for this slate (for SaberSim)';
+const dlBtn = s => (s.site=='DK' && s.dg && window.SSStart)
+  ? `<a class="dlb" href="${SSStart.DK_ENTRIES(s.dg)}" target="_blank" rel="noopener" title="${dlTitle(s)}" aria-label="Download entries">${DL_SVG}</a>`
+  : `<button class="dlb" data-dl="${encodeURIComponent(s.key)}" title="${dlTitle(s)}" aria-label="Download entries">${DL_SVG}</button>`;
+// the entries file on this device that made this slate (newest first)
+function savedEntries(s){
+  for(const f of LS.get('entryFiles', [])){
+    try{ const rows = parseCSV(f.text.replace(/^﻿/,''));
+      const p = rows[0].includes('Entry ID') ? parseDK(rows, f.name) : rows[0].includes('entry_id') ? parseFD(rows, f.name) : null;
+      if(p && p.key===s.key) return f; }catch(e){}
+  }
+  return null;
+}
+function saveCopy(f){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([f.text], {type:'text/csv'})); a.download = f.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+}
+const dgTried = new Set();
+async function draftGroupOf(s){
+  if(s.dg || !window.SSStart) return s.dg;
+  const f = savedEntries(s);
+  const g = await SSStart.slateGroup(s, f && f.text);
+  if(g){ s.dg = g.draftGroupId; save(); }
+  return s.dg;
+}
+// look up DK draft groups for upcoming slates in the background, so the download buttons are plain links
+let dgBusy = false;
+async function findDraftGroups(){
+  if(dgBusy || !window.SSStart) return; dgBusy = true; let hit = false;
+  try{
+    const now = Date.now();
+    for(const s of Object.values(slates)){
+      if(s.site!='DK' || s.dg || dgTried.has(s.key) || !slateEvents(s).some(e=>e.t>now)) continue;
+      dgTried.add(s.key);
+      try{ if(await draftGroupOf(s)) hit = true; }catch(e){ console.warn('DK draft group lookup:', e.message); }
+    }
+  } finally { dgBusy = false; }
+  if(hit) render();
+}
+document.addEventListener('click', async ev=>{
+  const b = ev.target.closest('button.dlb'); if(!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  const s = slates[decodeURIComponent(b.dataset.dl)]; if(!s) return;
+  if(s.site=='FD'){
+    const f = savedEntries(s);
+    if(f){ saveCopy(f); log(`Downloaded ${f.name} (the FD entries file you added here). Added contests since? Download a fresh one on FanDuel.`); }
+    else { window.open(SSStart.FD_UPCOMING, '_blank', 'noopener'); log(`No FD entries file for ${slateName(s)} on this device. Opened FanDuel: download it from the slate under Upcoming.`); }
+    return;
+  }
+  const w = window.open('', '_blank'); // opened now, so the browser doesn't block it after the lookup
+  b.classList.add('busy');
+  try{
+    const dg = await draftGroupOf(s);
+    if(dg){ if(w) w.location.href = SSStart.DK_ENTRIES(dg); else location.href = SSStart.DK_ENTRIES(dg); render(); }
+    else { if(w) w.location.href = SSStart.DK_EDIT; log(`Couldn't find ${slateName(s)} on DraftKings. Opened DK Edit Entries: pick the slate there and download its CSV.`); }
+  }catch(e){ if(w) w.location.href = SSStart.DK_EDIT; log(`Couldn't reach DraftKings (${e.message}). Opened DK Edit Entries instead.`); }
+  finally{ b.classList.remove('busy'); }
+}, true);
 function render(){
   if(noteEditing) return; // don't redraw under someone typing a note
   // remember each day's money in play for the Bankroll tab (today and later; past days keep their last value)
@@ -695,7 +762,7 @@ function render(){
       ? (isNeeded(s,next.t) ? `<span class="act need">Swap needed ${when(next.t)}</span>` : `<span class="act ${next.kind}">${kindLabel(next)} ${when(next.t)}</span>`) + ` <span class="cd">${inStr(next.t-now)}</span>` + (needed.length && !isNeeded(s,next.t) ? ` <span class="needtag">swap needed later</span>` : '')
       : anyFuture ? `<span class="okdone">✓ Lineups done</span>` + (single ? ` <span class="muted">· ${kindLabel(ev[ev.length-1])} ${when(ev[ev.length-1].t)}</span>` : '')
       : `<span class="muted">All games started</span>`;
-    d.innerHTML = `<div class="slate-h"><div class="sh-title"><span class="pill ${s.site}">${s.site}</span> <strong>${s.sport}</strong> <span class="pill type">${s.type}</span> <strong>${slateDetail(s)}</strong></div><span class="sh-r">${moneyTag(s)}<button class="x" title="Remove slate" aria-label="Remove slate"><svg viewBox="0 0 16 16" width="12" height="12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></span></div>
+    d.innerHTML = `<div class="slate-h"><div class="sh-title"><span class="pill ${s.site}">${s.site}</span> <strong>${s.sport}</strong> <span class="pill type">${s.type}</span> <strong>${slateDetail(s)}</strong></div><span class="sh-r">${moneyTag(s)}${dlBtn(s)}<button class="x" title="Remove slate" aria-label="Remove slate"><svg viewBox="0 0 16 16" width="12" height="12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></span></div>
       <div class="actbar"><div>${action}</div><div class="actr">${single ? `<span class="ctl">${noteBtn(s, ev[0].t)}${doneBtn(s, ev[0].t)}</span>` : ''}</div></div>${single ? noteLine(s, ev[0].t) : ''}`;
     const t = document.createElement('table'); t.className='sched';
     t.innerHTML = '<colgroup><col class="c1"><col><col class="c3"><col class="c4"></colgroup>';
@@ -740,6 +807,7 @@ function render(){
     return hdr + `<tr class="${+t<now?'past':''} ${+t==nextT?'next':''}"><td class="t">${fmtTime(+t)}</td><td>${es.map(e=>`${+t>now?doneBtn(e.slate,e.t):'<span class="chkpad"></span>'} <span class="pill ${e.slate.site}">${e.slate.site}</span> ${e.slate.sport} ${e.slate.type} <span class="muted">${slateDetail(e.slate)}</span> <span style="white-space:nowrap"><span class="tag ${e.kind}">${kindLabel(e)}</span> ${noteBtn(e.slate,e.t)}</span>${noteLine(e.slate,e.t)}`.replace(/^(<button[^]*?<\/button>|<span class="chkpad"><\/span>) /, (m,c)=>`<div class="tle ${isDone(e.slate,e.t)?'isdone':''} ${isNeeded(e.slate,e.t)?'isneed':''}">${c}<span>`)+'</span></div>').join('')}</td></tr>`;
   }).join('');
   try{ renderDay(); }catch(e){ console.error(e); log('Day view error: '+e.message); }
+  findDraftGroups();
   tick();
 }
 
@@ -793,7 +861,7 @@ function renderDay(){
     const glow = upNext && es.some(e=>e.t==upNext && (e.kind=='first' ? !isDone(s,e.t) : isNeeded(s,e.t)));
     const lo = startedBefore ? 0 : pct(es[0].t), hi = goesOn ? 100 : pct(es[es.length-1].t);
     const ticks = es.map(e=>`<button class="gtick ${e.kind=='first'?'first':''} ${e.t<now?'past':''} ${isDone(e.slate,e.t)?'tdone':''} ${isNeeded(e.slate,e.t)?'tneed':''}" data-key="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${fmtTime(e.t)} ${kindLabel(e)}: ${e.games.join(', ')}. ${markTitle(e.slate,e.t)}. Hold (or right-click) for a note${noteOf(e.slate,e.t)?': '+esc(noteOf(e.slate,e.t)):''}">${isDone(e.slate,e.t)?'✓':isNeeded(e.slate,e.t)?'!':''}</button>${noteOf(e.slate,e.t) ? `<button class="gnote" data-note="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${esc(noteOf(e.slate,e.t))}">${NOTE_SVG}</button>` : ''}<span class="gtime" style="left:${Math.min(95,Math.max(5,pct(e.t)))}%">${fmtTime(e.t).replace(':00','').replace(' ','').toLowerCase()}</span>`).join('');
-    return `<div class="grow"><div class="glabel ${glow?'glow':''}" title="${s.site} ${s.sport} ${s.type} · ${slateDetail(s)}"><span class="gtxt"><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${s.sport} ${s.type}</span><span class="gl2 muted">${slateDetail(s)}</span></span>${moneyTag(s)}</div>
+    return `<div class="grow"><div class="glabel ${glow?'glow':''}" title="${s.site} ${s.sport} ${s.type} · ${slateDetail(s)}"><span class="gtxt"><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${s.sport} ${s.type}</span><span class="gl2 muted">${slateDetail(s)}</span></span>${moneyTag(s)}${dlBtn(s)}</div>
       <div class="gtrack">${grid}${nowLine}<div class="gbar ${s.site} ${startedBefore?'cont':''} ${goesOn?'more':''}" style="left:${lo}%;width:${Math.max(hi-lo,0.8)}%"></div>${ticks}</div></div>`;
   }).join('');
   const dayLabel = (dayKey==todayKey()?'Today, ':(dayKey==etDateKey(now+864e5)?'Tomorrow, ':'')) + fmtDay(hourMs(12));
@@ -837,7 +905,7 @@ async function unpack(b64){
 function slimSlates(){
   return Object.values(slates).map(x=>({key:x.key, site:x.site, sport:x.sport, type:x.type, date:x.date, slateId:x.slateId, addedAt:x.addedAt,
     games:x.games.map(g=>({label:g.label, away:g.away, home:g.home, ms:g.ms, src:g.src, started:g.started, teams:g.teams})),
-    contests:x.contests.map(c=>({id:c.id, name:(c.name||'').slice(0,60), fee:c.fee, entries:c.entries})), done:x.done, notes:x.notes}));
+    contests:x.contests.map(c=>({id:c.id, name:(c.name||'').slice(0,60), fee:c.fee, entries:c.entries})), done:x.done, notes:x.notes, dg:x.dg}));
 }
 function syncStatus(msg, bad){ const el=document.getElementById('syncStatus');
   // today's locks (one per slate per lock time), and how many of those are marked done
@@ -1197,7 +1265,7 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=22"></script>
 <script src="js/entry-sync.js?v=2"></script>
-<script src="js/ss-start.js?v=2"></script>
+<script src="js/ss-start.js?v=3"></script>
 <script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };
   SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3); }</script>
 <script>setTimeout(()=>{ try{ syncEntryFiles(); }catch(e){} }, 1500);</script>

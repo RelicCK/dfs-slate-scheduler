@@ -104,6 +104,43 @@ async function dkNames(ids, showdown, hint, api, now){
   return g ? await api.names(g.draftGroupId) : new Map();
 }
 
+/* DraftKings player (draftable) IDs from a DK entries file's player list: {ids, showdown} or null */
+function entriesIds(text){
+  const lines = String(text||'').replace(/^\uFEFF/,'').split(/\r?\n/);
+  const showdown = /(^|,)\s*"?CPT"?\s*(,|$)/.test(lines[0]||'');
+  let col = -1; const ids = [];
+  for(const line of lines){
+    const x = splitLine(line);
+    if(col < 0){ const j = x.findIndex((v,i)=>v==='ID' && x.includes('Name + ID')); if(j >= 0) col = j; continue; }
+    const v = (x[col]||'').trim(); if(/^\d{5,}$/.test(v)) ids.push(Number(v));
+  }
+  return ids.length >= 2 ? {ids: [...new Set(ids)], showdown} : null;
+}
+
+/* The DK draft group of a Slate Locks slate (for its entries download link).
+   s = {sport, type, games:[{label:'PHI@ORL', ms}]}; text = the slate's entries file if this device has it.
+   Player IDs pin the draft group exactly; without them the slate's games and first start time are matched. */
+async function slateGroup(s, text, api, now){
+  api = api || liveApi; now = now || Date.now();
+  const info = text ? entriesIds(text) : null;
+  if(info) return await findGroup(info, s.sport||'', api, now);
+  const showdown = /showdown/i.test(s.type||'');
+  const want = (s.games||[]).filter(g=>g.ms && !g.started).map(g=>norm(g.label)).filter(Boolean);
+  const first = Math.min(...(s.games||[]).filter(g=>g.ms && !g.started).map(g=>g.ms));
+  if(!want.length || !isFinite(first)) return null;
+  const sportOf = g => (g.contestType && g.contestType.sport) || '';
+  const cands = (await api.groups()).filter(g=>(!s.sport || sportOf(g)===s.sport) && Date.parse(g.minStartTime)===first
+    && (!(g.games||[]).length || ((g.games.length===1) === showdown)))
+    .sort((a,b)=>(/\S/.test(a.startTimeSuffix||'') && !/@/.test(a.startTimeSuffix||'') ? 1 : 0) - (/\S/.test(b.startTimeSuffix||'') && !/@/.test(b.startTimeSuffix||'') ? 1 : 0));
+  for(const g of cands){
+    try{ await api.draftables(g.draftGroupId); }catch(e){ continue; }
+    const have = new Set((api.games(g.draftGroupId)||[]).map(x=>norm((x.away||'')+'@'+(x.home||''))));
+    if(have.size===want.length && want.every(w=>have.has(w))) return g;
+  }
+  return null;
+}
+const norm = v => String(v||'').toUpperCase().replace(/\s+/g,'');
+
 /* Does an entries file belong to this start? DK: its player IDs; FD: the slate ID in the name or player IDs. */
 function entriesMatch(st, name, text){
   if(st.site==='FD') return new RegExp('(^|[^0-9])'+st.fdSlate+'([^0-9]|$)').test(name||'') || String(text||'').includes(st.fdSlate+'-');
@@ -208,7 +245,7 @@ function render(el, pickFile){
   el.querySelectorAll('.ssup').forEach(b=>b.onclick = ()=>pickFile());
 }
 
-const api = {sniff, readIds, sportHint, findGroup, dkNames, entriesMatch, label, DK_ENTRIES,
+const api = {sniff, readIds, sportHint, findGroup, dkNames, entriesMatch, entriesIds, slateGroup, label, DK_ENTRIES, DK_EDIT, FD_UPCOMING,
   add, entriesAdded, render, remove, getFile, list: load, setOnChange: f=>{ onChange = f; }};
 if(typeof module!=='undefined' && module.exports) module.exports = api;
 root.SSStart = api;
