@@ -200,7 +200,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ss-score-core.js?v=6"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=3"></script>
-<script src="js/ledger.js?v=23"></script>
+<script src="js/ledger.js?v=24"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -313,8 +313,9 @@ function saveLedger(){
   const p = F.pool, e = F.ent, pr = F.proj, ent = ENT, pool = POOL;
   lgT = setTimeout(async ()=>{
     let projText = ''; if(pr){ try{ PC.parseProjections(pr.text, x=>x); projText = pr.text; }catch(err){} } // only a file with ownership columns
-    try{ await Ledger.recordSlate({site: ent.site || 'DK', sport: PC.detectSport(p.name, pool, ent), svName: p.name, svText: p.text, entName: e.name, entText: e.text, ent, pool, projName: projText ? pr.name : '', projText});
-      if(F.pool===p) $('lgMsg').textContent = 'Pool saved on this slate in your contest ledger for the Savant Score backtest (Backtest tab).'; }
+    try{ const key = await Ledger.recordSlate({site: ent.site || 'DK', sport: PC.detectSport(p.name, pool, ent), entName: e.name, entText: e.text, ent, pool, projName: projText ? pr.name : '', projText});
+      const pl = await Ledger.placeSavant(key, new File([p.text], p.name)); // min salary 0 or default pool: told apart by the lowest lineup salary
+      if(F.pool===p) $('lgMsg').textContent = 'Pool saved on this slate in your contest ledger for the Savant Score backtest (Backtest tab)'+(pl.kind==='sv_pool0' ? ', as the min salary 0 pool.' : '.'); }
     catch(err){ if(F.pool===p) $('lgMsg').textContent = 'Contest ledger: '+err.message; }
   }, 800);
 }
