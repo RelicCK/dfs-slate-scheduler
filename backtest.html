@@ -136,14 +136,14 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row">
       <label class="small">Sport <select id="svSport"></select></label>
       <label class="small">Slate type <select id="svFmt"><option value="showdown">Showdown</option><option value="classic">Classic</option></select></label>
-      <label class="small">Pools <select id="svSrc"><option value="sv">Savant Score pools</option><option value="old">Older pools, Top 1% order (stand-in)</option></select></label>
+      <label class="small">Pools <select id="svSrc"><option value="both">Savant Score pools: min salary 0 vs default (both)</option><option value="sv">Savant Score pools (default min salary)</option><option value="sv0">Savant Score pools, min salary 0</option><option value="old">Older pools, Top 1% order (stand-in)</option></select></label>
       <label class="small">Site <select id="svSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
       <label class="small">Rank by <select id="svRank"><option value="robust">ROI without its best slate</option><option value="slates">Slates beating the current rules</option><option value="roi">Plain ROI</option></select></label>
       <button class="primary" id="svRun">Run</button>
     </div>
     <div class="small" id="svData" style="margin-top:8px"></div>
     <details class="gbox" id="svAddBox"><summary>Add Savant Score pools to saved slates <span class="muted tiny" id="svMissN"></span></summary>
-      <div class="row" style="margin-top:8px"><button class="sm primary" id="svAdd">Add pool files</button><span class="small muted">Pick any number of Sim Savant pool exports; each goes to the slate whose players it has.</span></div>
+      <div class="row" style="margin-top:8px"><button class="sm primary" id="svAdd">Add pool files</button><span class="small muted">Pick any number of Sim Savant pool exports (default and min salary 0 together is fine); each goes to the slate whose players it has, and the one with the lower lineup salaries is kept as the min salary 0 pool.</span></div>
       <div class="small" id="svAddMsg" style="margin-top:6px"></div>
       <div id="svMiss" style="margin-top:6px"></div>
     </details>
@@ -205,11 +205,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=23"></script>
+<script src="js/ledger.js?v=24"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=6"></script>
-<script src="js/ss-backtest-core.js?v=4"></script>
+<script src="js/ss-backtest-core.js?v=5"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1088,19 +1088,20 @@ window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInL
 /* ---------- Savant Score backtest (js/ss-backtest-core.js) ---------- */
 (function(){
 const SV = window.SsBacktestCore; if(!SV) return;
-const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %', order:'Pick order', fill:'When caps run out'};
+const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %', order:'Pick order', fill:'When caps run out', pool:'Pool'};
 const lsKey = fmt => 'svLists:'+fmt;
 const listsTyped = fmt => { try{ return Object.assign({}, SV.LISTS[fmt], JSON.parse(localStorage.getItem(lsKey(fmt))||'{}')); }catch(e){ return {...SV.LISTS[fmt]}; } };
 const fmtNow = () => $('svFmt').value;
 let SVF = null; // last run
 function renderOpts(){
   const fmt = fmtNow(), L = listsTyped(fmt); $('svFmtL').textContent = fmt==='classic' ? 'Classic' : 'Showdown';
-  $('svOpts').innerHTML = SV.KNOBS.filter(k=>fmt!=='classic' || k!=='cpt').map(k=>`<label class="small"${k==='cap' || k==='cpt' ? ' style="grid-column:1/-1"' : ''}>${LBL[k]}<input type="text" data-sv="${k}" value="${esc(L[k])}" style="width:100%"></label>`).join('');
+  $('svOpts').innerHTML = SV.KNOBS.filter(k=>k!=='pool' && (fmt!=='classic' || k!=='cpt')).map(k=>`<label class="small"${k==='cap' || k==='cpt' ? ' style="grid-column:1/-1"' : ''}>${LBL[k]}<input type="text" data-sv="${k}" value="${esc(L[k])}" style="width:100%"></label>`).join('');
   $('svOpts').querySelectorAll('[data-sv]').forEach(i=>i.onchange = ()=>{ const v = listsTyped(fmt); v[i.dataset.sv] = i.value; try{ localStorage.setItem(lsKey(fmt), JSON.stringify(v)); }catch(e){} svCount(); });
   svCount();
 }
+const listsFor = fmt => { const P = SV.parseLists(listsTyped(fmt)); P.pool = $('svSrc').value==='both' ? ['default','zero'] : ['default']; P.alone.pool = []; return P; };
 function svCount(){
-  const fmt = fmtNow(), P = SV.parseLists(listsTyped(fmt)), n = SV.grid(P, fmt).length, sl = svSlates().length;
+  const fmt = fmtNow(), P = listsFor(fmt), n = SV.grid(P, fmt).length, sl = svSlates().length;
   $('svSum').textContent = `(${n.toLocaleString()} rules)`;
   $('svCount').innerHTML = `${n.toLocaleString()} rules to try on ${sl} slate${sl===1?'':'s'}.`+(P.bad.length ? ` <span class="warn">Not understood: ${esc(P.bad.join(', '))}</span>` : '');
 }
@@ -1109,39 +1110,42 @@ $('svReset').onclick = ()=>{ try{ localStorage.removeItem(lsKey(fmtNow())); }cat
 function svSlates(){
   const src = $('svSrc').value, sport = $('svSport').value, fmt = fmtNow(), site = $('svSite').value, out = [];
   for(const [key, r] of Object.entries(Ledger.load().slates)){
-    const f = r.files||{}, pool = src==='sv' ? f.sv_pool : f.pool, res = Object.values(r.contests||{}).filter(c=>c.result);
-    if(!pool || !f.entries || !res.length) continue;
+    const f = r.files||{}, pool = src==='sv' || src==='both' ? f.sv_pool : src==='sv0' ? f.sv_pool0 : f.pool, res = Object.values(r.contests||{}).filter(c=>c.result);
+    if(!pool || !f.entries || !res.length || (src==='both' && !f.sv_pool0)) continue;
     if(r.sport && r.sport!==sport) continue;
     if(fmtOfRec(r)!==fmt) continue;
     if(site!=='all' && (r.site||'DK')!==site) continue;
-    out.push({key, r, res, pool});
+    out.push({key, r, res, pool, pool0: src==='both' ? f.sv_pool0 : null});
   }
   return out.sort((a,b)=>a.r.date<b.r.date?-1:a.r.date>b.r.date?1:0);
 }
 function svData(){
-  const L = Ledger.load(), all = Object.values(L.slates), sv = all.filter(r=>r.files && r.files.sv_pool), svRes = sv.filter(r=>Object.values(r.contests||{}).some(c=>c.result));
+  const L = Ledger.load(), all = Object.values(L.slates), sv = all.filter(r=>r.files && r.files.sv_pool), sv0 = all.filter(r=>r.files && r.files.sv_pool0).length, svRes = sv.filter(r=>Object.values(r.contests||{}).some(c=>c.result));
   const old = all.filter(r=>r.files && r.files.pool && r.files.entries && Object.values(r.contests||{}).some(c=>c.result));
-  $('svData').innerHTML = `Savant Score pools saved: <b>${sv.length}</b> slate${sv.length===1?'':'s'}, ${svRes.length} with standings. Older pools (sorted by Top 1%) with standings: ${old.length}. `+
+  $('svData').innerHTML = `Savant Score pools saved: <b>${sv.length}</b> slate${sv.length===1?'':'s'}, ${svRes.length} with standings. Min salary 0 pools: ${sv0}. Older pools (sorted by Top 1%) with standings: ${old.length}. `+
     `<span class="muted">The Savant Score Picker saves its pool on the slate when it has your entries file; for older slates, use "Add Savant Score pools to saved slates" below. The older pools rank by Top 1%, not Savant Score, so their results only show how the diversification rules behave and stay separate.</span>`;
 }
 const tick = () => new Promise(r=>setTimeout(r, 0));
 const p0 = v => v==null || !isFinite(v) ? '–' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
 async function run(){
-  const fmt = fmtNow(), sport = $('svSport').value, src = $('svSrc').value, list = svSlates(), P = SV.parseLists(listsTyped(fmt)), rules = SV.grid(P, fmt);
+  const fmt = fmtNow(), sport = $('svSport').value, src = $('svSrc').value, list = svSlates(), P = listsFor(fmt), rules = SV.grid(P, fmt);
   const say = (t, f) => { $('svMsg').innerHTML = t; if(f!=null){ $('svProg').hidden = false; $('svProg').firstChild.style.width = Math.round(f*100)+'%'; } };
-  if(!list.length){ say(`<span class="warn">No ${esc(sport)} ${fmt} slates with ${src==='sv' ? 'a Savant Score pool' : 'an older pool'}, your entries file and standings yet.</span>`); return; }
+  if(!list.length){ say(`<span class="warn">No ${esc(sport)} ${fmt} slates with ${src==='both' ? 'both Savant Score pools (min salary 0 and default)' : src==='old' ? 'an older pool' : 'that Savant Score pool'}, your entries file and standings yet.</span>`); return; }
   $('svRun').disabled = true; $('svOut').innerHTML = ''; SVF = null;
   try{
     const items = [], notes = [];
-    for(let i=0;i<list.length;i++){ const {key, r, res, pool} = list[i];
+    for(let i=0;i<list.length;i++){ const {key, r, res, pool, pool0} = list[i];
       say(`Loading slate ${i+1} of ${list.length}: ${esc(r.date+' '+(r.site||'')+' '+r.label)}…`, i/list.length*0.15); await tick();
       try{
         const ck = 'sv|'+pool.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '');
         if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : ''}));
         const it = prepCache.get(ck); if(it.skip){ notes.push(`${r.date} ${r.label}: ${it.skip}`); continue; }
+        let Z = null; if(pool0){ const k0 = 'sv|'+pool0.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '');
+          if(!prepCache.has(k0)) prepCache.set(k0, SV.prepareItem({poolText: await text(pool0), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : ''}));
+          Z = prepCache.get(k0); if(Z.skip){ notes.push(`${r.date} ${r.label} (min salary 0 pool): ${Z.skip}`); continue; } }
         if((it.S.sd ? 'showdown' : 'classic')!==fmt) continue;
         const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: ${err.message}`); } }
-        if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, cs, recs: Object.values(r.contests||{})});
+        if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, Z: Z ? {S: Z.S, slate: Z.slate} : null, cs, recs: Object.values(r.contests||{})});
       }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
     }
     if(!items.length){ say('<span class="warn">None of those slates could be read.</span> '+esc(notes.join(' · '))); return; }
@@ -1160,11 +1164,15 @@ function render(){
   const row = (name, s, extra, c) => `<tr><td>${name}</td><td class="nw">${c && c.short!=null ? c.short : '–'}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesOf ? s.slatesBeat+' / '+s.slatesOf : '–'}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>${extra==null ? '' : '<td class="nw">'+extra+'</td>'}</tr>`;
   const head = (first, extra) => `<tr><th>${first}</th><th title="Slates where the rule couldn't fill all your entries (caps that never loosen)">Slates short</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
   const mr = c => { const m = c.rows.map(x=>x.maxRank).filter(Boolean); if(!m.length) return '–'; const u = [...new Set(c.rows.map(x=>x.slate+'|'+x.maxRank))].map(x=>+x.split('|').pop()).sort((a,b)=>a-b); return u[Math.floor((u.length-1)/2)].toLocaleString(); };
-  let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(SVF.sport)} ${fmt} slate${items.length===1?'':'s'}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does. ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : 'Savant Score pools.'} Every slate counts once, whatever its fees (contests on one slate move together).</div>`;
+  let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(SVF.sport)} ${fmt} slate${items.length===1?'':'s'}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does. ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).</div>`;
   h += `<h4 style="margin:12px 0 4px">Verdict</h4>`;
   for(const [m, name] of BC.METHODS){ const v = SV.verdict(F, m), top = v.top;
     h += `<div class="small" style="margin-bottom:4px"><b>${esc(name.replace('contest','slate').replace('defaults','current rules'))}:</b> ${!top ? '–' : SV.isCurrent(top.c.rule) ? 'the current rules rank first. <b>Keep them.</b>' : `top rule ${rt(top.c.rule)} (${p0(top.st.roi)} vs current ${p0(cur.roi)}). ${v.change ? '<b class="pos">Worth a change</b>: ' : '<b>Keep the current rules</b>: it '}${esc(v.why)}.`} ${v.H && v.H.roi!=null ? `<span class="muted">Holdout (choose on the other slates, score on the left-out one): ${p0(v.H.roi)} vs current ${p0(v.H.def.roi)}, beat it on ${v.H.beat} of ${v.H.of} slates.</span>` : ''}</div>`; }
-  h += `<h4 style="margin:12px 0 4px">Baselines</h4><div class="svt"><table class="tbl small">${head('', 'Median deepest pick')}${row('Current rules', cur, mr(F.cur), F.cur)}${row('No diversification (Savant top X: top lineups, no exact copies)', st(F.plain), mr(F.plain), F.plain)}${row('Your entries (what you played)', st(F.you), '')}</table></div>`;
+  const PCmp = SV.poolCompare(F, meth);
+  if(PCmp){ const b = PCmp.bestDef, z = PCmp.bestZero, c = PCmp.cur;
+    h += `<h4 style="margin:12px 0 4px">Min salary 0 vs default pool</h4><div class="small">Every rule ran on both pools of the same ${items.length} slates. The min salary 0 pool had the higher ROI per slate with <b>${PCmp.zeroWins} of ${PCmp.n}</b> rules, and beat the default pool on more than half of slates with <b>${PCmp.zeroMajority} of ${PCmp.n}</b>.${c ? ` Your current rules: default ${p0(c.sd.roi)}, min salary 0 ${p0(c.sz.roi)} (min salary 0 better on ${c.w} of ${c.of} slates).` : ''}</div>`;
+    h += `<div class="svt"><table class="tbl small">${head('Best rule on each pool', 'Median deepest pick')}${b ? row('Default: '+rt(b.c.rule), b.st, mr(b.c), b.c) : ''}${z ? row('Min salary 0: '+rt(z.c.rule), z.st, mr(z.c), z.c) : ''}</table></div>`; }
+  h += `<h4 style="margin:12px 0 4px">Baselines</h4><div class="svt"><table class="tbl small">${head('', 'Median deepest pick')}${row('Current rules', cur, mr(F.cur), F.cur)}${row('No diversification (Savant top X: top lineups, no exact copies)', st(F.plain), mr(F.plain), F.plain)}${F.plain0 ? row('No diversification, min salary 0 pool', st(F.plain0), mr(F.plain0), F.plain0) : ''}${row('Your entries (what you played)', st(F.you), '')}</table></div>`;
   h += `<h4 style="margin:12px 0 4px">Top 15 by ${esc(($('svRank').selectedOptions[0]||{}).text||meth)}</h4><div class="svt"><table class="tbl small">${head('Rule', 'Median deepest pick')}${R.slice(0, 15).map(x=>row(rt(x.c.rule)+(SV.isCurrent(x.c.rule) ? ' <b>(current)</b>' : ''), x.st, mr(x.c), x.c)).join('')}</table></div>`;
   const one = SV.oneAtATime(F);
   h += `<h4 style="margin:12px 0 4px">One change at a time <span class="muted tiny" style="font-weight:400">the current rules with only that one thing changed</span></h4><div class="svt"><table class="tbl small">${head('Change')}${one.map(o=>row(o.knob ? esc(LBL[o.knob])+': '+rt(o.c.rule) : 'Current rules', o.st, null, o.c)).join('')}</table></div>`;
@@ -1178,8 +1186,10 @@ function render(){
 function exportText(){
   const {F, items, fmt, src, site, sport} = SVF, cur = SV.stats(F.cur, F.cur.agg), L = [];
   const line = (name, s, c) => `${name}: ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}, beat current ${s.slatesBeat}/${s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})${c && c.short ? ', short on '+c.short+' slates' : ''}`;
-  L.push(`SAVANT SCORE BACKTEST ${sport} ${fmt} ${site==='all' ? 'DK+FD' : site}, ${items.length} slates, ${contestsOf(F)} contests, ${src==='old' ? 'OLDER POOLS (Top 1% order, stand-in)' : 'Savant Score pools'}, ${F.cands.length} rules`);
+  L.push(`SAVANT SCORE BACKTEST ${sport} ${fmt} ${site==='all' ? 'DK+FD' : site}, ${items.length} slates, ${contestsOf(F)} contests, ${src==='old' ? 'OLDER POOLS (Top 1% order, stand-in)' : src==='both' ? 'Savant Score pools, BOTH min salary 0 and default' : src==='sv0' ? 'Savant Score pools, MIN SALARY 0' : 'Savant Score pools, default min salary'}, ${F.cands.length} rules`);
   L.push('Slates: '+items.map(it=>it.date+' '+it.site+' '+it.label).join('; '));
+  const PC2 = SV.poolCompare(F, 'robust');
+  if(PC2){ L.push(`MIN SALARY 0 vs DEFAULT: min-0 higher ROI/slate in ${PC2.zeroWins}/${PC2.n} rules, beats default on >half of slates in ${PC2.zeroMajority}/${PC2.n}`+(PC2.cur ? `; current rules default ${p0(PC2.cur.sd.roi)} vs min-0 ${p0(PC2.cur.sz.roi)} (min-0 better ${PC2.cur.w}/${PC2.cur.of} slates)` : '')); if(F.plain0) L.push(line('No diversification, min salary 0', SV.stats(F.plain0, F.cur.agg), F.plain0)); }
   L.push(line('Current rules', cur)); L.push(line('No diversification', SV.stats(F.plain, F.cur.agg))); L.push(line('Your entries', SV.stats(F.you, F.cur.agg)));
   for(const [m, name] of BC.METHODS){ const v = SV.verdict(F, m); L.push(''); L.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: ${v.change ? 'CHANGE' : 'KEEP'} (${v.why})${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs current ${p0(v.H.def.roi)}, ${v.H.beat}/${v.H.of}` : ''}`);
     SV.rank(F, m).slice(0, 10).forEach((x, i)=>L.push(`${i+1}. ${line(SV.ruleText(x.c.rule, fmt), x.st, x.c)}`)); }
@@ -1195,15 +1205,15 @@ let svShowAll = false;
 function svMissing(){
   const sport = $('svSport').value, fmt = fmtNow(), out = [];
   for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
-    if(!f.entries || f.sv_pool || !n) continue; out.push({key, r, n, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
+    if(!f.entries || (f.sv_pool && f.sv_pool0) || !n) continue; out.push({key, r, n, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
   return out.sort((a,b)=>(b.mine?1:0)-(a.mine?1:0) || b.n-a.n || (b.r.date > a.r.date ? 1 : -1));
 }
 function renderMiss(){
   const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
   $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(every slate with standings has one)';
-  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td>${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
+  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td>${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny muted">${x.r.files.sv_pool ? 'has one, needs the other' : 'needs both'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
   $('svMiss').querySelectorAll('[data-svadd]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svadd]; pickFiles(false, async ([f])=>{ if(!f) return;
-    try{ $('svAddMsg').textContent = await Ledger.addSlateFile(x.key, 'sv_pool', f); }catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } }); });
+    try{ $('svAddMsg').textContent = (await Ledger.placeSavant(x.key, f)).msg; }catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } }); });
   const mo = $('svMore'); if(mo) mo.onclick = e=>{ e.preventDefault(); svShowAll = !svShowAll; renderMiss(); };
 }
 const pickFiles = (multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,text/csv'; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
