@@ -24,7 +24,7 @@ const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
 const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
 /* (a pool without the column is ranked by file order, see parsePool) */
-const DEFAULTS = {tol: 5, minCap: 5, uniques: 1, lowFirst: false, depth: 25, classicCap: 0}; // classicCap 0 = auto (avg of the top 3 pool shares)
+const DEFAULTS = {tol: 5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0}; // classicCap 0 = auto (avg of the top 3 pool shares)
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
@@ -112,14 +112,19 @@ function pick(pool, ent, opt){
   const limit = (share, t) => capCount(N, share, t, classic, mc);
   const sig = r => (pool.capIdx===0 ? key(r.ids[0])+'|' : '')+r.ids.slice(pool.capIdx===0 ? 1 : 0).map(key).sort().join(',');
   const base = classic ? cap : o.tol;
-  const tols = [base, ...LOOSEN.map(x=>x===Infinity ? Infinity : base + x)];
+  const D = o.depth > 0 && o.depth < 100 ? o.depth : 100;
+  /* Loosen before digging: the walk first stays in the pool's top half-depth (default 5%) while the tolerance loosens
+     +5, +10; only then the full depth (default 10%) with +10, +20, +40; the last step (no limit) may go anywhere.
+     BUF@GB Dec 13, 44 picks: one 25% depth at tolerance 5 took ranks 1,568 and 2,291 (salary 44,800) before loosening;
+     this way max rank 486 with the same biggest overs. 34 saved pools, 44 picks: median max rank 1,267 -> 493. */
+  const sched = [[0, D/2], [5, D/2], [10, D/2], [10, D], [20, D], [40, D]].map(([x, d])=>({t: base + x, d}));
+  if(D >= 100) sched.splice(0, 3, {t: base, d: 100}, {t: base + 5, d: 100});
+  sched.push({t: Infinity, d: 100});
   let tolUsed = base;
-  for(const t of tols){
+  for(const {t, d} of sched){
     if(picks.length >= N) break;
     const before = picks.length; tolUsed = t;
-    // depth: only the pool's top X% by Savant Score until the last step (no limit), so the caps loosen before the walk
-    // reaches weak lineups (LAC@LV Dec 13, 150 picks: tolerance 5 took a rank 9,998 lineup)
-    const deep = t===Infinity || !(o.depth > 0 && o.depth < 100) ? sorted.length : Math.max(N, Math.ceil(sorted.length*o.depth/100));
+    const deep = d >= 100 ? sorted.length : Math.max(N, Math.ceil(sorted.length*d/100));
     for(let q=0; q<deep; q++){ const r = sorted[q];
       if(picks.length >= N) break;
       if(taken.has(r.i) || isNaN(r.score)) continue;
@@ -134,7 +139,7 @@ function pick(pool, ent, opt){
       for(const k of ks) plC.set(k, (plC.get(k)||0)+1);
       if(c!==null) cpC.set(c, (cpC.get(c)||0)+1);
     }
-    steps.push({tol: t, picked: picks.length - before});
+    steps.push({tol: t, depth: d, picked: picks.length - before});
   }
   return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100};
 }
