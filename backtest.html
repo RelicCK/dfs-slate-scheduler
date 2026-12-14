@@ -205,7 +205,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=24"></script>
+<script src="js/ledger.js?v=25"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=6"></script>
@@ -1212,15 +1212,20 @@ function renderMiss(){
   const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
   $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(every slate with standings has one)';
   $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td>${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny muted">${x.r.files.sv_pool ? 'has one, needs the other' : 'needs both'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
-  $('svMiss').querySelectorAll('[data-svadd]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svadd]; pickFiles(false, async ([f])=>{ if(!f) return;
-    try{ $('svAddMsg').textContent = (await Ledger.placeSavant(x.key, f)).msg; }catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } }); });
+  $('svMiss').querySelectorAll('[data-svadd]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svadd]; pickFiles(true, async files=>{ if(!files.length) return; const out = []; let bad = false;
+    for(const f of files){ try{ out.push((await Ledger.placeSavant(x.key, f)).msg); }catch(err){ out.push(f.name+': '+err.message); bad = true; } } // both pools at once: told apart by lowest salary
+    $('svAddMsg').innerHTML = '<span class="'+(bad ? 'warn' : 'good')+'">'+esc(out.join(' · '))+'</span>'; }); });
   const mo = $('svMore'); if(mo) mo.onclick = e=>{ e.preventDefault(); svShowAll = !svShowAll; renderMiss(); };
 }
 const pickFiles = (multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,text/csv'; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
-$('svAdd').onclick = ()=>pickFiles(true, async files=>{ if(!files.length) return;
+async function svAddMany(files){ if(!files.length) return;
   try{ const r = await Ledger.addSavantPools(files, t=>{ $('svAddMsg').textContent = t; });
     $('svAddMsg').innerHTML = `<span class="${r.bad ? 'warn' : 'good'}">${r.ok} pool${r.ok===1?'':'s'} added${r.bad ? ', '+r.bad+' not added' : ''}.</span> `+esc(r.msgs.join(' · ')); }
-  catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } });
+  catch(err){ $('svAddMsg').innerHTML = '<span class="warn">'+esc(err.message)+'</span>'; } }
+// drop any number of pool files on the section (computer)
+$('svAddBox').addEventListener('dragover', e=>{ e.preventDefault(); });
+$('svAddBox').addEventListener('drop', e=>{ e.preventDefault(); $('svAddBox').open = true; svAddMany([...(e.dataTransfer.files||[])]); });
+$('svAdd').onclick = ()=>pickFiles(true, svAddMany);
 function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
 $('svRun').onclick = run; $('svRank').onchange = render;
 for(const id of ['svSport','svSrc','svSite']) $(id).onchange = ()=>{ svCount(); renderMiss(); };
