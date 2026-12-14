@@ -178,7 +178,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Savant Score order <select id="oOrd"><option value="hi">Highest first</option><option value="lo">Lowest first</option></select></label>
       <button class="sm" id="oReset">Defaults</button>
     </div>
-    <div class="note">Walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure plus the tolerance (a player in 30% of the pool, tolerance 5: at most 35% of your picks). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. With few lineups, a player may always reach his pool share rounded up (in 82% of the pool, 3 lineups: all 3), and the classic cap rounds to the nearest lineup (60% of 3 = 2). Showdown captains get their own limit from their captain share of the pool. <b>Classic pools</b> (no captain): tolerance and min cap aren't used; every player gets the same cap, the average pool exposure of the pool's 3 most-exposed players (shown in the box; type a number to change it for this pool, clear it for auto). Only the pool's top 25% (by Savant Score) is used at first; when that runs out before you have enough lineups, the tolerance loosens (+5, +10, +20, +40 points) and the walk starts again from the top, and only the last step (no limit) may go deeper. If the file has no Savant Score column (Sim Savant's export leaves it out), the file is taken as already sorted by Savant Score, best first, so row order is the ranking. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
+    <div class="note">Walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure plus the tolerance (a player in 30% of the pool, tolerance 5: at most 35% of your picks). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. With few lineups, a player may always reach his pool share rounded up (in 82% of the pool, 3 lineups: all 3), and the classic cap rounds to the nearest lineup (60% of 3 = 2). Showdown captains get their own limit from their captain share of the pool. <b>Classic pools</b> (no captain): tolerance and min cap aren't used; every player gets the same cap, the average pool exposure of the pool's 3 most-exposed players (shown in the box; type a number to change it for this pool, clear it for auto). Loosen before digging: the walk first uses only the pool's top half of "Use the pool's top %" (default 10%, so the top 5%) while the tolerance loosens +5 and +10 points; then the full top 10% with +10, +20, +40; only the last step (no limit) may go deeper. Each step starts again from the top. If the file has no Savant Score column (Sim Savant's export leaves it out), the file is taken as already sorted by Savant Score, best first, so row order is the ranking. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
   </section>
 
   <section class="card">
@@ -196,7 +196,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/ss-score-core.js?v=5"></script>
+<script src="js/ss-score-core.js?v=6"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=2"></script>
 <script>
@@ -204,11 +204,13 @@ const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const F = {pool:null, ent:null}; let POOL = null, ENT = null, RES = null, entLook = '';
 const OPT_KEY = 'ssScoreOpts';
-const loadOpt = () => { try{ return Object.assign({}, SS.DEFAULTS, {n: 20}, JSON.parse(localStorage.getItem(OPT_KEY)||'{}')); }catch(e){ return Object.assign({}, SS.DEFAULTS, {n: 20}); } };
+const loadOpt = () => { try{ const v = JSON.parse(localStorage.getItem(OPT_KEY)||'{}');
+  if(v.dv!==2){ if(v.depth===25) v.depth = SS.DEFAULTS.depth; v.dv = 2; try{ localStorage.setItem(OPT_KEY, JSON.stringify(v)); }catch(e){} } // old default 25% -> 10% (Dec 14)
+  return Object.assign({}, SS.DEFAULTS, {n: 20}, v); }catch(e){ return Object.assign({}, SS.DEFAULTS, {n: 20}); } };
 function showOpt(){ const o = loadOpt(); $('oN').value = o.n; $('oTol').value = o.tol; $('oMin').value = o.minCap; $('oDepth').value = o.depth; $('oUni').value = String(o.uniques); $('oOrd').value = o.lowFirst ? 'lo' : 'hi'; }
 function readOpt(){ return {classicCap: Math.max(0, Math.min(100, Number($('oCap').value)||0)), n: Math.max(1, Math.floor(Number($('oN').value)||20)), tol: Math.max(0, Number($('oTol').value)||0), minCap: Math.max(0, Number($('oMin').value)||0), depth: Math.min(100, Math.max(1, Number($('oDepth').value)||100)), uniques: Number($('oUni').value)||1, lowFirst: $('oOrd').value==='lo'}; }
 $('oCap').onchange = ()=>run(); // classic cap override: this pool only, not saved
-for(const id of ['oN','oTol','oMin','oDepth','oUni','oOrd']) $(id).onchange = ()=>{ const o = readOpt(); delete o.classicCap; if(ENT) o.n = loadOpt().n; try{ localStorage.setItem(OPT_KEY, JSON.stringify(o)); }catch(e){} run(); };
+for(const id of ['oN','oTol','oMin','oDepth','oUni','oOrd']) $(id).onchange = ()=>{ const o = readOpt(); delete o.classicCap; o.dv = 2; if(ENT) o.n = loadOpt().n; try{ localStorage.setItem(OPT_KEY, JSON.stringify(o)); }catch(e){} run(); };
 $('oReset').onclick = ()=>{ $('oCap').value = ''; try{ localStorage.setItem(OPT_KEY, JSON.stringify(Object.assign({}, SS.DEFAULTS, {n: loadOpt().n}))); }catch(e){} showOpt(); run(); };
 
 const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result)); r.onerror = ()=>bad(r.error); r.readAsText(f); });
@@ -317,8 +319,8 @@ function run(){
   const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
   if(cl){ const top = SS.exposure(POOL, nameEnt(), RES).slice(0, 3);
     h += `<div class="steps">Every player capped at <b>${pct(RES.cap)}</b> of your picks (at most ${SS.capCount(RES.n, 0, RES.cap, true)} of ${RES.n})${RES.cap!==RES.autoCap ? ` (your number; auto would be ${pct(RES.autoCap)})` : ''}. Auto = average pool exposure of the top 3: ${top.map(r=>esc(r.name)+' '+pct(r.pool)).join(', ')}.</div>`; }
-  const tl = s => cl ? (s.tol===Infinity ? 'no limit' : 'cap '+pct(s.tol)) : (s.tol===Infinity ? 'no limit' : s.tol+' points');
-  h += `<div class="steps">${loos.length ? `<span class="warn">${cl ? 'Cap '+pct(RES.steps[0].tol) : 'Tolerance '+RES.steps[0].tol+' points'} ran out at ${RES.steps[0].picked} picks</span>${o.depth<100 ? ` (within the pool's top ${o.depth}%)` : ''}, so it loosened: ${loos.map(s=>`${s.picked} more at ${tl(s)}`).join(', ')}.` : `All ${P.length} picks within the ${cl ? pct(RES.steps[0].tol)+' cap' : RES.steps[0].tol+'-point tolerance'}.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short (try fewer players different).</span>` : ''}</div>`;
+  const tl = s => (cl ? (s.tol===Infinity ? 'no limit' : 'cap '+pct(s.tol)) : (s.tol===Infinity ? 'no limit' : s.tol+' points'))+(s.tol!==Infinity && s.depth<100 ? ` (top ${s.depth}%)` : '');
+  h += `<div class="steps">${loos.length ? `<span class="warn">${cl ? 'Cap '+pct(RES.steps[0].tol) : 'Tolerance '+RES.steps[0].tol+' points'} ran out at ${RES.steps[0].picked} picks</span>${RES.steps[0].depth<100 ? ` (within the pool's top ${RES.steps[0].depth}%)` : ''}, so it loosened: ${loos.map(s=>`${s.picked} more at ${tl(s)}`).join(', ')}.` : `All ${P.length} picks within the ${cl ? pct(RES.steps[0].tol)+' cap' : RES.steps[0].tol+'-point tolerance'}.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short (try fewer players different).</span>` : ''}</div>`;
   h += `<details style="margin-top:8px" id="pkD"${PK.open ? ' open' : ''}><summary class="small">Show the ${P.length} picks</summary><div id="pkT" style="margin-top:6px"></div></details>`;
   $('out').innerHTML = h;
   $('pkD').ontoggle = ()=>{ PK.open = $('pkD').open; }; renderPicks();

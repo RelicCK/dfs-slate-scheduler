@@ -74,4 +74,9 @@ for(const n of [1,2,3,5,8,10]){ const sr = S.pick(bp, null, {n, tol:5, minCap:5}
   t('small N='+n+': showdown + classic fill all picks from the pool top', sr.picks.length===n && cr.picks.length===n && Math.max(...sr.picks.map(x=>x.rank)) < 2500 && Math.max(...cr.picks.map(x=>x.rank)) <= 50, [sr.steps, cr.steps]); }
 t('classic flat cap rounds to the nearest lineup at small N: 60% of 3 = 2', S.capCount(3, 0, 60, true)===2 && S.capCount(10, 0, 83.3, true)===8 && S.capCount(1, 0, 10, true)===1);
 t('showdown cap >= pool share rounded up, unchanged at 150', S.capCount(3, .82, 5, false, .05)===3 && S.capCount(150, .3, 5, false, .05)===52);
+{ const r = S.pick(bp, null, {n:150, tol:0, minCap:0, uniques:3}), half = Math.ceil(bp.rows.length*0.05), full = Math.ceil(bp.rows.length*0.10);
+  const fin = r.steps.filter(x=>x.tol!==Infinity);
+  t('loosen before digging: top 5% for +0/+5/+10, then top 10%', fin.slice(0,3).every(x=>x.depth===5) && fin.slice(3).every(x=>x.depth===10) && fin.every((x, i)=>x.tol===[0,5,10,10,20,40][i]), r.steps);
+  let cnt = 0, ok = true; for(const x of r.steps){ const lim = x.depth>=100 ? Infinity : Math.ceil(bp.rows.length*x.depth/100); const part = r.picks.slice(cnt, cnt+x.picked); if(part.some(q=>q.rank>Math.max(lim, 150))) ok = false; cnt += x.picked; }
+  t('every pick within its step depth', ok, r.steps); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
