@@ -61,9 +61,9 @@ for(let i=0;i<10000;i++){ const p = new Set(); while(p.size<6) p.add(1+Math.floo
   const pm = S.parsePool(csv(mp)), a = S.pick(pm, null, {n:100, tol:0, minCap:0}), b = S.pick(pm, null, {n:100, tol:0, minCap:5});
   t('min cap 5%: captain 1 (50% of pool) still capped at 50 of 100; min cap raises a 1% player to up to 5', a.steps[0].picked===b.steps[0].picked || b.steps[0].picked>=a.steps[0].picked, [a.steps, b.steps]); }
 { const dp = S.parsePool(csv([H, ...Array.from({length:100}, (_, i)=>L(i>=50 && i%2 ? 2 : 1, [10+i, 200+i, 300+i, 400+i, 500+i], 1000-i))]));
-  const d = S.pick(dp, null, {n:10, tol:0, minCap:0, depth:20}), mx = Math.max(...d.picks.map(x=>x.rank));
+  const d = S.pick(dp, null, {n:10, tol:0, mult:1, minCap:0, depth:20}), mx = Math.max(...d.picks.map(x=>x.rank));
   t('depth 20%: captains loosen before the walk goes past the top 20 lineups', d.picks.length===10 && mx<=20 && d.steps.length>1, [mx, d.steps]); }
-const bp = S.parsePool(csv(big)); const t0 = Date.now(); const br = S.pick(bp, null, {n:150, tol:3, minCap:0, uniques:2});
+const bp = S.parsePool(csv(big)); const t0 = Date.now(); const br = S.pick(bp, null, {n:150, tol:3, mult:1, minCap:0, uniques:2});
 const bx = S.exposure(bp, null, br), worst = Math.max(...bx.map(x=>x.diff));
 t('10,000 lineups, 150 picks in < 2 s, max over pool share <= tol (rounding)', br.picks.length===150 && Date.now()-t0 < 2000 && worst <= 3 + 1e-9, {ms: Date.now()-t0, worst, steps: br.steps});
 t('exposure rows carry the cap in use: no player or captain above it', bx.every(x=>x.cap!=null && x.picks <= x.cap + 1e-9 && x.picksCpt <= x.capCpt + 1e-9), bx.slice(0,3));
@@ -79,4 +79,8 @@ t('showdown cap >= pool share rounded up, unchanged at 150', S.capCount(3, .82, 
   t('loosen before digging: top 5% for +0/+5/+10, then top 10%', fin.slice(0,3).every(x=>x.depth===5) && fin.slice(3).every(x=>x.depth===10) && fin.every((x, i)=>x.tol===[0,5,10,10,20,40][i]), r.steps);
   let cnt = 0, ok = true; for(const x of r.steps){ const lim = x.depth>=100 ? Infinity : Math.ceil(bp.rows.length*x.depth/100); const part = r.picks.slice(cnt, cnt+x.picked); if(part.some(q=>q.rank>Math.max(lim, 150))) ok = false; cnt += x.picked; }
   t('every pick within its step depth', ok, r.steps); }
+// Dec 14 default: showdown cap = pool share x1.5 (no added points), min cap 5%
+t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)', S.DEFAULTS.mult===1.5 && S.DEFAULTS.tol===0 && S.capCount(20, .3, 0, false, .05, 1.5)===9 && S.capCount(20, .02, 0, false, .05, 1.5)===1 && S.capCount(20, .3, 5, false, .05)===7);
+{ const r = S.pick(bp, null, {n:150, minCap:0, uniques:1}); const E = S.exposure(bp, null, r);
+  t('default pick reports mult 1.5', r.mult===1.5 && r.picks.length===150, {mult: r.mult}); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
