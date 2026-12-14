@@ -671,14 +671,14 @@ document.addEventListener('pointerdown', e=>{ const b = e.target.closest('button
 for(const ev of ['pointerup','pointercancel','pointerleave']) document.addEventListener(ev, ()=>clearTimeout(lpTimer));
 document.addEventListener('contextmenu', e=>{ const b = e.target.closest('button.gtick'); if(!b) return; e.preventDefault(); clearTimeout(lpTimer); lpFired=true; openNote(decodeURIComponent(b.dataset.key), +b.dataset.t); });
 // ---------- download entries (to load a slate into SaberSim) ----------
-// DK: a link to the slate's entries CSV on DraftKings (your own tap; you must be logged in to DK in that browser).
+// DK: a same-tab link to the slate's entries CSV (DK sends it as a download, so the page stays put; no blank tab) on DraftKings (your own tap; you must be logged in to DK in that browser).
 // The page finds the slate's DK draft group on DK's public API, from the player IDs in the entries file you added
 // (or the slate's games and start time on a device that only has the synced slate).
 // FD: FanDuel has no link for this, so it downloads the copy of the entries file you added here.
 const DL_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10"/></svg>';
 const dlTitle = s => s.site=='DK' ? 'Download this slate\'s DK entries file (for SaberSim)' : 'Download the FD entries file you added for this slate (for SaberSim)';
 const dlBtn = s => (s.site=='DK' && s.dg && window.SSStart)
-  ? `<a class="dlb" href="${SSStart.DK_ENTRIES(s.dg)}" target="_blank" rel="noopener" title="${dlTitle(s)}" aria-label="Download entries">${DL_SVG}</a>`
+  ? `<a class="dlb" href="${SSStart.DK_ENTRIES(s.dg)}" title="${dlTitle(s)}" aria-label="Download entries">${DL_SVG}</a>`
   : `<button class="dlb" data-dl="${encodeURIComponent(s.key)}" title="${dlTitle(s)}" aria-label="Download entries">${DL_SVG}</button>`;
 // the entries file on this device that made this slate (newest first)
 function savedEntries(s){
@@ -725,13 +725,12 @@ document.addEventListener('click', async ev=>{
     else { window.open(SSStart.FD_UPCOMING, '_blank', 'noopener'); log(`No FD entries file for ${slateName(s)} on this device. Opened FanDuel: download it from the slate under Upcoming.`); }
     return;
   }
-  const w = window.open('', '_blank'); // opened now, so the browser doesn't block it after the lookup
   b.classList.add('busy');
   try{
     const dg = await draftGroupOf(s);
-    if(dg){ if(w) w.location.href = SSStart.DK_ENTRIES(dg); else location.href = SSStart.DK_ENTRIES(dg); render(); }
-    else { if(w) w.location.href = SSStart.DK_EDIT; log(`Couldn't find ${slateName(s)} on DraftKings. Opened DK Edit Entries: pick the slate there and download its CSV.`); }
-  }catch(e){ if(w) w.location.href = SSStart.DK_EDIT; log(`Couldn't reach DraftKings (${e.message}). Opened DK Edit Entries instead.`); }
+    if(dg){ location.href = SSStart.DK_ENTRIES(dg); render(); } // a download: this page stays open
+    else log(`Couldn't find ${slateName(s)} on DraftKings yet. Download it from DK Edit Entries: ${SSStart.DK_EDIT}`);
+  }catch(e){ log(`Couldn't reach DraftKings (${e.message}). Download it from DK Edit Entries: ${SSStart.DK_EDIT}`); }
   finally{ b.classList.remove('busy'); }
 }, true);
 function render(){
