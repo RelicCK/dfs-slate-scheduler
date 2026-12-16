@@ -142,6 +142,9 @@ th.srt{cursor:pointer;user-select:none}
 .pt tfoot td.st{background:var(--card)}
 .pt td.lead{font-weight:600}
 [hidden]{display:none!important}
+/* column groups: a darker line where each set of columns starts, group labels above */
+th.gs,td.gs{border-left:2px solid color-mix(in srgb,var(--muted) 45%,var(--line))}
+tr.gh th{position:static;text-align:center;color:var(--ink);box-shadow:none;border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -368,7 +371,7 @@ function renderPicks(){
     rows.sort((a, b)=>{ const x = g(a), y = g(b); if(typeof x==='string' || typeof y==='string') return String(x).localeCompare(String(y))*PK.dir; const xn = isNaN(x), yn = isNaN(y); return xn!==yn ? (xn ? 1 : -1) : ((x-y)*PK.dir || a.k-b.k); }); }
   const ar = k => PK.k===k ? (PK.dir<0 ? ' ▼' : ' ▲') : '';
   const avg = c => { if(c.txt) return ''; const v = P.map(r=>val(r, c)).filter(x=>!isNaN(x)); return v.length ? fmtAvg(c, v.reduce((a,b)=>a+b,0)/v.length) : ''; };
-  $('pkT').innerHTML = `<div class="tw"><table class="pt"><thead><tr><th class="n">#</th><th class="n srt" data-k="rank">Rank${ar('rank')}</th>${cols.map((c, j)=>`<th class="st srt" data-k="${j}" title="Sort">${esc(c.lab)}${ar(j)}</th>`).join('')}${POOL.slots.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(({r, k})=>`<tr><td class="n">${k+1}</td><td class="n">${r.rank.toLocaleString()}</td>${cols.map(c=>`<td class="st">${show(r, c)}</td>`).join('')}${r.ids.map((id, j)=>`<td class="nw${j===0 && POOL.capIdx===0 ? ' lead' : ''}">${esc(label(id))}</td>`).join('')}</tr>`).join('')}</tbody>${P.length>1 ? `<tfoot><tr><td class="n">Avg</td><td class="n"></td>${cols.map(c=>`<td class="st">${avg(c)}</td>`).join('')}${POOL.slots.map(()=>'<td></td>').join('')}</tr></tfoot>` : ''}</table></div><div class="tiny muted" style="margin-top:4px">Lineup stats straight from the pool file. Tap a header to sort${cols.length ? '; swipe sideways for the players' : ''}.</div>`;
+  $('pkT').innerHTML = `<div class="tw"><table class="pt"><thead><tr><th class="n">#</th><th class="n srt" data-k="rank">Rank${ar('rank')}</th>${cols.map((c, j)=>`<th class="st srt${j===0 ? ' gs' : ''}" data-k="${j}" title="Sort">${esc(c.lab)}${ar(j)}</th>`).join('')}${POOL.slots.map((x, j)=>`<th${j===0 ? ' class="gs"' : ''}>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(({r, k})=>`<tr><td class="n">${k+1}</td><td class="n">${r.rank.toLocaleString()}</td>${cols.map((c, j)=>`<td class="st${j===0 ? ' gs' : ''}">${show(r, c)}</td>`).join('')}${r.ids.map((id, j)=>`<td class="nw${j===0 ? ' gs' : ''}${j===0 && POOL.capIdx===0 ? ' lead' : ''}">${esc(label(id))}</td>`).join('')}</tr>`).join('')}</tbody>${P.length>1 ? `<tfoot><tr><td class="n">Avg</td><td class="n"></td>${cols.map((c, j)=>`<td class="st${j===0 ? ' gs' : ''}">${avg(c)}</td>`).join('')}${POOL.slots.map((x, j)=>`<td${j===0 ? ' class="gs"' : ''}></td>`).join('')}</tr></tfoot>` : ''}</table></div><div class="tiny muted" style="margin-top:4px">Lineup stats straight from the pool file. Tap a header to sort${cols.length ? '; swipe sideways for the players' : ''}.</div>`;
   $('pkT').querySelectorAll('th[data-k]').forEach(t=>t.onclick = ()=>{ const k = t.dataset.k==='rank' ? 'rank' : Number(t.dataset.k);
     if(PK.k===k) PK.dir = -PK.dir; else { PK.k = k; PK.dir = k==='rank' || /^Own$/.test((cols[k]||{}).lab||'') ? 1 : -1; } renderPicks(); });
 }
