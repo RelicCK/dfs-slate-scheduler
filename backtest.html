@@ -206,7 +206,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=25"></script>
+<script src="js/ledger.js?v=26"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=7"></script>
@@ -1249,7 +1249,7 @@ function renderMiss(){
     $('svAddMsg').innerHTML = '<span class="'+(bad ? 'warn' : 'good')+'">'+esc(out.join(' · '))+'</span>'; }); });
   const mo = $('svMore'); if(mo) mo.onclick = e=>{ e.preventDefault(); svShowAll = !svShowAll; renderMiss(); };
 }
-const pickFiles = (multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,text/csv'; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
+const pickFiles = (multiple, cb) => Ledger.pickFiles('.csv,text/csv', multiple, cb);
 async function svAddMany(files){ if(!files.length) return;
   try{ const r = await Ledger.addSavantPools(files, t=>{ $('svAddMsg').textContent = t; });
     $('svAddMsg').innerHTML = `<span class="${r.bad ? 'warn' : 'good'}">${r.ok} pool${r.ok===1?'':'s'} added${r.bad ? ', '+r.bad+' not added' : ''}.</span> `+esc(r.msgs.join(' · ')); }
