@@ -110,6 +110,9 @@ td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
 .svt{overflow-x:auto}.svt table td:first-child{min-width:200px}
 .runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
 
+/* column groups: a darker line where each set of columns starts, group labels above */
+th.gs,td.gs{border-left:2px solid color-mix(in srgb,var(--muted) 45%,var(--line))}
+tr.gh th{position:static;text-align:center;color:var(--ink);box-shadow:none;border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -852,9 +855,9 @@ function commonKeys(list){ let common = null; for(const S of list){ const k = ne
 /* Each saved set on its own contests, with how many contests and slates it covers. */
 function ownTable(V){
   const ss = setStats(V); if(!ss.length) return '';
-  const r = s => `<tr><td><b>${esc(((SETCOL[s.set]||{}).short||s.set).replace(/^SS /,''))}</b> <span class="tiny">${esc(setName(s.set))}</span></td><td class="n">${s.st.contests}</td><td class="n">${s.slates}</td><td class="n"><b class="${cls(s.st.roi)}">${pct(s.st.roi)}</b></td><td class="n">${pct(s.st.trim)}</td><td class="n">${s.st.slatesBeat}/${s.st.slatesOf}</td><td class="n">${pct(s.def.roi)}</td><td class="n">${s.set===PLAIN_KEY ? '–' : pct(s.plain && s.plain.roi)}</td><td class="n">${pct(s.you.roi)}</td></tr>`;
+  const r = s => `<tr><td><b>${esc(((SETCOL[s.set]||{}).short||s.set).replace(/^SS /,''))}</b> <span class="tiny">${esc(setName(s.set))}</span></td><td class="n gs">${s.st.contests}</td><td class="n">${s.slates}</td><td class="n gs"><b class="${cls(s.st.roi)}">${pct(s.st.roi)}</b></td><td class="n">${pct(s.st.trim)}</td><td class="n">${s.st.slatesBeat}/${s.st.slatesOf}</td><td class="n gs">${pct(s.def.roi)}</td><td class="n">${s.set===PLAIN_KEY ? '–' : pct(s.plain && s.plain.roi)}</td><td class="n">${pct(s.you.roi)}</td></tr>`;
   return `<div class="small" style="margin-top:12px"><b>Each set on its own contests</b></div>
-    <div class="tw" style="margin-top:4px"><table><thead><tr><th>Set</th><th class="n">Contests</th><th class="n">Slates</th><th class="n">ROI</th><th class="n">ROI w/o best</th><th class="n">Slates beat defaults</th><th class="n" title="Picker defaults on the same contests">Defaults</th><th class="n" title="Top 1% only (no diversification) on the same contests">Top 1% only</th><th class="n" title="Your entries on the same contests">You</th></tr></thead><tbody>${ss.map(r).join('')}</tbody></table></div>
+    <div class="tw" style="margin-top:4px"><table><thead><tr class="gh"><th></th><th colspan="2" class="gs">Covers</th><th colspan="3" class="gs">This set</th><th colspan="3" class="gs">Same contests</th></tr><tr><th>Set</th><th class="n gs">Contests</th><th class="n">Slates</th><th class="n gs">ROI</th><th class="n">ROI w/o best</th><th class="n">Slates beat defaults</th><th class="n gs" title="Picker defaults on the same contests">Defaults</th><th class="n" title="Top 1% only (no diversification) on the same contests">Top 1% only</th><th class="n" title="Your entries on the same contests">You</th></tr></thead><tbody>${ss.map(r).join('')}</tbody></table></div>
     <div class="note">Top 1% only = the pool's best lineups by Top 1% in order with no diversification at all (no captain or player cap, no field rule, no floor, no ownership caps, no min salary, no quality floor; only an exact copy is skipped; single-entry contests also get the very top lineups). Each set is compared with the defaults and you on only the contests it has, so a set saved on fewer slates isn't mixed with the rest. Fewer slates means a less reliable number.</div>`;
 }
 /* The saved Sim Savant sets against the rule search: the Coverage sets head to head on the contests both have, every set on its own contests. */
@@ -1190,16 +1193,16 @@ function render(){
    of slates in both (the person's bar: a change has to win both ways). */
 function bothHtml(F0, fmt, meth){
   const M = SV.modeView(F0, 'max'), rt = r => esc(SV.ruleText(r, fmt));
-  let h = `<h4 style="margin:12px 0 4px">Both modes</h4><div class="small muted">Your entries = one pick for all your entries, handed out like the upload file. Contest max = each contest picked at the most entries anyone had, extra contests included. Change only if both say change.</div><div class="svt"><table class="tbl small"><tr><th>Ranking</th><th>Your entries</th><th>Contest max</th><th>Overall</th></tr>`;
+  let h = `<h4 style="margin:12px 0 4px">Both modes</h4><div class="small muted">Your entries = one pick for all your entries, handed out like the upload file. Contest max = each contest picked at the most entries anyone had, extra contests included. Change only if both say change.</div><div class="svt"><table class="tbl small"><tr><th>Ranking</th><th class="gs">Your entries</th><th class="gs">Contest max</th><th class="gs">Overall</th></tr>`;
   const vt = (v, st) => !v.top ? '–' : SV.isCurrent(v.top.c.rule) ? 'KEEP (current ranks first)' : `${v.change ? '<b class="pos">CHANGE</b>' : 'KEEP'}: ${rt(v.top.c.rule)} ${p0(v.top.st.roi)} vs ${p0(st.roi)}, ${esc(v.why)}${v.H && v.H.roi!=null ? `, holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''}`;
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), sa = SV.stats(F0.cur, F0.cur.agg), sb = SV.stats(M.cur, M.cur.agg);
     const same = a.top && b.top && SV.ruleId(a.top.c.rule)===SV.ruleId(b.top.c.rule);
-    h += `<tr><td>${esc(name.replace('contest','slate').replace('defaults','current rules'))}</td><td>${vt(a, sa)}</td><td>${vt(b, sb)}</td><td class="nw">${a.change && b.change && same ? '<b class="pos">CHANGE</b>' : a.change && b.change ? 'different top rules' : 'KEEP'}</td></tr>`; }
+    h += `<tr><td>${esc(name.replace('contest','slate').replace('defaults','current rules'))}</td><td class="gs">${vt(a, sa)}</td><td class="gs">${vt(b, sb)}</td><td class="nw gs">${a.change && b.change && same ? '<b class="pos">CHANGE</b>' : a.change && b.change ? 'different top rules' : 'KEEP'}</td></tr>`; }
   h += `</table></div>`;
   const B = SV.bothModes(F0), ca = SV.stats(F0.cur, F0.cur.agg), cb = SV.stats(M.cur, M.cur.agg);
   h += `<h4 style="margin:12px 0 4px">Beats the current rules on more than half of slates in both modes <span class="muted tiny" style="font-weight:400">${B.length} rule${B.length===1?'':'s'}, best first by the lower "without best slate"</span></h4>`;
-  const cell = (s, c) => `<td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesBeat} / ${s.slatesOf}</td>`;
-  h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th></tr><tr><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th></tr>`;
+  const cell = (s, c) => `<td class="nw gs">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesBeat} / ${s.slatesOf}</td>`;
+  h += `<div class="svt"><table class="tbl small"><tr class="gh"><th rowspan="2" style="text-align:left;vertical-align:bottom">Rule</th><th colspan="3" class="gs">Your entries</th><th colspan="3" class="gs">Contest max</th></tr><tr><th class="gs">ROI per slate</th><th>Without best</th><th>Slates beating current</th><th class="gs">ROI per slate</th><th>Without best</th><th>Slates beating current</th></tr>`;
   h += `<tr><td>Current rules</td>${cell(ca)}${cell(cb)}</tr>`;
   h += B.length ? B.slice(0, 15).map(x=>`<tr><td>${rt(x.c.rule)}</td>${cell(x.a)}${cell(x.b)}</tr>`).join('') : `<tr><td colspan="7" class="muted">None.</td></tr>`;
   return h + `</table></div>`;
