@@ -284,6 +284,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
+<script src="js/settings-sync.js?v=1"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
@@ -892,6 +893,11 @@ function log(msg){ const l=document.getElementById('log'); l.textContent = (msg+
 // Slates are shared through a second ntfy topic, "<your topic>-sync", which your phone app
 // isn't subscribed to. Only schedule data goes there (no entry IDs or lineups), compressed.
 // Last change wins. ntfy.sh keeps it for 12 hours, so each device re-posts it every 6 hours when opened.
+// With History sync set up (Dupe Checker History token), the same data is also kept in the
+// dfs-history repo (settings/slate-locks.json), which never expires and doesn't depend on the topic.
+const GH_SLATES = 'slate-locks';
+const ghSync = () => !!(window.SettingsSync && SettingsSync.configured());
+let editedHere = false; // a real change made on this device (so an empty list may be shared)
 const syncTopic = () => { const t=(document.getElementById('topic').value||LS.get('topic','')).trim(); return t ? t+'-sync' : ''; };
 async function pack(obj){
   const bytes = await new Response(new Blob([JSON.stringify(obj)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
@@ -925,10 +931,13 @@ function pushSync(now){
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden && pushTimer && Date.now() >= pushRetryAt){ clearTimeout(pushTimer); pushTimer=null; doPushSync(); } });
 async function doPushSync(){
   pushTimer = null;
-  const t = syncTopic(); if(!t) return;
+  const t = syncTopic(); if(!t && !ghSync()) return;
   if(!LS.get('changedAt',0)) LS.set('changedAt', Date.now());
   try{
-    const body = await pack({v:1, at:LS.get('changedAt',0), slates:slimSlates(), sent:sentForSync(), sched:schedForSync()});
+    const data = {v:1, at:LS.get('changedAt',0), slates:slimSlates(), sent:sentForSync(), sched:schedForSync()};
+    pushGitHub(data);
+    if(!t) return;
+    const body = await pack(data);
     // ntfy.sh turns messages over 4 KB into file attachments that expire after a few hours,
     // so bigger data goes out as several normal messages that the other device puts back together.
     const sig = t + '|' + hkey(body);
@@ -945,7 +954,15 @@ async function doPushSync(){
     else syncStatus(`sharing failed (ntfy ${r.status}).`, true);
   }catch(e){ syncStatus('sharing failed: '+e.message, true); }
 }
-function changed(){ LS.set('changedAt', Date.now()); pushSync(); }
+function changed(){ editedHere = true; LS.set('changedAt', Date.now()); pushSync(); }
+// copy kept in the History sync repo; skipped when unchanged, and an empty list is only shared
+// after a change made here (so a fresh device can't wipe the slates of your other device)
+async function pushGitHub(data){
+  if(!ghSync() || (!data.slates.length && !editedHere)) return;
+  const sig = hkey(JSON.stringify(data));
+  if(sig === LS.get('ghPushedSig','')) return;
+  try{ if(await SettingsSync.push(GH_SLATES, data, data.at)) LS.set('ghPushedSig', sig); }catch(e){}
+}
 // merge done marks from other devices: for each lock, the most recent tick/untick wins
 function mergeDone(list){
   let changedLocal=false, remoteBehind=false;
@@ -988,7 +1005,8 @@ async function applyRemote(payloads, force){
   for(const d of payloads){ const r = mergeDone(d.slates||[]); m.changedLocal ||= r.changedLocal; if(d===best) m.remoteBehind ||= r.remoteBehind; }
   if(m.changedLocal){ save(); render(); syncStatus(`updated checkmarks from your other device at ${nowStr()}.`); rescheduleSoon(); }
   if(haveLocal && (m.remoteBehind || local > (best?.at||0) || force || Date.now()-LS.get('pushedAt',0) > 6*3600e3) && local >= (best?.at||0)) await pushSync(force);
-  else if(!m.changedLocal) syncStatus(best || haveLocal ? `up to date (checked ${nowStr()}).` : `nothing shared yet. Open the page on the device that has your slates.`);
+  else if(!m.changedLocal) syncStatus(best || haveLocal ? `up to date (checked ${nowStr()}).` : `nothing shared yet. Open the page on the device that has your slates`
+    + (ghSync() ? '.' : ' and check it shows this same topic (or set up History sync on both devices).'));
 }
 // ntfy turns messages over 4 KB into a file attachment; read that instead
 async function msgBody(m){ return m.attachment?.url ? await (await fetch(m.attachment.url)).text() : m.message; }
@@ -1005,15 +1023,19 @@ function joinChunks(bodies){
   return out;
 }
 async function pullSync(force){
-  const t = syncTopic(); if(!t){ syncStatus('enter your ntfy topic to share slates between devices.'); return; }
-  try{
+  const t = syncTopic(); if(!t && !ghSync()){ syncStatus('enter your ntfy topic to share slates between devices.'); return; }
+  const ghP = ghSync() ? SettingsSync.pull(GH_SLATES).catch(()=>null) : Promise.resolve(null);
+  const payloads = []; let err = null;
+  if(t) try{
     const txt = await (await fetch(`https://ntfy.sh/${encodeURIComponent(t)}/json?poll=1&since=24h`)).text();
     const msgs = txt.split('\n').filter(Boolean).map(l=>JSON.parse(l)).filter(m=>m.event=='message' && m.message);
     const bodies = []; for(const m of msgs){ try{ bodies.push(await msgBody(m)); }catch(e){} }
-    const payloads = []; for(const b of joinChunks(bodies)){ try{ payloads.push(await unpack(b)); }catch(e){} }
-    await applyRemote(payloads, force);
-    liveSync();
-  }catch(e){ syncStatus('check failed: '+e.message, true); }
+    for(const b of joinChunks(bodies)){ try{ payloads.push(await unpack(b)); }catch(e){} }
+  }catch(e){ err = e; }
+  const g = await ghP; if(g && g.value && g.value.v==1 && Array.isArray(g.value.slates)) payloads.push(g.value);
+  if(err && !payloads.length){ syncStatus('check failed: '+err.message, true); return; }
+  try{ await applyRemote(payloads, force); }catch(e){ syncStatus('check failed: '+e.message, true); }
+  liveSync();
 }
 // live updates while the page is open: changes from your other device show up within seconds
 let syncES = null, syncESTopic = '';
