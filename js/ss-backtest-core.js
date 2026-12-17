@@ -45,6 +45,11 @@ const MIN_CAP = SS.DEFAULTS.minCap;
 /* Head-to-head (showdown, Dec 17): the current rules vs the captain +10 candidates from the 55-slate run. Always in the
    showdown grid, so the head-to-head and its holdout run whatever the lists say. */
 const H2H = [{...CURRENT, cap:'none', cpt:'share+10'}, {...CURRENT, cpt:'share+10'}];
+/* Sport of the run (setSport): 'current' means the Savant Score page's showdown rule for that sport (SS.sdDefaults).
+   NBA since Dec 17 = no player cap + captain share +10, so its head-to-head is the old rule (share x1.5) instead. */
+let SPORT = '';
+const setSport = sp => { SPORT = SS.sdSet(sp); };
+const h2h = () => SPORT==='NBA' ? [{...CURRENT, cap:'share*1.5', cpt:'same'}] : H2H;
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -80,7 +85,7 @@ function parseLists(L){
 function grid(lists, fmt){
   const L = {...lists}; if(fmt==='classic'){ L.cpt = ['same']; }
   const out = [], seen = new Set(), add = r => { const id = ruleId(r); if(!seen.has(id)){ seen.add(id); out.push(r); } };
-  add({...CURRENT}); if(fmt!=='classic') H2H.forEach(r=>add({...r}));
+  add({...CURRENT}); if(fmt!=='classic') h2h().forEach(r=>add({...r}));
   for(const k of KNOBS) for(const v of [...L[k], ...((L.alone||{})[k]||[])]) if(fmt!=='classic' || k!=='cpt') add({...CURRENT, [k]: v});
   const rec = (i, r) => { if(i===KNOBS.length){ add(r); return; } for(const v of L[KNOBS[i]]) rec(i+1, {...r, [KNOBS[i]]: v}); };
   rec(0, {});
@@ -105,8 +110,11 @@ function ruleText(r, fmt){
   return p.join(', ');
 }
 function capText(s, fmt){ const c = parseCap(s)||{k:s};
-  return c.k==='current' ? (fmt==='classic' ? 'flat cap = top 3 avg (current)' : 'pool share x'+SS.DEFAULTS.mult+(SS.DEFAULTS.tol ? ' +'+SS.DEFAULTS.tol : '')+' (current)') : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
+  return c.k==='current' ? (fmt==='classic' ? 'flat cap = top 3 avg (current)' : curSdText()) : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
     : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? 'hard '+c.a+'%' : c.k==='top' ? (c.n===1 ? 'flat cap = top player\'s pool share' : 'flat cap = top '+c.n+' avg')+(c.a!==1 ? ' x'+c.a : '')+(c.b ? ' +'+c.b : '') : c.k==='none' ? 'no player cap' : s; }
+
+function curSdText(){ const d = SS.sdDefaults(SPORT);
+  return (d.noPlayerCap ? 'no player cap' : 'pool share x'+d.mult+(d.tol ? ' +'+d.tol : ''))+(d.cptCap==='share' ? ', each captain\'s captain share +'+d.cptTol : '')+' (current'+(SPORT ? ' '+SPORT : '')+')'; }
 
 /* ---------- prepared slate ----------
    pool (SS.parsePool), key (player identity), own (PC.parseProjections fn or null). Players get small integer ids. */
@@ -169,7 +177,10 @@ function limitFn(S, c, N, forCpt, mcPct){
   if(c.k==='hard') return (i, x) => flat(c.a + x);
   if(c.k==='current' && S.classic) return (i, x) => flat(S.top3 + x);
   if(c.k==='top'){ const v = S.topAvg(c.n)*c.a + (c.b||0); return (i, x) => flat(v + x); }
-  if(c.k==='current') return (i, x) => SS.capCount(N, sh[i], SS.DEFAULTS.tol + x, false, mc, SS.DEFAULTS.mult);
+  if(c.k==='current'){ const d = SS.sdDefaults(SPORT); // the page's showdown rule for this sport
+    if(forCpt && d.cptCap==='share') return (i, x) => SS.capCount(N, sh[i], d.cptTol + x, false, mc);
+    if(d.noPlayerCap) return () => Infinity;
+    return (i, x) => SS.capCount(N, sh[i], d.tol + x, false, mc, d.mult); }
   if(c.k==='share') return (i, x) => SS.capCount(N, sh[i], c.a + x, false, mc);
   if(c.k==='mult') return (i, x) => Math.max(1, Math.ceil(N*sh[i] - 1e-9), Math.floor(N*Math.max(mc, sh[i]*c.a + x/100) + 1e-9));
   if(c.k==='field') return (i, x) => Math.max(1, Math.floor(N*Math.max(mc, ((fo[i]||0)*c.a + x)/100) + 1e-9));
@@ -349,7 +360,7 @@ function bothListHoldout(F){
    current on more than half of slates in both modes AND its holdout beats current in both modes. */
 function headToHead(F){
   const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
-  const ids = new Set(H2H.map(ruleId)), idx = F.cands.map((c, i)=>ids.has(ruleId(c.rule)) ? i : -1).filter(i=>i >= 0);
+  const ids = new Set(h2h().map(ruleId)), idx = F.cands.map((c, i)=>ids.has(ruleId(c.rule)) ? i : -1).filter(i=>i >= 0);
   if(!idx.length) return null;
   const rules = idx.map(i=>{ const c = F.cands[i], a = stats(c, F.cur.agg), b = stats(M.cands[i], M.cur.agg), H = pairHoldout(F, c);
     const half = beatsHalf(a) && beatsHalf(b), change = half && !!(H && H.wins);
@@ -400,6 +411,6 @@ function poolCompare(F, method){
   const cur = pairs.find(x=>isCurrent(x.d.rule));
   return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur};
 }
-const api = {H2H, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {H2H, h2h, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

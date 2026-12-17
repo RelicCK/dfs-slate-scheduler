@@ -83,4 +83,12 @@ t('showdown cap >= pool share rounded up, unchanged at 150', S.capCount(3, .82, 
 t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)', S.DEFAULTS.mult===1.5 && S.DEFAULTS.tol===0 && S.capCount(20, .3, 0, false, .05, 1.5)===9 && S.capCount(20, .02, 0, false, .05, 1.5)===1 && S.capCount(20, .3, 5, false, .05)===7);
 { const r = S.pick(bp, null, {n:150, minCap:0, uniques:1}); const E = S.exposure(bp, null, r);
   t('default pick reports mult 1.5', r.mult===1.5 && r.picks.length===150, {mult: r.mult}); }
+// Dec 17 NBA showdown set: no player cap, captain <= captain share +10 (min cap 5%), loosening adds to the captain points
+{ const d = S.sdDefaults('nba'); t('NBA set defaults', d.noPlayerCap===true && d.cptCap==='share' && d.cptTol===10 && S.sdSet('nba')==='NBA' && S.sdSet('NFL')==='' && S.sdDefaults('NFL').noPlayerCap===false);
+  const r = S.pick(bp, null, {...d, n:150}), E = S.exposure(bp, null, r), first = r.steps.find(x=>x.tol!==Infinity);
+  const n = r.picks.length, cnt = new Map(); for(const x of r.picks){ const c = r.key(x.ids[0]); cnt.set(c, (cnt.get(c)||0)+1); }
+  const lastT = r.tolUsed, extra = lastT===Infinity ? Infinity : lastT - r.base;
+  const okCpt = [...cnt].every(([k, c])=>c <= S.capCount(150, r.shares.cpt.get(k)||0, 10 + extra, false, .05));
+  t('NBA pick: captains within captain share +10 (+loosening), players uncapped', n===150 && okCpt && r.noPlayerCap && E.every(e=>e.cap===null) && E.some(e=>e.capCpt!=null), {steps: r.steps});
+  const pl = S.pick(bp, null, {...d, n:150, noPlayerCap:false}); t('captain share rule also works with the player cap on', pl.picks.length===150 && pl.cptCap==='share'); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

@@ -24,7 +24,14 @@ const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
 const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
 /* (a pool without the column is ranked by file order, see parsePool) */
-const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0}; // classicCap 0 = auto (avg of the top 3 pool shares)
+const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0, // classicCap 0 = auto (avg of the top 3 pool shares)
+  noPlayerCap: false, cptCap: 'same', cptTol: 10}; // showdown captains: 'same' = the player rule, 'share' = captain pool share + cptTol points
+/* Showdown cap rules per sport ("sets"); a sport not listed uses DEFAULTS. NBA (Dec 17 backtest, 67 NBA showdown slates:
+   beat share x1.5 on 39/67 slates with your entries and 37/67 at contest max, holdout passed in both): no player cap,
+   each captain capped at his captain pool share +10 points (same min cap and loosening). */
+const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10}};
+const sdSet = sport => SD_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
+const sdDefaults = sport => Object.assign({}, DEFAULTS, SD_SETS[sdSet(sport)] || {});
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
@@ -122,6 +129,10 @@ function pick(pool, ent, opt){
   const cap = classic ? (Number(o.classicCap) > 0 ? Math.min(100, Number(o.classicCap)) : autoCap) : NaN;
   const mult = Number(o.mult) > 0 ? Number(o.mult) : 1;
   const limit = (share, t) => capCount(N, share, t, classic, mc, mult);
+  /* showdown: no player cap and/or captains by captain share + cptTol (+ the same loosening points as the step) */
+  const noPl = !classic && !!o.noPlayerCap, cptShare = !classic && o.cptCap==='share', cptTol = Math.max(0, Number(o.cptTol)||0);
+  const plLimit = (share, t) => noPl ? Infinity : limit(share, t);
+  const cpLimit = (share, t) => t===Infinity ? Infinity : cptShare ? capCount(N, share, cptTol + (t - base), false, mc, 1) : noPl ? Infinity : limit(share, t);
   const sig = r => (pool.capIdx===0 ? key(r.ids[0])+'|' : '')+r.ids.slice(pool.capIdx===0 ? 1 : 0).map(key).sort().join(',');
   const base = classic ? cap : o.tol;
   const D = o.depth > 0 && o.depth < 100 ? o.depth : 100;
@@ -141,8 +152,8 @@ function pick(pool, ent, opt){
       if(picks.length >= N) break;
       if(taken.has(r.i) || isNaN(r.score)) continue;
       const ks = keysOf.get(r.i);
-      if(ks.some(k=>(plC.get(k)||0)+1 > limit(shares.player.get(k)||0, t))) continue;
-      const c = capKey(r); if(c!==null && (cpC.get(c)||0)+1 > limit(shares.cpt.get(c)||0, t)) continue;
+      if(!noPl && ks.some(k=>(plC.get(k)||0)+1 > plLimit(shares.player.get(k)||0, t))) continue;
+      const c = capKey(r); if(c!==null && (cpC.get(c)||0)+1 > cpLimit(shares.cpt.get(c)||0, t)) continue;
       const sg = sig(r); if(exact.has(sg)) continue; // never the exact same lineup twice
       if(maxShared < size){ const st = new Set(ks); let bad = false;
         for(const p of sets){ let k = 0; for(const x of p) if(st.has(x)) k++; if(k > maxShared){ bad = true; break; } }
@@ -153,13 +164,16 @@ function pick(pool, ent, opt){
     }
     steps.push({tol: t, depth: d, picked: picks.length - before});
   }
-  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100, mult};
+  return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100, mult,
+    base, noPlayerCap: noPl, cptCap: cptShare ? 'share' : 'same', cptTol};
 }
 
 /* Cap in % of the picks for a player (or captain) with this pool share (0..1), at the last tolerance the walk used
    (after any loosening); null when the last step had no limit. */
-function capPct(res, share){
+function capPct(res, share, forCpt){
   const t = res.tolUsed, N = res.n; if(t===Infinity || !(N > 0)) return null;
+  if(!res.classic && forCpt && res.cptCap==='share') return Math.min(100, capCount(N, share||0, (res.cptTol||0) + (t - (res.base||0)), false, (res.minCap||0)/100, 1)/N*100);
+  if(!res.classic && res.noPlayerCap) return null;
   return Math.min(100, capCount(N, share||0, t, res.classic, (res.minCap||0)/100, res.mult)/N*100);
 }
 
@@ -174,7 +188,7 @@ function exposure(pool, ent, res){
   return [...res.shares.player.keys()].map(k=>{
     const pP = res.shares.player.get(k)*100, mP = (pc.get(k)||0)/n*100;
     const row = {key:k, name: (names.get(k)||{}).name || k, pool: pP, picks: mP, diff: mP-pP, count: pc.get(k)||0, cap: capPct(res, res.shares.player.get(k))};
-    if(sd){ row.poolCpt = (res.shares.cpt.get(k)||0)*100; row.picksCpt = (cc.get(k)||0)/n*100; row.diffCpt = row.picksCpt-row.poolCpt; row.countCpt = cc.get(k)||0; row.capCpt = capPct(res, res.shares.cpt.get(k)||0); }
+    if(sd){ row.poolCpt = (res.shares.cpt.get(k)||0)*100; row.picksCpt = (cc.get(k)||0)/n*100; row.diffCpt = row.picksCpt-row.poolCpt; row.countCpt = cc.get(k)||0; row.capCpt = capPct(res, res.shares.cpt.get(k)||0, true); }
     return row; }).sort((a,b)=>b.pool-a.pool || b.picks-a.picks);
 }
 
@@ -183,6 +197,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {DEFAULTS, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV};
+const api = {DEFAULTS, SD_SETS, sdSet, sdDefaults, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

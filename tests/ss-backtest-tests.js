@@ -53,4 +53,15 @@ t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')=
   t('head-to-head: method holdouts in both modes', H.methods.length===3 && H.methods.every(m=>m.entries.of===6 && m.max.of===6));
   const BL = V.bothListHoldout(F);
   t('both-modes list holdout picks the steady rule', BL.adopted===6 && BL.wins && Math.abs(BL.entries.roi - (1/6)*(.2*5-.1)) < 1e-9, BL); }
+// NBA showdown (Dec 17): 'current' = the page's NBA rule (no player cap + captain share +10), same picks as the explicit rule
+V.setSport('NBA');
+for(const n of [5, 20, 60, 150]){
+  const a = S.pick(pool, null, {...S.sdDefaults('NBA'), n}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, n).picks.map(r=>r.i).join(), c = V.pick(SP, {...V.CURRENT, cap:'none', cpt:'share+10'}, n).picks.map(r=>r.i).join();
+  t('NBA: current rule = the page\'s NBA picks = none + captain share +10, '+n+' lineups', a===b && b===c);
+}
+t('NBA: head-to-head = old rule share x1.5; text names the NBA rule', V.h2h().length===1 && V.h2h()[0].cap==='share*1.5' && /no player cap, each captain's captain share \+10 \(current NBA\)/.test(V.capText('current', 'showdown')), V.capText('current','showdown'));
+{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + old rule', G.length===2 && G.some(g=>g.cap==='share*1.5'), G.map(V.ruleId)); }
+V.setSport('NHL'); t('other sports: current text = share x1.5', /pool share x1.5 \(current\)/.test(V.capText('current', 'showdown')) && V.h2h()===V.H2H);
+{ const a = S.pick(pool, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join(); t('other sports: current still = x1.5 page picks', a===b); }
+V.setSport('');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
