@@ -292,7 +292,9 @@ function start(items){
   const run2 = (rule, f) => mkCand2(rule, items.flatMap(it=>f(it, 'entries')), items.flatMap(it=>f(it, 'max')));
   const plain = run2({cap:'plain'}, (it, m)=>runItem(it, null, true, m)), plain0 = both ? run2({cap:'plain', pool:'zero'}, (it, m)=>runItem(it, null, 'zero', m)) : null;
   const you = mkCand({cap:'you'}, youRows); you.max = you; // your entries are the same in both modes
-  return {cands: [], skipped: [], plain, plain0, both, you, cur: null, _views: {}};
+  // slates whose default pool stands in for min salary 0 (3+ games, one pool): left out of poolCompare
+  const onePool = new Set(items.filter(it=>it.Z && it.Z.same).map(it=>it.key));
+  return {cands: [], skipped: [], plain, plain0, both, onePool, you, cur: null, _views: {}};
 }
 // a candidate in both modes: entries-mode fields at the top level, contest-max ones under .max
 const mkCand2 = (rule, rows, maxRows) => { const c = mkCand(rule, rows); c.max = mkCand(rule, maxRows); return c; };
@@ -401,15 +403,18 @@ function oneAtATime(F){
    the default on more than half of slates), n, bestDef, bestZero (top rule on each pool by the method), slateWins} */
 function poolCompare(F, method){
   if(!F.both) return null;
+  const one = F.onePool || new Set(), only = agg => one.size ? new Map([...agg].filter(([sl])=>!one.has(sl))) : agg;
   const byId = new Map(); for(const c of F.cands){ const id = ruleId({...c.rule, pool:'default'}); const e = byId.get(id) || {}; e[c.rule.pool==='zero' ? 'z' : 'd'] = c; byId.set(id, e); }
   let n = 0, zeroWins = 0, zeroMajority = 0; const pairs = [];
   for(const [id, e] of byId){ if(!e.d || !e.z) continue; n++;
-    const sd = BC.aggStats(e.d.agg, null, null, true), sz = BC.aggStats(e.z.agg, null, null, true); if(sz.roi > sd.roi) zeroWins++;
-    let w = 0, of = 0; for(const [sl, a] of e.z.agg){ const b = e.d.agg.get(sl); if(!a.cost || !b || !b.cost) continue; of++; if(a.pay/a.cost > b.pay/b.cost + 1e-9) w++; }
+    const da = only(e.d.agg), za = only(e.z.agg);
+    const sd = BC.aggStats(da, null, null, true), sz = BC.aggStats(za, null, null, true); if(sz.roi > sd.roi) zeroWins++;
+    let w = 0, of = 0; for(const [sl, a] of za){ const b = da.get(sl); if(!a.cost || !b || !b.cost) continue; of++; if(a.pay/a.cost > b.pay/b.cost + 1e-9) w++; }
     if(of && w > of/2) zeroMajority++; pairs.push({id, d: e.d, z: e.z, sd, sz, w, of}); }
   const R = rank(F, method), bestDef = R.find(x=>(x.c.rule.pool||'default')==='default'), bestZero = R.find(x=>x.c.rule.pool==='zero');
   const cur = pairs.find(x=>isCurrent(x.d.rule));
-  return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur};
+  const slates = new Set([...(F.cur || F.cands[0] || {agg: new Map()}).agg.keys()].filter(sl=>!one.has(sl))).size;
+  return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur, slates, onePool: one.size};
 }
 const api = {H2H, h2h, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;

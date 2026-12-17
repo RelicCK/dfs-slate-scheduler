@@ -53,6 +53,12 @@ t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')=
   t('head-to-head: method holdouts in both modes', H.methods.length===3 && H.methods.every(m=>m.entries.of===6 && m.max.of===6));
   const BL = V.bothListHoldout(F);
   t('both-modes list holdout picks the steady rule', BL.adopted===6 && BL.wins && Math.abs(BL.entries.roi - (1/6)*(.2*5-.1)) < 1e-9, BL); }
+{ // min salary 0 vs default: 3+ game slates with one pool (default stands in) are left out of the comparison
+  const agg = rois => new Map(rois.map((r, i)=>['s'+i, {pay: 100*(1+r), cost: 100, top1:0, top01:0, contests:1, best:{pay:100*(1+r), cost:100}}]));
+  const d = {rule: {...V.CURRENT}, agg: agg([0, 0, .5, .5])}, z = {rule: {...V.CURRENT, pool:'zero'}, agg: agg([.2, .2, .5, .5])};
+  const F = {both: true, cands: [d, z], cur: d, onePool: new Set(['s2','s3'])}, PC = V.poolCompare(F, 'roi');
+  t('pool compare skips one-pool slates', PC.slates===2 && PC.onePool===2 && PC.cur.w===2 && PC.cur.of===2 && PC.zeroMajority===1, PC && {slates: PC.slates, w: PC.cur.w, of: PC.cur.of});
+  const PA = V.poolCompare({...F, onePool: new Set()}, 'roi'); t('without one-pool slates all count', PA.slates===4 && PA.cur.of===4 && PA.zeroMajority===0); }
 // NBA showdown (Dec 17): 'current' = the page's NBA rule (no player cap + captain share +10), same picks as the explicit rule
 V.setSport('NBA');
 for(const n of [5, 20, 60, 150]){
