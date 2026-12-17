@@ -212,8 +212,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ledger.js?v=28"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
-<script src="js/ss-score-core.js?v=8"></script>
-<script src="js/ss-backtest-core.js?v=8"></script>
+<script src="js/ss-score-core.js?v=9"></script>
+<script src="js/ss-backtest-core.js?v=9"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1106,6 +1106,7 @@ function renderOpts(){
 }
 const listsFor = fmt => { const P = SV.parseLists(listsTyped(fmt)); P.pool = $('svSrc').value==='both' ? ['default','zero'] : ['default']; P.alone.pool = []; return P; };
 function svCount(){
+  SV.setSport($('svSport').value); // 'current' = the Savant Score page's rule for this sport (NBA showdown: no player cap + captain share +10)
   const fmt = fmtNow(), P = listsFor(fmt), n = SV.grid(P, fmt).length, sl = svSlates().length;
   $('svSum').textContent = `(${n.toLocaleString()} rules)`;
   $('svCount').innerHTML = `${n.toLocaleString()} rules to try on ${sl} slate${sl===1?'':'s'}.`+(P.bad.length ? ` <span class="warn">Not understood: ${esc(P.bad.join(', '))}</span>` : '');
@@ -1133,6 +1134,7 @@ function svData(){
 const tick = () => new Promise(r=>setTimeout(r, 0));
 const p0 = v => v==null || !isFinite(v) ? '–' : (v>=0?'+':'')+(v*100).toFixed(0)+'%';
 async function run(){
+  SV.setSport($('svSport').value);
   const fmt = fmtNow(), sport = $('svSport').value, src = $('svSrc').value, list = svSlates(), P = listsFor(fmt), rules = SV.grid(P, fmt);
   const say = (t, f) => { $('svMsg').innerHTML = t; if(f!=null){ $('svProg').hidden = false; $('svProg').firstChild.style.width = Math.round(f*100)+'%'; } };
   if(!list.length){ say(`<span class="warn">No ${esc(sport)} ${fmt} slates with ${src==='both' ? 'both Savant Score pools (min salary 0 and default)' : src==='old' ? 'an older pool' : 'that Savant Score pool'}, your entries file and standings yet.</span>`); return; }
@@ -1164,7 +1166,7 @@ async function run(){
 }
 const contestsOf = F => F.cur ? F.cur.rows.filter(x=>x.picker && x.picker.n).length : 0;
 function render(){
-  if(!SVF) return; const {items, notes, fmt, src} = SVF, mode = $('svMode').value, F = SV.modeView(SVF.F, mode), meth = $('svRank').value, R = SV.rank(F, meth), cur = SV.stats(F.cur, F.cur.agg);
+  if(!SVF) return; SV.setSport(SVF.sport); const {items, notes, fmt, src} = SVF, mode = $('svMode').value, F = SV.modeView(SVF.F, mode), meth = $('svRank').value, R = SV.rank(F, meth), cur = SV.stats(F.cur, F.cur.agg);
   const st = c => SV.stats(c, F.cur.agg), rt = r => esc(SV.ruleText(r, fmt));
   const row = (name, s, extra, c) => `<tr><td>${name}</td><td class="nw">${c && c.short!=null ? c.short : '–'}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesOf ? s.slatesBeat+' / '+s.slatesOf : '–'}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>${extra==null ? '' : '<td class="nw">'+extra+'</td>'}</tr>`;
   const head = (first, extra) => `<tr><th>${first}</th><th title="Slates where the rule couldn't fill all your entries (caps that never loosen)">Slates short</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
@@ -1206,7 +1208,7 @@ function bothHtml(F0, fmt, meth){
   const hoHead = '<th>Holdout: your entries</th><th>Holdout: contest max</th>';
   const HH = fmt==='showdown' ? SV.headToHead(F0) : null;
   if(HH){
-    h += `<h4 style="margin:12px 0 4px">Head-to-head: current rules vs captain share +10</h4><div class="small muted">Only these rules, in both modes. Holdout: leave one slate out, switch to the rule only if it beats the current rules on more than half of the other slates in both modes, then score the left-out slate (vs the current rules on the same slates). Change only if it wins both modes and the holdout in both.</div>`;
+    h += `<h4 style="margin:12px 0 4px">Head-to-head: current rules vs ${SV.h2h().length===1 ? 'the old rule' : 'captain share +10'}</h4><div class="small muted">Only these rules, in both modes. Holdout: leave one slate out, switch to the rule only if it beats the current rules on more than half of the other slates in both modes, then score the left-out slate (vs the current rules on the same slates). Change only if it wins both modes and the holdout in both.</div>`;
     h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th><th colspan="2">Holdout (rule vs current)</th><th rowspan="2">Verdict</th></tr><tr><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>Your entries</th><th>Contest max</th></tr>`;
     h += `<tr><td>Current rules (${esc(SV.capText('current', fmt))})</td>${cell(HH.cur.a)}${cell(HH.cur.b)}<td>–</td><td>–</td><td></td></tr>`;
     h += HH.rules.map(x=>`<tr><td>${rt(x.c.rule)}</td>${cell(x.a)}${cell(x.b)}${hoc(x.H)}<td>${x.change ? '<b class="pos">CHANGE</b>' : 'KEEP'}: ${esc(x.why)}</td></tr>`).join('') + `</table></div>`;
@@ -1221,13 +1223,13 @@ function bothHtml(F0, fmt, meth){
   return h + `</table></div>`;
 }
 function exportText(){
-  const L0 = [], F0 = SVF.F, M = SV.modeView(F0, 'max');
+  SV.setSport(SVF.sport); const L0 = [], F0 = SVF.F, M = SV.modeView(F0, 'max');
   const ln = (name, a, b) => `${name}: entries ROI/slate ${p0(a.roi)}, w/o best ${p0(a.trim)}, beat ${a.slatesBeat}/${a.slatesOf} | max ROI/slate ${p0(b.roi)}, w/o best ${p0(b.trim)}, beat ${b.slatesBeat}/${b.slatesOf}`;
   L0.push(`SAVANT SCORE BACKTEST BOTH MODES (your entries | contest max, ${contestsOf(M)} contests at max)`);
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : `${v.change ? 'CHANGE' : 'KEEP'} (${SV.ruleText(v.top.c.rule, SVF.fmt)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`; L0.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: entries ${t(a)} | max ${t(b)}`); }
   const hot = H => H ? ` | holdout entries ${p0(H.entries.roi)} vs ${p0(H.entries.def)}, max ${p0(H.max.roi)} vs ${p0(H.max.def)}` : '';
   const HH = SVF.fmt==='showdown' ? SV.headToHead(F0) : null;
-  if(HH){ L0.push(''); L0.push('HEAD-TO-HEAD (current vs captain share +10; holdout = switch only if >half of other slates in both modes)');
+  if(HH){ L0.push(''); L0.push('HEAD-TO-HEAD (current vs '+(SV.h2h().length===1 ? 'old rule share x1.5' : 'captain share +10')+'; holdout = switch only if >half of other slates in both modes)');
     L0.push(ln('Current rules', HH.cur.a, HH.cur.b));
     HH.rules.forEach(x=>L0.push(`${ln(SV.ruleText(x.c.rule, SVF.fmt), x.a, x.b)}${hot(x.H)} => ${x.change ? 'CHANGE' : 'KEEP'} (${x.why})`));
     L0.push('Choosing among just these by ranking: '+HH.methods.map(x=>`${x.name.replace('contest','slate')}: entries ${p0(x.entries.roi)} vs ${p0(x.entries.def.roi)}, max ${p0(x.max.roi)} vs ${p0(x.max.def.roi)}`).join('; ')); }
