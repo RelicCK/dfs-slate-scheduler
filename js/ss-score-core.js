@@ -31,6 +31,16 @@ const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
 const head = text => (DC.parseCSV(String(text||'').split(/\r?\n/).slice(0,1).join('\n'))[0]||[]).map(x=>String(x).trim());
 // a Sim Savant pool export: a Savant Score column, or the usual Sim Savant columns (IterScore / Top 1%) after Proj
 function hasScore(text){ const h = head(text); return findScore(h) >= 0 || (h.some(x=>/^proj/i.test(x)) && h.some(x=>/^(iterscore|top\s*1\s*%)/i.test(x))); }
+/* An older Sim Savant pool (sorted by Top 1%), not a Savant Score export: no Savant Score column and the Top 1% column
+   filled in. Savant Score exports leave Top 1% empty (all 100 saved in the ledger on Dec 17); older pools have it on
+   every row ("Top 1% (displayed)"). Such a pool would rank by Top 1%, so it must stay out of the Savant Score backtest. */
+function isTop1Pool(text){
+  const rows = DC.parseCSV(String(text||'').split(/\r?\n/).slice(0, 201).join('\n')), h = (rows[0]||[]).map(x=>String(x).trim());
+  if(findScore(h) >= 0) return false;
+  const j = h.findIndex(x=>/^top\s*1\s*%/i.test(x)); if(j<0) return false;
+  const data = rows.slice(1).filter(r=>r.some(c=>String(c).trim()!=='')); if(!data.length) return false;
+  return data.filter(r=>!isNaN(num(r[j]))).length >= data.length/2;
+}
 
 /* Pool: {header, slots, capIdx, scoreCol, rows:[{i, ids, score, proj, sal, raw, rank}]}. Throws with a plain message. */
 function parsePool(text){
@@ -173,6 +183,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {DEFAULTS, LOOSEN, flatCap, capPct, capCount, hasScore, parsePool, order, poolShares, pick, exposure, picksCSV};
+const api = {DEFAULTS, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

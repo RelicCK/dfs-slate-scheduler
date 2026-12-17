@@ -132,8 +132,10 @@ function prep(pool, key, own){
   const met = {p90: metric(/^p90$/i), top1: metric(/^top\s*1\s*%/i)};
   return {met, _v: new Map(), pool, key, rows, P, share, cshare, top3, topAvg, fOwn, fCpt, chalkRank, size: pool.slots.length, sd, classic: !sd, names};
 }
-/* Slate from ledger file texts -> {S, slate, sport} or {skip}. The entries file names the players (standings use names). */
-function prepareItem({poolText, entText, projText}){
+/* Slate from ledger file texts -> {S, slate, sport} or {skip}. The entries file names the players (standings use names).
+   savant: the pool should be a Savant Score export; an older Top 1% pool saved as one by mistake is skipped. */
+function prepareItem({poolText, entText, projText, savant}){
+  if(savant && SS.isTop1Pool(poolText)) return {skip:'its saved Savant pool is an older Top 1% pool (Top 1% column filled, no Savant Score column), so it is left out'};
   const pool = SS.parsePool(poolText);
   if(!entText) return {skip:'no entries file saved, so the pool IDs have no player names'};
   const ent = PC.parseEntries(entText), id = PC.identity(pool, ent);

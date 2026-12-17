@@ -609,7 +609,13 @@ function createSlate({date, sport, label, site}){
 /* Add a pool, projections or entries file to a saved slate (e.g. re-exported from Sim Savant afterwards).
    An entries file also fills in contest names, fees and your entry IDs. */
 const sbc = () => root.SaberSimCore;
-const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), sv_pool0: t=>KIND_CHECK.sv_pool(t), sv_pool: t=>{ const h = t.split(/\r?\n/)[0]||''; return /savant\s*score/i.test(h) || (/(^|,)\s*proj/i.test(h) && /iterscore|top\s*1\s*%/i.test(h)); }, proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
+/* An older Sim Savant pool sorted by Top 1% (Top 1% column filled, no Savant Score column): never saved as a Savant
+   pool, so it can't reach the Savant Score backtest. Savant Score exports leave Top 1% empty. */
+function isTop1Pool(t){ const S = root.SsScoreCore; if(S && S.isTop1Pool) return S.isTop1Pool(t);
+  const rows = root.DupeCore.parseCSV(String(t||'').split(/\r?\n/).slice(0, 201).join('\n')), h = (rows[0]||[]).map(x=>String(x).trim());
+  if(h.some(x=>/savant\s*score/i.test(x))) return false; const j = h.findIndex(x=>/^top\s*1\s*%/i.test(x)); if(j<0) return false;
+  const d = rows.slice(1).filter(r=>r.some(c=>String(c).trim()!=='')); return d.length>0 && d.filter(r=>{ const v = String(r[j]==null?'':r[j]).replace(/[%,\s]/g,''); return v!=='' && !isNaN(v); }).length >= d.length/2; }
+const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), sv_pool0: t=>KIND_CHECK.sv_pool(t), sv_pool: t=>{ const h = t.split(/\r?\n/)[0]||''; return (/savant\s*score/i.test(h) || (/(^|,)\s*proj/i.test(h) && /iterscore|top\s*1\s*%/i.test(h))) && !isTop1Pool(t); }, proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
 async function addSlateFile(key, kind, file){
   const text = await file.text();
   if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'SaberSim lineups export (pool format) or entries file with lineups filled in', sv_pool:'Sim Savant lineup pool export (sorted by Savant Score)', sv_pool0:'Sim Savant lineup pool export (sorted by Savant Score)'})[kind]}.`);
@@ -777,7 +783,7 @@ function poolMinSal(text){
   return isFinite(m) ? m : null;
 }
 async function placeSavant(key, file){
-  const text = await file.text(); if(!KIND_CHECK.sv_pool(text)) throw new Error(`${file.name} doesn't look like a Sim Savant lineup pool export.`);
+  const text = await file.text(); if(isTop1Pool(text)) throw new Error(`${file.name} is a Top 1% pool (Top 1% column filled, no Savant Score column), not a Savant Score export, so it isn't saved for the Savant Score backtest.`); if(!KIND_CHECK.sv_pool(text)) throw new Error(`${file.name} doesn't look like a Sim Savant lineup pool export.`);
   const r = load().slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const fs = r.files||{}, mine = poolMinSal(text);
   const h = await sha(enc(text)); for(const k of ['sv_pool','sv_pool0']) if(fs[k] && fs[k].hash===h) return {kind: k, same: true, msg: `${file.name} is already on ${r.label}.`};
@@ -799,6 +805,7 @@ async function addSavantPools(files, onStep){
   for(let fi=0; fi<files.length; fi++){ const file = files[fi];
     if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
     const text = await file.text();
+    if(isTop1Pool(text)){ msgs.push(`${file.name}: a Top 1% pool, not a Savant Score export (skipped).`); bad++; continue; }
     if(!KIND_CHECK.sv_pool(text)){ msgs.push(`${file.name}: not a Sim Savant lineup pool export.`); bad++; continue; }
     const ids = new Set(); { const rows = root.DupeCore.parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim()); let n = h.findIndex(x=>/^proj/i.test(x)); if(n<0) n = 6;
       for(const r of rows.slice(1, 3001)) for(let j=0;j<n;j++){ const v = String(r[j]==null?'':r[j]).trim(); if(v) ids.add(v); } }
@@ -1134,7 +1141,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {isTop1Pool, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
