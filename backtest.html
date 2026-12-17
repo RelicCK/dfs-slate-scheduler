@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=10"></script>
-<script src="js/ss-backtest-core.js?v=12"></script>
+<script src="js/ss-backtest-core.js?v=13"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1227,7 +1227,36 @@ function bothHtml(F0, fmt, meth){
   h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th><th colspan="2">Holdout (rule vs current)</th></tr><tr><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>Your entries</th><th>Contest max</th></tr>`;
   h += `<tr><td>Current rules</td>${cell(ca)}${cell(cb)}<td>–</td><td>–</td></tr>`;
   h += B.length ? B.slice(0, 15).map(x=>`<tr><td>${rt(x.c.rule)}</td>${cell(x.a)}${cell(x.b)}${hoc(SV.pairHoldout(F0, x.c))}</tr>`).join('') : `<tr><td colspan="9" class="muted">None.</td></tr>`;
-  return h + `</table></div>`;
+  return h + `</table></div>` + siteHtml(F0, fmt);
+}
+/* DK vs FD check (verdicts above stay on both sites together): the current rules, head-to-head rules and top 3 of each
+   ranking in each mode, split by site. */
+const flagText = (x, fmt) => x.flags.map(f=>`beats current on ${f.wins}, clearly loses on ${f.loses} (${f.mode==='max' ? 'contest max' : 'your entries'})`).join('; ');
+function siteHtml(F0, fmt){
+  const S = SV.siteSplit(F0, 3); if(!S) return '';
+  const rt = r => esc(SV.ruleText(r, fmt)), few = S.sites.filter(st=>S.slates[st] < 20);
+  let h = `<h4 style="margin:12px 0 4px">DK vs FD <span class="muted tiny" style="font-weight:400">a check, not a verdict: the verdicts above use both sites together</span></h4>`;
+  h += `<div class="small muted">${S.sites.map(st=>siteName(st)+' '+S.slates[st]+' slate'+(S.slates[st]===1?'':'s')).join(', ')}. The current rules, the head-to-head rules and the top 3 of each ranking in each mode. Each site's slates only, every slate counts once; "Beat" = slates beating the current rules on that site. <b class="warn">Flag</b> = beats current on one site (more than half of slates and higher ROI per slate) but clearly loses on the other (half or fewer and ROI per slate ${Math.round(S.gap*100)}+ points below current).${few.length ? ' '+few.map(siteName).join(' and ')+' under 20 slates: too few to pick a site-specific rule from; a flag means test it again once each site has about 20.' : ''}</div>`;
+  for(const [mode, name] of [['entries', 'Your entries'], ['max', 'Contest max']]){
+    h += `<div class="small" style="margin-top:6px"><b>${name}</b></div><div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th>${S.sites.map(st=>`<th colspan="5">${st}</th>`).join('')}<th rowspan="2">Flag</th></tr><tr>${S.sites.map(()=>'<th>Slates</th><th>ROI per slate</th><th>Without best</th><th>Beat</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>').join('')}</tr>`;
+    h += S.rules.map(x=>{ const fl = x.flags.filter(f=>f.mode===mode);
+      return `<tr><td>${rt(x.c.rule)}${x.cur ? '' : x.h2h ? ' <span class="muted">(head-to-head)</span>' : ''}</td>${S.sites.map(st=>{ const s = x[mode][st];
+        return `<td class="nw">${s.slates}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${x.cur ? '–' : s.slatesBeat+' / '+s.slatesOf}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>`; }).join('')}<td>${fl.length ? '<b class="warn">'+esc(fl.map(f=>'wins '+f.wins+', loses '+f.loses).join('; '))+'</b>' : ''}</td></tr>`; }).join('');
+    h += `</table></div>`; }
+  const nf = S.rules.filter(x=>x.flags.length).length;
+  h += `<div class="small" style="margin-top:4px">${nf ? `<b class="warn">${nf} rule${nf===1?'':'s'} flagged</b>: may behave differently by site. Recheck once each site has about 20 slates before trying site-specific settings.` : 'No rule beats current on one site while clearly losing on the other.'}</div>`;
+  return h;
+}
+function siteExport(F0, fmt){
+  const S = SV.siteSplit(F0, 3); if(!S) return [];
+  const L = ['', `DK vs FD CHECK (verdicts use both sites together; ${S.sites.map(st=>st+' '+S.slates[st]+' slates').join(', ')}; per-slate; flag = beats current on one site, clearly loses (<=half of slates, ROI/slate ${Math.round(S.gap*100)}+ pts below) on the other)`];
+  const one = (s, cur) => `${s.slates} sl, ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}${cur ? '' : ', beat '+s.slatesBeat+'/'+s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})`;
+  for(const x of S.rules){ const tag = x.cur ? '' : x.h2h ? ' (head-to-head)' : '';
+    L.push(`${SV.ruleText(x.c.rule, fmt)}${tag}`);
+    for(const [mode, name] of [['entries', 'entries'], ['max', 'max']]) L.push(`  ${name}: ${S.sites.map(st=>st+' '+one(x[mode][st], x.cur)).join(' | ')}`);
+    if(x.flags.length) L.push(`  FLAG: ${flagText(x, fmt)}`); }
+  const nf = S.rules.filter(x=>x.flags.length).length; L.push(nf ? `${nf} rule(s) flagged` : 'No rule flagged');
+  return L;
 }
 function exportText(){
   SV.setSport(SVF.sport, SVF.fmt); const L0 = [], F0 = SVF.F, M = SV.modeView(F0, 'max');
@@ -1245,6 +1274,7 @@ function exportText(){
   L0.push(ln('Current rules', SV.stats(F0.cur, F0.cur.agg), SV.stats(M.cur, M.cur.agg)));
   L0.push(ln('No diversification', SV.stats(F0.plain, F0.cur.agg), SV.stats(M.plain, M.cur.agg)));
   B.slice(0, 10).forEach((x, i)=>L0.push(`${i+1}. ${ln(SV.ruleText(x.c.rule, SVF.fmt), x.a, x.b)}${hot(SV.pairHoldout(F0, x.c))}`));
+  L0.push(...siteExport(F0, SVF.fmt));
   return [L0.join('\n'), '', '=== YOUR ENTRIES MODE ===', exportMode(F0), '', '=== CONTEST MAX MODE ===', exportMode(M)].join('\n');
 }
 function exportMode(F){

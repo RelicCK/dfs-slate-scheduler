@@ -431,6 +431,32 @@ function poolCompare(F, method){
   const slates = new Set([...(F.cur || F.cands[0] || {agg: new Map()}).agg.keys()].filter(sl=>!one.has(sl))).size;
   return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur, slates, onePool: one.size};
 }
-const api = {H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+/* DK vs FD (person, Dec 17): verdicts stay on both sites together; this is a check for site-specific behavior. Rules:
+   current, the head-to-head rules, and the top n of each ranking in each mode. For each rule, mode and site: per-slate
+   stats on that site's slates only (vs the current rules on the same slates). A rule is flagged when, in a mode, it beats
+   current on one site (more than half of slates and higher ROI per slate) but clearly loses on the other (half of slates
+   or fewer and ROI per slate at least SPLIT_GAP below current). Returns null unless the run has both sites. */
+const SPLIT_GAP = 0.10;
+function siteSplit(F, n){
+  const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
+  const siteOf = new Map(); for(const c of [F.cur, M.cur]) for(const x of c.rows) if(x.site) siteOf.set(x.slate, x.site);
+  const sites = ['DK','FD'].filter(st=>[...siteOf.values()].includes(st)); if(sites.length < 2) return null;
+  const only = (agg, st) => new Map([...agg].filter(([sl])=>(siteOf.get(sl)||'DK')===st));
+  const idx = [], seen = new Set(), add = i => { if(i >= 0 && !seen.has(i)){ seen.add(i); idx.push(i); } };
+  add(F.cands.indexOf(F.cur));
+  const hid = new Set(h2h().map(ruleId)); F.cands.forEach((c, i)=>{ if(hid.has(ruleId(c.rule))) add(i); });
+  for(const V of [F, M]) for(const [m] of BC.METHODS) rank(V, m).slice(0, n||3).forEach(x=>add(V.cands.indexOf(x.c)));
+  const curS = {}; for(const [mode, V] of [['entries', F], ['max', M]]){ curS[mode] = {}; for(const st of sites) curS[mode][st] = BC.aggStats(only(V.cur.agg, st), V.cur.agg, null, true); }
+  const beats = (s, c) => !!s.slatesOf && s.slatesBeat > s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi > c.roi + 1e-9;
+  const loses = (s, c) => !!s.slatesOf && s.slatesBeat <= s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi < c.roi - SPLIT_GAP;
+  const rules = idx.map(i=>{ const c = F.cands[i], cur = isCurrent(c.rule), out = {c, cur, h2h: hid.has(ruleId(c.rule)), flags: []};
+    for(const [mode, V] of [['entries', F], ['max', M]]){ out[mode] = {};
+      for(const st of sites) out[mode][st] = BC.aggStats(only(V.cands[i].agg, st), V.cur.agg, null, true);
+      if(!cur) for(const a of sites) for(const b of sites) if(a!==b && beats(out[mode][a], curS[mode][a]) && loses(out[mode][b], curS[mode][b])) out.flags.push({mode, wins: a, loses: b}); }
+    return out; });
+  const slates = Object.fromEntries(sites.map(st=>[st, [...siteOf.values()].filter(x=>x===st).length]));
+  return {sites, slates, cur: curS, rules, gap: SPLIT_GAP};
+}
+const api = {siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
