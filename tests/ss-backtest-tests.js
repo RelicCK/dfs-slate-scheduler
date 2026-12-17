@@ -69,6 +69,27 @@ t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')=
   const one = {cands: [cur, split], cur: {...cur, rows: rows().slice(0, 4)}}; one.cur.max = {...cur.max, rows: rows().slice(0, 4)}; one.cands[0] = one.cur;
   t('site split: null with one site', V.siteSplit(one, 3)===null);
   V.setSport(''); }
+{ // by contest size: each slate has an SE ($5 x1), a small ($20 x20) and a large ($20 x150) contest. "bigwin" wins the
+  // large GPP on 4/4 slates but clearly loses SE; flagged. Weighing: large holds most fees; contest mean re-scores slates.
+  V.setSport('NHL', 'showdown');
+  const BC = require('../js/backtest-core.js'), C = [['single', 5, 1], ['small', 20, 20], ['large', 20, 150]];
+  const mk = (rule, roi) => { const rows = []; for(let s = 0; s < 4; s++) C.forEach(([g, fee, n], k)=>{ const cost = fee*n, r = roi[k][s];
+      rows.push({slate: 's'+s, key: 's'+s+'|'+g, size: g, site: 'DK', picker: {n, cost, pay: cost*(1+r), top1: r > 2 ? 1 : 0, top01: 0, copies: 0, heavy: 0, known: 0}}); });
+    const c = {rule, rows, agg: BC.slateAgg(rows)}; c.max = {rule, rows, agg: BC.slateAgg(rows)}; return c; };
+  const z = [0,0,0,0];
+  const cur = mk({...V.CURRENT}, [z, z, z]);
+  const big = mk({...V.CURRENT, uniques: 3}, [[-1,-1,-1,-1], z, [.5,.5,.5,.5]]);
+  const F = {cands: [cur, big], cur}, S = V.sizeSplit(F, 3), xb = S.rules.find(x=>x.c===big);
+  t('size split: 3 groups, 4 slates each, thin noted', S.groups.join()==='single,small,large' && S.count.entries.large.slates===4 && S.count.entries.single.contests===4 && S.thin.entries.length===3, S.count);
+  t('size split: per-group stats', xb.entries.large.slatesBeat===4 && Math.abs(xb.entries.large.roi-.5) < 1e-9 && Math.abs(xb.entries.single.roi+1) < 1e-9 && xb.entries.small.slatesBeat===0);
+  t('size split: wins large, loses single flagged in both modes', xb.flags.some(f=>f.wins==='large' && f.loses==='single' && f.mode==='entries') && xb.flags.some(f=>f.mode==='max'), xb.flags);
+  const W = V.weighCheck(F);
+  t('weigh check: large GPP holds most fees', W.entries.multi===4 && W.entries.over75===4 && Math.abs(W.entries.avgTop - 3000/3405) < 1e-9 && Math.abs(W.entries.costShare.large - 3000/3405) < 1e-9, W.entries);
+  const Cm = V.contestMean(F), sb = V.stats(Cm.cands[1], Cm.cur.agg), sf = V.stats(big, cur.agg);
+  t('contest mean: big rule = mean of contest ROIs (-1, 0, .5)/3 per slate, fee-weighted is positive', Math.abs(sb.roi - (-.5/3)) < 1e-9 && sf.roi > 0 && sb.slatesBeat===0 && sf.slatesBeat===4, {sb: sb.roi, sf: sf.roi});
+  t('contest mean: max view and current mapped', V.modeView(Cm, 'max').cur===Cm.cur.max && Cm.cur===Cm.cands[0] && V.contestMean(F)===Cm);
+  t('size split: null when no current', V.sizeSplit({cands: [], cur: null}, 3)===null);
+  V.setSport(''); }
 { // min salary 0 vs default: 3+ game slates with one pool (default stands in) are left out of the comparison
   const agg = rois => new Map(rois.map((r, i)=>['s'+i, {pay: 100*(1+r), cost: 100, top1:0, top01:0, contests:1, best:{pay:100*(1+r), cost:100}}]));
   const d = {rule: {...V.CURRENT}, agg: agg([0, 0, .5, .5])}, z = {rule: {...V.CURRENT, pool:'zero'}, agg: agg([.2, .2, .5, .5])};

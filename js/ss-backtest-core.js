@@ -320,7 +320,7 @@ function addRule(F, items, r){
   const rows = [], mrows = []; for(const it of items){ rows.push(...runItem(it, r)); mrows.push(...runItem(it, r, false, 'max')); }
   const c = mkCand2(r, rows, mrows); F.cands.push(c); if(isCurrent(r)) F.cur = c; return c;
 }
-function finish(F){ if(!F.cur) F.cur = F.cands.find(c=>isCurrent(c.rule)) || null; F._views = {}; return F; }
+function finish(F){ if(!F.cur) F.cur = F.cands.find(c=>isCurrent(c.rule)) || null; F._views = {}; F._cm = null; return F; }
 /* The run seen in one mode: 'entries' = F itself, 'max' = the same rules' contest-max results (same shape, so rank,
    verdict, holdout, oneAtATime and poolCompare work on either). */
 function modeView(F, mode){
@@ -442,10 +442,7 @@ function siteSplit(F, n){
   const siteOf = new Map(); for(const c of [F.cur, M.cur]) for(const x of c.rows) if(x.site) siteOf.set(x.slate, x.site);
   const sites = ['DK','FD'].filter(st=>[...siteOf.values()].includes(st)); if(sites.length < 2) return null;
   const only = (agg, st) => new Map([...agg].filter(([sl])=>(siteOf.get(sl)||'DK')===st));
-  const idx = [], seen = new Set(), add = i => { if(i >= 0 && !seen.has(i)){ seen.add(i); idx.push(i); } };
-  add(F.cands.indexOf(F.cur));
-  const hid = new Set(h2h().map(ruleId)); F.cands.forEach((c, i)=>{ if(hid.has(ruleId(c.rule))) add(i); });
-  for(const V of [F, M]) for(const [m] of BC.METHODS) rank(V, m).slice(0, n||3).forEach(x=>add(V.cands.indexOf(x.c)));
+  const {idx, hid} = checkIdx(F, n);
   const curS = {}; for(const [mode, V] of [['entries', F], ['max', M]]){ curS[mode] = {}; for(const st of sites) curS[mode][st] = BC.aggStats(only(V.cur.agg, st), V.cur.agg, null, true); }
   const beats = (s, c) => !!s.slatesOf && s.slatesBeat > s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi > c.roi + 1e-9;
   const loses = (s, c) => !!s.slatesOf && s.slatesBeat <= s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi < c.roi - SPLIT_GAP;
@@ -457,6 +454,63 @@ function siteSplit(F, n){
   const slates = Object.fromEntries(sites.map(st=>[st, [...siteOf.values()].filter(x=>x===st).length]));
   return {sites, slates, cur: curS, rules, gap: SPLIT_GAP};
 }
-const api = {siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+/* Rules for the split checks: current, the head-to-head rules, and the top n of each ranking in each mode (indexes
+   into F.cands). */
+function checkIdx(F, n){
+  const M = modeView(F, 'max'), idx = [], seen = new Set(), add = i => { if(i >= 0 && !seen.has(i)){ seen.add(i); idx.push(i); } };
+  add(F.cands.indexOf(F.cur));
+  const hid = new Set(h2h().map(ruleId)); F.cands.forEach((c, i)=>{ if(hid.has(ruleId(c.rule))) add(i); });
+  for(const V of [F, M]) for(const [m] of BC.METHODS) rank(V, m).slice(0, n||3).forEach(x=>add(V.cands.indexOf(x.c)));
+  return {idx, hid};
+}
+/* By contest size (person, Dec 17: does pooling very different contest sizes distort the verdicts?). Groups as
+   BC.SIZES: single entry (max 1), small multi-entry (field under 5,000), large GPP (5,000+). For each check rule, mode
+   and group: per-slate stats on that group's contests only (each slate's contests of that size, vs the current rules on
+   the same contests). Flag = beats current in one group (more than half of slates and higher ROI per slate) but clearly
+   loses in another (half or fewer and ROI per slate SPLIT_GAP+ below current). Groups under SIZE_THIN slates are thin. */
+const SIZE_THIN = 20;
+function sizeSplit(F, n){
+  const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
+  const by = (c, g) => { const k = '_sz'+g; return c[k] || (c[k] = BC.slateAgg(c.rows.filter(x=>x.size===g))); };
+  const groups = BC.SIZES.map(([g])=>g).filter(g=>[F.cur, M.cur].some(c=>by(c, g).size));
+  const {idx, hid} = checkIdx(F, n), curS = {}, count = {};
+  for(const [mode, V] of [['entries', F], ['max', M]]){ curS[mode] = {}; count[mode] = {};
+    for(const g of groups){ const a = by(V.cur, g); curS[mode][g] = BC.aggStats(a, a, null, true);
+      count[mode][g] = {slates: curS[mode][g].slates, contests: V.cur.rows.filter(x=>x.size===g && x.picker && x.picker.n).length}; } }
+  const beats = (s, c) => !!s.slatesOf && s.slatesBeat > s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi > c.roi + 1e-9;
+  const loses = (s, c) => !!s.slatesOf && s.slatesBeat <= s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi < c.roi - SPLIT_GAP;
+  const rules = idx.map(i=>{ const c = F.cands[i], cur = isCurrent(c.rule), out = {c, cur, h2h: hid.has(ruleId(c.rule)), flags: []};
+    for(const [mode, V] of [['entries', F], ['max', M]]){ out[mode] = {};
+      for(const g of groups) out[mode][g] = BC.aggStats(by(V.cands[i], g), by(V.cur, g), null, true);
+      if(!cur) for(const a of groups) for(const b of groups) if(a!==b && beats(out[mode][a], curS[mode][a]) && loses(out[mode][b], curS[mode][b])) out.flags.push({mode, wins: a, loses: b}); }
+    return out; });
+  const thin = {}; for(const mode of ['entries','max']) thin[mode] = groups.filter(g=>count[mode][g].slates < SIZE_THIN);
+  return {groups, names: Object.fromEntries(BC.SIZES), count, cur: curS, rules, gap: SPLIT_GAP, thin, thinN: SIZE_THIN};
+}
+/* How a slate's ROI weighs its contests. Slate ROI = slate payout / slate fees, so each contest counts by its fees
+   (entries x fee): one big contest can carry the slate. weighCheck reports, for the current rules in each mode, how
+   often one contest holds most of a slate's fees; contestMean(F) is the same run re-scored with each slate's ROI = the
+   plain average of its contests' ROIs (every contest on a slate counts the same), so verdicts can be compared. */
+function weighCheck(F){
+  const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
+  const one = c => { const by = new Map(); for(const x of c.rows){ const p = x.picker; if(!p || !p.n || !p.cost) continue; (by.get(x.slate) || by.set(x.slate, []).get(x.slate)).push({cost: p.cost, roi: p.pay/p.cost-1, size: x.size}); }
+    let multi = 0, over50 = 0, over75 = 0, shareSum = 0, flip = 0, gapSum = 0; const sizeCost = {};
+    for(const [, L] of by){ for(const x of L) sizeCost[x.size] = (sizeCost[x.size]||0) + x.cost;
+      if(L.length < 2) continue; multi++;
+      const tot = L.reduce((s, x)=>s+x.cost, 0), top = Math.max(...L.map(x=>x.cost))/tot; shareSum += top; if(top >= 0.5) over50++; if(top >= 0.75) over75++;
+      const w = L.reduce((s, x)=>s+x.cost*x.roi, 0)/tot, m = L.reduce((s, x)=>s+x.roi, 0)/L.length; gapSum += Math.abs(w-m); if((w > 0) !== (m > 0)) flip++; }
+    const tc = Object.values(sizeCost).reduce((a, b)=>a+b, 0);
+    return {slates: by.size, multi, over50, over75, avgTop: multi ? shareSum/multi : null, avgGap: multi ? gapSum/multi : null, flip, costShare: Object.fromEntries(Object.entries(sizeCost).map(([g, v])=>[g, tc ? v/tc : 0]))}; };
+  return {entries: one(F.cur), max: one(M.cur)};
+}
+// rows re-scored so a slate's "pay/cost" is the mean of its contests' ROIs (+1): each contest cost 1, paid its ROI+1
+const meanRows = rows => rows.map(x=>x.picker && x.picker.n && x.picker.cost ? {...x, picker: {...x.picker, pay: x.picker.pay/x.picker.cost, cost: 1}} : x);
+function contestMean(F){
+  if(F._cm) return F._cm;
+  const re = c => { if(!c) return c; const r = {...c, agg: BC.slateAgg(meanRows(c.rows))}; if(c.max && c.max!==c) r.max = {...c.max, agg: BC.slateAgg(meanRows(c.max.rows))}; else if(c.max===c) r.max = r; return r; };
+  const cands = F.cands.map(re), cur = F.cur ? cands[F.cands.indexOf(F.cur)] : null;
+  return F._cm = {...F, cands, cur, plain: re(F.plain), plain0: re(F.plain0), you: re(F.you), _views: {}, _blh: null, weighting: 'contest mean'};
+}
+const api = {sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

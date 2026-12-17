@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=10"></script>
-<script src="js/ss-backtest-core.js?v=13"></script>
+<script src="js/ss-backtest-core.js?v=14"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1227,7 +1227,7 @@ function bothHtml(F0, fmt, meth){
   h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th><th colspan="2">Holdout (rule vs current)</th></tr><tr><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>Your entries</th><th>Contest max</th></tr>`;
   h += `<tr><td>Current rules</td>${cell(ca)}${cell(cb)}<td>–</td><td>–</td></tr>`;
   h += B.length ? B.slice(0, 15).map(x=>`<tr><td>${rt(x.c.rule)}</td>${cell(x.a)}${cell(x.b)}${hoc(SV.pairHoldout(F0, x.c))}</tr>`).join('') : `<tr><td colspan="9" class="muted">None.</td></tr>`;
-  return h + `</table></div>` + siteHtml(F0, fmt);
+  return h + `</table></div>` + siteHtml(F0, fmt) + sizeHtml(F0, fmt) + weighHtml(F0, fmt);
 }
 /* DK vs FD check (verdicts above stay on both sites together): the current rules, head-to-head rules and top 3 of each
    ranking in each mode, split by site. */
@@ -1246,6 +1246,74 @@ function siteHtml(F0, fmt){
   const nf = S.rules.filter(x=>x.flags.length).length;
   h += `<div class="small" style="margin-top:4px">${nf ? `<b class="warn">${nf} rule${nf===1?'':'s'} flagged</b>: may behave differently by site. Recheck once each site has about 20 slates before trying site-specific settings.` : 'No rule beats current on one site while clearly losing on the other.'}</div>`;
   return h;
+}
+/* By contest size check (verdicts above pool every size together): the same rules as DK vs FD, split into single
+   entry, small multi-entry and large GPP. */
+const sizeShort = g => g==='single' ? 'Single entry' : g==='small' ? 'Small (<5,000)' : 'Large GPP (5,000+)';
+function sizeHtml(F0, fmt){
+  const S = SV.sizeSplit(F0, 3); if(!S || S.groups.length < 2) return '';
+  const rt = r => esc(SV.ruleText(r, fmt)), cnt = mode => S.groups.map(g=>`${esc(sizeShort(g))} ${S.count[mode][g].slates} slate${S.count[mode][g].slates===1?'':'s'} / ${S.count[mode][g].contests} contest${S.count[mode][g].contests===1?'':'s'}`).join(', ');
+  let h = `<h4 style="margin:12px 0 4px">By contest size <span class="muted tiny" style="font-weight:400">a check, not a verdict: the verdicts above pool every contest size</span></h4>`;
+  h += `<div class="small muted">Same rules as DK vs FD. Each group uses only its own contests on each slate, every slate counts once; "Beat" = slates beating the current rules on those contests. <b class="warn">Flag</b> = beats current in one size (more than half of slates and higher ROI per slate) but clearly loses in another (half or fewer and ROI per slate ${Math.round(S.gap*100)}+ points below current). Under ${S.thinN} slates = <i>thin</i>: a flag there is a reason to watch, not to split rules.</div>`;
+  for(const [mode, name] of [['entries', 'Your entries'], ['max', 'Contest max']]){
+    const thin = S.thin[mode];
+    h += `<div class="small" style="margin-top:6px"><b>${name}</b> <span class="muted">${cnt(mode)}${thin.length ? ' · thin: '+thin.map(sizeShort).map(esc).join(', ') : ''}</span></div><div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th>${S.groups.map(g=>`<th colspan="5">${esc(sizeShort(g))}${thin.includes(g) ? ' <span class="muted">(thin)</span>' : ''}</th>`).join('')}<th rowspan="2">Flag</th></tr><tr>${S.groups.map(()=>'<th>Slates</th><th>ROI per slate</th><th>Without best</th><th>Beat</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>').join('')}</tr>`;
+    h += S.rules.map(x=>{ const fl = x.flags.filter(f=>f.mode===mode);
+      return `<tr><td>${rt(x.c.rule)}${x.cur ? '' : x.h2h ? ' <span class="muted">(head-to-head)</span>' : ''}</td>${S.groups.map(g=>{ const s = x[mode][g];
+        return `<td class="nw">${s.slates}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${x.cur ? '–' : s.slatesBeat+' / '+s.slatesOf}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>`; }).join('')}<td>${fl.length ? '<b class="warn">'+esc(fl.map(f=>'wins '+sizeShort(f.wins)+', loses '+sizeShort(f.loses)+(S.thin[mode].includes(f.wins)||S.thin[mode].includes(f.loses) ? ' (thin)' : '')).join('; '))+'</b>' : ''}</td></tr>`; }).join('');
+    h += `</table></div>`; }
+  const nf = S.rules.filter(x=>x.flags.length).length;
+  h += `<div class="small" style="margin-top:4px">${nf ? `<b class="warn">${nf} rule${nf===1?'':'s'} flagged</b>: may behave differently by contest size.` : 'No rule beats current in one contest size while clearly losing in another.'}</div>`;
+  return h;
+}
+/* How each slate's ROI weighs its contests (fees), and the verdicts again with every contest on a slate counting the same. */
+const pc = v => v==null ? '–' : Math.round(v*100)+'%';
+function weighData(F0){
+  const W = SV.weighCheck(F0); if(!W) return null;
+  const Cm = SV.contestMean(F0), Mm = SV.modeView(Cm, 'max'), M = SV.modeView(F0, 'max');
+  const vs = [['entries', F0, Cm], ['max', M, Mm]].map(([mode, A, B])=>({mode, cur: [SV.stats(A.cur, A.cur.agg), SV.stats(B.cur, B.cur.agg)],
+    meth: BC.METHODS.map(([m, name])=>({m, name, a: SV.verdict(A, m), b: SV.verdict(B, m)}))}));
+  const both = [SV.bothModes(F0).length, SV.bothModes(Cm).length];
+  const {idx} = SV.checkIdx(F0, 3);
+  const rules = idx.map(i=>({c: F0.cands[i], cur: F0.cands[i]===F0.cur, e: [SV.stats(F0.cands[i], F0.cur.agg), SV.stats(Cm.cands[i], Cm.cur.agg)], x: [SV.stats(M.cands[i], M.cur.agg), SV.stats(Mm.cands[i], Mm.cur.agg)]}));
+  return {W, vs, both, rules};
+}
+const verdictShort = (v, fmt) => !v.top ? '–' : SV.isCurrent(v.top.c.rule) ? 'KEEP (current first)' : `${v.change ? 'CHANGE' : 'KEEP'}: ${SV.ruleText(v.top.c.rule, fmt)}`;
+function weighHtml(F0, fmt){
+  const D = weighData(F0); if(!D) return ''; const {W} = D, rt = r => esc(SV.ruleText(r, fmt));
+  const wl = (w, name) => !w.multi ? `${name}: every slate has one contest.` : `${name}: ${w.multi} of ${w.slates} slates have 2+ contests; on those the biggest contest holds ${pc(w.avgTop)} of the fees on average, over half on ${w.over50}, over three quarters on ${w.over75}. Fee-weighted vs contest average differ by ${Math.round(w.avgGap*100)} points per slate on average and land on opposite sides of break-even on ${w.flip}. Fees by size: ${Object.entries(w.costShare).map(([g, v])=>sizeShort(g)+' '+pc(v)).join(', ')}.`;
+  let h = `<h4 style="margin:12px 0 4px">How a slate's contests are weighed <span class="muted tiny" style="font-weight:400">a check, not a verdict</span></h4>`;
+  h += `<div class="small">A slate's ROI is its total payout over its total fees, so each contest counts by what it cost (entries x fee); a 150-entry GPP outweighs a single entry on the same slate. Below, the same run with each slate's ROI = the plain average of its contests' ROIs (every contest counts the same).</div>`;
+  h += `<div class="small muted" style="margin-top:4px">${esc(wl(W.entries, 'Your entries'))}<br>${esc(wl(W.max, 'Contest max'))}</div>`;
+  h += `<div class="svt"><table class="tbl small"><tr><th>Ranking</th><th>Your entries: by fees</th><th>Your entries: contest average</th><th>Contest max: by fees</th><th>Contest max: contest average</th></tr>`;
+  h += BC.METHODS.map(([m, name], k)=>`<tr><td>${esc(name.replace('contest','slate').replace('defaults','current rules'))}</td>${D.vs.map(v=>`<td>${esc(verdictShort(v.meth[k].a, fmt))}</td><td>${esc(verdictShort(v.meth[k].b, fmt))}</td>`).join('')}</tr>`).join('');
+  h += `<tr><td>Current rules ROI per slate</td>${D.vs.map(v=>`<td>${p0(v.cur[0].roi)}</td><td>${p0(v.cur[1].roi)}</td>`).join('')}</tr><tr><td>Rules beating current on >half of slates in both modes</td><td colspan="2">by fees: ${D.both[0]}</td><td colspan="2">contest average: ${D.both[1]}</td></tr></table></div>`;
+  const cell = s => `<td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesBeat} / ${s.slatesOf}</td>`;
+  h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries: by fees</th><th colspan="3">Your entries: contest average</th><th colspan="3">Contest max: by fees</th><th colspan="3">Contest max: contest average</th></tr><tr>${'<th>ROI per slate</th><th>Without best</th><th>Beat</th>'.repeat(4)}</tr>`;
+  h += D.rules.map(x=>`<tr><td>${rt(x.c.rule)}</td>${cell(x.e[0])}${cell(x.e[1])}${cell(x.x[0])}${cell(x.x[1])}</tr>`).join('') + `</table></div>`;
+  const changed = D.vs.flatMap(v=>v.meth.filter(x=>verdictShort(x.a, fmt)!==verdictShort(x.b, fmt)).map(x=>(v.mode==='max' ? 'contest max' : 'your entries')+' / '+x.name.replace('contest','slate').replace('defaults','current rules')));
+  h += `<div class="small" style="margin-top:4px">${changed.length ? `<b class="warn">Weighing changes the answer in: ${esc(changed.join('; '))}.</b> The fee-weighted verdict above still stands; treat this as a reason to look closer.` : 'Weighing contests equally gives the same verdicts.'}</div>`;
+  return h;
+}
+function sizeExport(F0, fmt){
+  const S = SV.sizeSplit(F0, 3), L = [];
+  if(S && S.groups.length >= 2){
+    L.push('', `BY CONTEST SIZE CHECK (verdicts pool all sizes; per-slate within each size; flag = beats current in one size, clearly loses (<=half of slates, ROI/slate ${Math.round(S.gap*100)}+ pts below) in another; thin = under ${S.thinN} slates)`);
+    for(const mode of ['entries','max']) L.push(`  ${mode}: ${S.groups.map(g=>sizeShort(g)+' '+S.count[mode][g].slates+' slates/'+S.count[mode][g].contests+' contests'+(S.thin[mode].includes(g) ? ' (thin)' : '')).join(', ')}`);
+    const one = (s, cur) => `${s.slates} sl, ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}${cur ? '' : ', beat '+s.slatesBeat+'/'+s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})`;
+    for(const x of S.rules){ L.push(`${SV.ruleText(x.c.rule, fmt)}${x.cur ? '' : x.h2h ? ' (head-to-head)' : ''}`);
+      for(const mode of ['entries','max']) L.push(`  ${mode}: ${S.groups.map(g=>sizeShort(g)+' '+one(x[mode][g], x.cur)).join(' | ')}`);
+      if(x.flags.length) L.push(`  FLAG: ${x.flags.map(f=>`beats current in ${sizeShort(f.wins)}, clearly loses in ${sizeShort(f.loses)} (${f.mode==='max' ? 'contest max' : 'your entries'})${S.thin[f.mode].includes(f.wins)||S.thin[f.mode].includes(f.loses) ? ' [thin]' : ''}`).join('; ')}`); }
+    const nf = S.rules.filter(x=>x.flags.length).length; L.push(nf ? `${nf} rule(s) flagged` : 'No rule flagged'); }
+  const D = weighData(F0); if(!D) return L;
+  const wl = w => !w.multi ? 'every slate has one contest' : `${w.multi}/${w.slates} slates have 2+ contests; biggest contest = ${pc(w.avgTop)} of fees on avg, >50% on ${w.over50}, >75% on ${w.over75}; fee-weighted vs contest-average gap ${Math.round(w.avgGap*100)} pts/slate, opposite sign on ${w.flip}; fees by size ${Object.entries(w.costShare).map(([g, v])=>sizeShort(g)+' '+pc(v)).join(', ')}`;
+  L.push('', 'CONTEST WEIGHING CHECK (slate ROI = payout/fees, so contests count by fees; alternative = mean of contest ROIs within slate)');
+  L.push(`  entries: ${wl(D.W.entries)}`, `  max: ${wl(D.W.max)}`);
+  for(const v of D.vs){ L.push(`  ${v.mode}: current ROI/slate by fees ${p0(v.cur[0].roi)} vs contest avg ${p0(v.cur[1].roi)}; verdicts by fees | contest avg: ${v.meth.map(x=>x.name.replace('contest','slate')+': '+verdictShort(x.a, fmt)+' | '+verdictShort(x.b, fmt)).join('; ')}`); }
+  L.push(`  rules beating current >half of slates in both modes: by fees ${D.both[0]}, contest avg ${D.both[1]}`);
+  const s3 = s => `${p0(s.roi)}, w/o best ${p0(s.trim)}, beat ${s.slatesBeat}/${s.slatesOf}`;
+  for(const x of D.rules) L.push(`  ${SV.ruleText(x.c.rule, fmt)}: entries fees ${s3(x.e[0])} | avg ${s3(x.e[1])} || max fees ${s3(x.x[0])} | avg ${s3(x.x[1])}`);
+  return L;
 }
 function siteExport(F0, fmt){
   const S = SV.siteSplit(F0, 3); if(!S) return [];
@@ -1275,6 +1343,7 @@ function exportText(){
   L0.push(ln('No diversification', SV.stats(F0.plain, F0.cur.agg), SV.stats(M.plain, M.cur.agg)));
   B.slice(0, 10).forEach((x, i)=>L0.push(`${i+1}. ${ln(SV.ruleText(x.c.rule, SVF.fmt), x.a, x.b)}${hot(SV.pairHoldout(F0, x.c))}`));
   L0.push(...siteExport(F0, SVF.fmt));
+  L0.push(...sizeExport(F0, SVF.fmt));
   return [L0.join('\n'), '', '=== YOUR ENTRIES MODE ===', exportMode(F0), '', '=== CONTEST MAX MODE ===', exportMode(M)].join('\n');
 }
 function exportMode(F){
