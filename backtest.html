@@ -147,7 +147,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="small" id="svData" style="margin-top:8px"></div>
     <details class="gbox" id="svAddBox"><summary>Add Savant Score pools to saved slates <span class="muted tiny" id="svMissN"></span></summary>
-      <div class="row" style="margin-top:8px"><button class="sm primary" id="svAdd">Add pool files</button><span class="small muted">Pick any number of Sim Savant pool exports (default and min salary 0 together is fine); each goes to the slate whose players it has, and the one with the lower lineup salaries is kept as the min salary 0 pool.</span></div>
+      <div class="row" style="margin-top:8px"><button class="sm primary" id="svAdd">Add pool files</button><span class="small muted">Pick any number of Sim Savant pool exports (default and min salary 0 together is fine); each goes to the slate whose players it has, and the one with the lower lineup salaries is kept as the min salary 0 pool. Slates with 3 or more games only need the default pool.</span></div>
       <div class="small" id="svAddMsg" style="margin-top:6px"></div>
       <div id="svMiss" style="margin-top:6px"></div>
     </details>
@@ -1257,16 +1257,19 @@ function exportMode(F){
 // slates with standings and an entries file but no Savant Score pool, most useful first: this sport and slate type,
 // most contests with standings, newest first
 let svShowAll = false;
+// min salary 0 pools only matter on short slates: on 3+ games only the default pool is asked for
+const needsZero = r => gamesN(r) < 3;
 function svMissing(){
   const sport = $('svSport').value, fmt = fmtNow(), out = [];
   for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
-    if(!f.entries || (f.sv_pool && f.sv_pool0) || !n) continue; out.push({key, r, n, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
+    const need0 = needsZero(r); // a min salary 0 pool is only expected on 1-2 game slates
+    if(!f.entries || (f.sv_pool && (f.sv_pool0 || !need0)) || !n) continue; out.push({key, r, n, need0, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
   return out.sort((a,b)=>(b.mine?1:0)-(a.mine?1:0) || b.n-a.n || (b.r.date > a.r.date ? 1 : -1));
 }
 function renderMiss(){
   const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
   $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(every slate with standings has one)';
-  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td class="${siteCls(x.r.site)}">${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny muted">${x.r.files.sv_pool ? 'has one, needs the other' : 'needs both'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
+  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td class="${siteCls(x.r.site)}">${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny muted">${x.r.files.sv_pool ? 'has one, needs the other' : !x.need0 ? 'needs the default pool' : x.r.files.sv_pool0 ? 'needs the default pool' : 'needs both'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
   $('svMiss').querySelectorAll('[data-svadd]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svadd]; pickFiles(true, async files=>{ if(!files.length) return; const out = []; let bad = false;
     for(const f of files){ try{ out.push((await Ledger.placeSavant(x.key, f)).msg); }catch(err){ out.push(f.name+': '+err.message); bad = true; } } // both pools at once: told apart by lowest salary
     $('svAddMsg').innerHTML = '<span class="'+(bad ? 'warn' : 'good')+'">'+esc(out.join(' · '))+'</span>'; }); });
