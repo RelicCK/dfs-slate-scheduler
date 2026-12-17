@@ -933,10 +933,14 @@ async function doPushSync(){
   pushTimer = null;
   const t = syncTopic(); if(!t && !ghSync()) return;
   if(!LS.get('changedAt',0)) LS.set('changedAt', Date.now());
+  let gh = null;
+  // a History repo save that worked is worth saying even when ntfy can't be reached from this device
+  const ghNote = async () => { const ok = await gh; const n = Object.keys(slates).length; return ok===true ? ` Saved ${n} slate${n==1?"":"s"} to the History repo instead.` : ''; };
   try{
     const data = {v:1, at:LS.get('changedAt',0), slates:slimSlates(), sent:sentForSync(), sched:schedForSync()};
-    pushGitHub(data);
-    if(!t) return;
+    gh = pushGitHub(data);
+    if(!t){ const ok = await gh, n = data.slates.length;
+      syncStatus(ok===false ? 'saving to the History repo failed (check the token on Dupe Checker > History).' : `saved ${n} slate${n==1?'':'s'} to the History repo at ${nowStr()} (no ntfy topic set).`, ok===false); return; }
     const body = await pack(data);
     // ntfy.sh turns messages over 4 KB into file attachments that expire after a few hours,
     // so bigger data goes out as several normal messages that the other device puts back together.
@@ -947,21 +951,22 @@ async function doPushSync(){
     else { const id = Math.random().toString(36).slice(2,8), n = Math.ceil(body.length/CH);
       for(let i=0;i<n;i++) parts.push(`~${id}.${i}.${n}.` + body.slice(i*CH,(i+1)*CH)); }
     let r; for(const [i,part] of parts.entries()){ if(i) await new Promise(res=>setTimeout(res,1500));
-      r = await fetch(`https://ntfy.sh/${encodeURIComponent(t)}?priority=1`, {method:'POST', body:part}); if(!r.ok) break; }
+      r = await fetch(`https://ntfy.sh/${encodeURIComponent(t)}?priority=1`, {method:'POST', body:part, signal:AbortSignal.timeout(15e3)}); if(!r.ok) break; }
     if(r.status==429){ pushBackoff = Math.min(pushBackoff ? pushBackoff*2 : 60e3, 30*60e3); pushRetryAt = Date.now()+pushBackoff; pushSync();
       syncStatus(`ntfy is limiting messages right now; will share again at ${fmtTime(pushRetryAt)}.`, true); return; }
     if(r.ok){ pushBackoff = 0; pushRetryAt = 0; LS.set('pushedAt', Date.now()); LS.set('pushedSig', sig); { const n=Object.keys(slates).length; syncStatus(`shared ${n} slate${n==1?"":"s"} at ${nowStr()}.`); }; }
-    else syncStatus(`sharing failed (ntfy ${r.status}).`, true);
-  }catch(e){ syncStatus('sharing failed: '+e.message, true); }
+    else syncStatus(`sharing through ntfy failed (ntfy ${r.status}).`+await ghNote(), true);
+  }catch(e){ syncStatus(`sharing through ntfy failed: ${e.message}.`+await ghNote(), true); }
 }
 function changed(){ editedHere = true; LS.set('changedAt', Date.now()); pushSync(); }
 // copy kept in the History sync repo; skipped when unchanged, and an empty list is only shared
 // after a change made here (so a fresh device can't wipe the slates of your other device)
 async function pushGitHub(data){
-  if(!ghSync() || (!data.slates.length && !editedHere)) return;
+  if(!ghSync() || (!data.slates.length && !editedHere)) return null;
   const sig = hkey(JSON.stringify(data));
-  if(sig === LS.get('ghPushedSig','')) return;
-  try{ if(await SettingsSync.push(GH_SLATES, data, data.at)) LS.set('ghPushedSig', sig); }catch(e){}
+  if(sig === LS.get('ghPushedSig','')) return true;
+  try{ if(await SettingsSync.push(GH_SLATES, data, data.at)){ LS.set('ghPushedSig', sig); return true; } }catch(e){}
+  return false;
 }
 // merge done marks from other devices: for each lock, the most recent tick/untick wins
 function mergeDone(list){
@@ -1023,18 +1028,21 @@ function joinChunks(bodies){
   return out;
 }
 async function pullSync(force){
-  const t = syncTopic(); if(!t && !ghSync()){ syncStatus('enter your ntfy topic to share slates between devices.'); return; }
+  const t = syncTopic(); if(!t && !ghSync()){ syncStatus('enter your ntfy topic in settings, or set up History sync on Dupe Checker > History, to share slates between devices.', true); return; }
   const ghP = ghSync() ? SettingsSync.pull(GH_SLATES).catch(()=>null) : Promise.resolve(null);
   const payloads = []; let err = null;
   if(t) try{
-    const txt = await (await fetch(`https://ntfy.sh/${encodeURIComponent(t)}/json?poll=1&since=24h`)).text();
+    const txt = await (await fetch(`https://ntfy.sh/${encodeURIComponent(t)}/json?poll=1&since=24h`, {signal:AbortSignal.timeout(15e3)})).text();
     const msgs = txt.split('\n').filter(Boolean).map(l=>JSON.parse(l)).filter(m=>m.event=='message' && m.message);
     const bodies = []; for(const m of msgs){ try{ bodies.push(await msgBody(m)); }catch(e){} }
     for(const b of joinChunks(bodies)){ try{ payloads.push(await unpack(b)); }catch(e){} }
   }catch(e){ err = e; }
   const g = await ghP; if(g && g.value && g.value.v==1 && Array.isArray(g.value.slates)) payloads.push(g.value);
-  if(err && !payloads.length){ syncStatus('check failed: '+err.message, true); return; }
-  try{ await applyRemote(payloads, force); }catch(e){ syncStatus('check failed: '+e.message, true); }
+  if(err && !payloads.length) syncStatus(`can't reach ntfy.sh from this device (${err.message}).`+(ghSync() ? '' : ' Set up History sync on Dupe Checker > History to sync without it.'), true);
+  else try{ await applyRemote(payloads, force); }catch(e){ syncStatus('check failed: '+e.message, true); }
+  // the History repo copy is missing or older than this device's slates: save it now
+  // (the ntfy share may still be fresh, so applyRemote wouldn't share again)
+  if(ghSync() && Object.keys(slates).length && (!g || (g.at||0) < LS.get('changedAt',0))){ LS.set('ghPushedSig',''); pushSync(true); }
   liveSync();
 }
 // live updates while the page is open: changes from your other device show up within seconds
