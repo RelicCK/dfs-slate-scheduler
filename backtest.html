@@ -213,7 +213,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=9"></script>
-<script src="js/ss-backtest-core.js?v=9"></script>
+<script src="js/ss-backtest-core.js?v=10"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1119,7 +1119,9 @@ function svSlates(){
   const src = $('svSrc').value, sport = $('svSport').value, fmt = fmtNow(), site = $('svSite').value, out = [];
   for(const [key, r] of Object.entries(Ledger.load().slates)){
     const f = r.files||{}, pool = src==='sv' || src==='both' ? f.sv_pool : src==='sv0' ? f.sv_pool0 : f.pool, res = Object.values(r.contests||{}).filter(c=>c.result);
-    if(!pool || !f.entries || !res.length || (src==='both' && !f.sv_pool0)) continue;
+    // "both": a 3+ game slate only needs the default pool (min salary 0 is only exported on 1-2 game slates), so it still
+    // counts, with its default pool standing in for min salary 0 (left out of the min salary 0 vs default comparison)
+    if(!pool || !f.entries || !res.length || (src==='both' && !f.sv_pool0 && Ledger.needsZeroPool(r))) continue;
     if(r.sport && r.sport!==sport) continue;
     if(fmtOfRec(r)!==fmt) continue;
     if(site!=='all' && (r.site||'DK')!==site) continue;
@@ -1154,7 +1156,7 @@ async function run(){
           Z = prepCache.get(k0); if(Z.skip){ notes.push(`${r.date} ${r.label} (min salary 0 pool): ${Z.skip}`); continue; } }
         if((it.S.sd ? 'showdown' : 'classic')!==fmt) continue;
         const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: ${err.message}`); } }
-        if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, Z: Z ? {S: Z.S, slate: Z.slate} : null, cs, recs: Object.values(r.contests||{})});
+        if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, Z: Z ? {S: Z.S, slate: Z.slate} : src==='both' ? {S: it.S, slate: it.slate, same: true} : null, cs, recs: Object.values(r.contests||{})});
       }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
     }
     if(!items.length){ say('<span class="warn">None of those slates could be read.</span> '+esc(notes.join(' · '))); return; }
@@ -1181,7 +1183,7 @@ function render(){
     h += `<div class="small" style="margin-bottom:4px"><b>${esc(name.replace('contest','slate').replace('defaults','current rules'))}:</b> ${!top ? '–' : SV.isCurrent(top.c.rule) ? 'the current rules rank first. <b>Keep them.</b>' : `top rule ${rt(top.c.rule)} (${p0(top.st.roi)} vs current ${p0(cur.roi)}). ${v.change ? '<b class="pos">Worth a change</b>: ' : '<b>Keep the current rules</b>: it '}${esc(v.why)}.`} ${v.H && v.H.roi!=null ? `<span class="muted">Holdout (choose on the other slates, score on the left-out one): ${p0(v.H.roi)} vs current ${p0(v.H.def.roi)}, beat it on ${v.H.beat} of ${v.H.of} slates.</span>` : ''}</div>`; }
   const PCmp = SV.poolCompare(F, meth);
   if(PCmp){ const b = PCmp.bestDef, z = PCmp.bestZero, c = PCmp.cur;
-    h += `<h4 style="margin:12px 0 4px">Min salary 0 vs default pool</h4><div class="small">Every rule ran on both pools of the same ${items.length} slates. The min salary 0 pool had the higher ROI per slate with <b>${PCmp.zeroWins} of ${PCmp.n}</b> rules, and beat the default pool on more than half of slates with <b>${PCmp.zeroMajority} of ${PCmp.n}</b>.${c ? ` Your current rules: default ${p0(c.sd.roi)}, min salary 0 ${p0(c.sz.roi)} (min salary 0 better on ${c.w} of ${c.of} slates).` : ''}</div>`;
+    h += `<h4 style="margin:12px 0 4px">Min salary 0 vs default pool</h4><div class="small">Every rule ran on both pools of the same ${PCmp.slates} slates${PCmp.onePool ? ` (${PCmp.onePool} slate${PCmp.onePool===1?'':'s'} with 3+ games and one pool left out here)` : ''}. The min salary 0 pool had the higher ROI per slate with <b>${PCmp.zeroWins} of ${PCmp.n}</b> rules, and beat the default pool on more than half of slates with <b>${PCmp.zeroMajority} of ${PCmp.n}</b>.${c ? ` Your current rules: default ${p0(c.sd.roi)}, min salary 0 ${p0(c.sz.roi)} (min salary 0 better on ${c.w} of ${c.of} slates).` : ''}</div>`;
     h += `<div class="svt"><table class="tbl small">${head('Best rule on each pool', 'Median deepest pick')}${b ? row('Default: '+rt(b.c.rule), b.st, mr(b.c), b.c) : ''}${z ? row('Min salary 0: '+rt(z.c.rule), z.st, mr(z.c), z.c) : ''}</table></div>`; }
   h += `<h4 style="margin:12px 0 4px">Baselines</h4><div class="svt"><table class="tbl small">${head('', 'Median deepest pick')}${row('Current rules', cur, mr(F.cur), F.cur)}${row('No diversification (Savant top X: top lineups, no exact copies)', st(F.plain), mr(F.plain), F.plain)}${F.plain0 ? row('No diversification, min salary 0 pool', st(F.plain0), mr(F.plain0), F.plain0) : ''}${row('Your entries (what you played)', st(F.you), '')}</table></div>`;
   h += `<h4 style="margin:12px 0 4px">Top 15 by ${esc(($('svRank').selectedOptions[0]||{}).text||meth)}</h4><div class="svt"><table class="tbl small">${head('Rule', 'Median deepest pick')}${R.slice(0, 15).map(x=>row(rt(x.c.rule)+(SV.isCurrent(x.c.rule) ? ' <b>(current)</b>' : ''), x.st, mr(x.c), x.c)).join('')}</table></div>`;
