@@ -59,9 +59,12 @@ function setSport(sp, fmt){
    1 different, Savant Score order); other classic none. */
 /* NFL showdown (Dec 17, 20-slate run): current x1.5 vs per-player cushion caps (pool share +10 / +20), captain cap as current. */
 const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}];
-const h2h = () => FMT==='classic' ? (CL ? [{...BASE, cap:'top3'}] : []) : SPORT==='NBA' ? [{...CURRENT, cap:'share*1.5', cpt:'same'}] : SPORT_RAW==='NFL' ? H2H_NFL : H2H;
+/* NBA showdown (Dec 17, 67-slate run): the old rule (share x1.5) and pool share x2 per player + 2 players different +
+   top 500 re-picked by P90 (captain cap = the same x2 rule, caps loosen as usual). */
+const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2, order:'p90 500'}];
+const h2h = () => FMT==='classic' ? (CL ? [{...BASE, cap:'top3'}] : []) : SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H;
 // What the head-to-head compares against (heading + copied text)
-const h2hLabel = () => FMT==='classic' ? 'the old rule (top 3 avg flat cap)' : SPORT==='NBA' ? 'the old rule (share x1.5)' : SPORT_RAW==='NFL' ? 'pool share +10 and +20 per player' : 'captain share +10';
+const h2hLabel = () => FMT==='classic' ? 'the old rule (top 3 avg flat cap)' : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 and +20 per player' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -511,6 +514,6 @@ function contestMean(F){
   const cands = F.cands.map(re), cur = F.cur ? cands[F.cands.indexOf(F.cur)] : null;
   return F._cm = {...F, cands, cur, plain: re(F.plain), plain0: re(F.plain0), you: re(F.you), _views: {}, _blh: null, weighting: 'contest mean'};
 }
-const api = {sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

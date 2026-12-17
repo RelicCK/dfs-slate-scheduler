@@ -102,8 +102,9 @@ for(const n of [5, 20, 60, 150]){
   const a = S.pick(pool, null, {...S.sdDefaults('NBA'), n}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, n).picks.map(r=>r.i).join(), c = V.pick(SP, {...V.CURRENT, cap:'none', cpt:'share+10'}, n).picks.map(r=>r.i).join();
   t('NBA: current rule = the page\'s NBA picks = none + captain share +10, '+n+' lineups', a===b && b===c);
 }
-t('NBA: head-to-head = old rule share x1.5; text names the NBA rule', V.h2h().length===1 && V.h2h()[0].cap==='share*1.5' && /no player cap, each captain's captain share \+10 \(current NBA\)/.test(V.capText('current', 'showdown')), V.capText('current','showdown'));
-{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + old rule', G.length===2 && G.some(g=>g.cap==='share*1.5'), G.map(V.ruleId)); }
+t('NBA: head-to-head = old rule share x1.5 + share x2/2 different/P90 500; text names the NBA rule', V.h2h()===V.H2H_NBA && V.h2h().length===2 && V.h2h()[0].cap==='share*1.5' && V.h2h()[0].cpt==='same'
+  && V.ruleId(V.h2h()[1])===V.ruleId({...V.CURRENT, cap:'share*2', uniques:2, order:'p90 500'}) && /share x2/.test(V.h2hLabel()) && /no player cap, each captain's captain share \+10 \(current NBA\)/.test(V.capText('current', 'showdown')), V.capText('current','showdown'));
+{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + both head-to-head rules', G.length===3 && G.some(g=>g.cap==='share*1.5') && G.some(g=>g.cap==='share*2' && g.uniques===2 && g.order==='p90 500'), G.map(V.ruleId)); }
 V.setSport('NHL'); t('other sports: current text = share x1.5', /pool share x1.5 \(current\)/.test(V.capText('current', 'showdown')) && V.h2h()===V.H2H);
 { const a = S.pick(pool, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join(); t('other sports: current still = x1.5 page picks', a===b); }
 // NFL showdown (Dec 17): head-to-head = current x1.5 vs per-player pool share +10 / +20 (captain cap as current)
