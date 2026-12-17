@@ -15,6 +15,7 @@
    Classic (no captain slot; person's rule 2026-12-13): no tolerance or min cap. Every player gets the same flat cap:
    the average pool share of the pool's 3 most-exposed players (editable, classicCap %). The cap loosens the same way
    (+5, +10, +20, +40 points, then none); depth, order and no exact copies are unchanged.
+   NHL classic (Dec 17, CL_SETS): no player cap, 2 players different, the pool's top 500 re-picked by P90 (repick).
    Identity, entries file parsing and the upload file come from picker-core.js. */
 (function(root){
 'use strict';
@@ -25,13 +26,21 @@ const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
 const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
 /* (a pool without the column is ranked by file order, see parsePool) */
 const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0, // classicCap 0 = auto (avg of the top 3 pool shares)
-  noPlayerCap: false, cptCap: 'same', cptTol: 10}; // showdown captains: 'same' = the player rule, 'share' = captain pool share + cptTol points
+  noPlayerCap: false, cptCap: 'same', cptTol: 10, // showdown captains: 'same' = the player rule, 'share' = captain pool share + cptTol points
+  repick: 0}; // > 0: the pool's top repick lineups (Savant Score order) re-sorted by P90, the rest after them unchanged
 /* Showdown cap rules per sport ("sets"); a sport not listed uses DEFAULTS. NBA (Dec 17 backtest, 67 NBA showdown slates:
    beat share x1.5 on 39/67 slates with your entries and 37/67 at contest max, holdout passed in both): no player cap,
    each captain capped at his captain pool share +10 points (same min cap and loosening). */
 const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10}};
 const sdSet = sport => SD_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
 const sdDefaults = sport => Object.assign({}, DEFAULTS, SD_SETS[sdSet(sport)] || {});
+/* Classic rules per sport. NHL (Dec 17 backtest, 7 NHL classic slates, the first classic run where a change passed every
+   check; thin, watch it forward): no player cap, every pick 2 players different from every other, the pool's top 500
+   re-picked by P90 (-7% vs -52% with your entries, 6 of 7 slates; +30% vs -42% at contest max, 6 of 7; holdout passed in
+   both). Other sports: one flat cap = avg pool share of the top 3, 1 different, Savant Score order. */
+const CL_SETS = {NHL: {noPlayerCap: true, uniques: 2, repick: 500}};
+const clSet = sport => CL_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
+const clDefaults = sport => Object.assign({}, DEFAULTS, CL_SETS[clSet(sport)] || {});
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
@@ -66,18 +75,18 @@ function parsePool(text){
   const slots = h.slice(0, iProj);
   if(slots.length<2) throw new Error('Could not find the roster columns (CPT / FLEX or positions) before "Proj".');
   const capIdx = CAP_SLOTS.includes(slots[0].toUpperCase()) ? 0 : -1;
-  const iSal = h.findIndex(x=>/^salary$/i.test(x)), iTop1 = h.findIndex(x=>/^top\s*1\s*%/i.test(x)), iOwn = h.findIndex(x=>/^own/i.test(x));
+  const iSal = h.findIndex(x=>/^salary$/i.test(x)), iTop1 = h.findIndex(x=>/^top\s*1\s*%/i.test(x)), iOwn = h.findIndex(x=>/^own/i.test(x)), iP90 = h.findIndex(x=>/^p90$/i.test(x));
   const out = [];
   for(let r=1;r<rows.length;r++){
     const x = rows[r], ids = slots.map((_,j)=>String(x[j]==null?'':x[j]).trim());
     if(ids.some(v=>v==='')) continue;
     out.push({i:out.length, ids, score: byFile ? NaN : num(x[iS]), proj: iProj<h.length ? num(x[iProj]) : NaN, sal: iSal>=0 ? num(x[iSal]) : NaN,
-      top1: iTop1>=0 ? num(x[iTop1]) : NaN, own: iOwn>=0 ? num(x[iOwn]) : NaN, raw:x});
+      top1: iTop1>=0 ? num(x[iTop1]) : NaN, own: iOwn>=0 ? num(x[iOwn]) : NaN, p90: iP90>=0 ? num(x[iP90]) : NaN, raw:x});
   }
   if(!out.length) throw new Error('No complete lineups in the pool file.');
   if(byFile) for(const r of out) r.score = out.length - r.i; // file order: first row scores highest
   if(!byFile && !out.some(r=>!isNaN(r.score))) throw new Error('The "'+h[iS]+'" column is empty.');
-  return {header:h, slots, capIdx, scoreCol: byFile ? 'File order' : h[iS], byFile, rows:out};
+  return {header:h, slots, capIdx, scoreCol: byFile ? 'File order' : h[iS], byFile, hasP90: out.some(r=>!isNaN(r.p90)), rows:out};
 }
 
 // sorted pool (best first) and rank of every row (1 = best; competition ranking)
@@ -86,6 +95,14 @@ function order(pool, lowFirst){
   const s = pool.rows.slice().sort((a,b)=>v(b)-v(a) || a.i-b.i);
   let prev = null, rk = 0; s.forEach((r, k)=>{ const x = v(r); if(x!==prev){ rk = k+1; prev = x; } r.rank = rk; });
   return s;
+}
+/* The walk order: the sorted pool, with its top K re-sorted by P90 (highest first; blank last; ties keep Savant order) and
+   the rest after them unchanged (the Savant backtest's "top K re-picked by P90"). Ranks stay the Savant Score ranks. */
+function walkOrder(pool, lowFirst, repick){
+  const s = order(pool, lowFirst), K = Math.min(s.length, Math.max(0, Math.floor(Number(repick)||0)));
+  if(!K || !pool.hasP90) return s;
+  const v = r => isNaN(r.p90) ? -Infinity : r.p90, top = s.slice(0, K).map((r, k)=>({r, k})).sort((a,b)=>(v(b.r)-v(a.r)) || a.k-b.k).map(x=>x.r);
+  return top.concat(s.slice(K));
 }
 
 /* Pool shares: {player: Map key -> share 0..1, cpt: Map key -> share (showdown)} */
@@ -120,7 +137,7 @@ function flatCap(shares){
 function pick(pool, ent, opt){
   const o = Object.assign({}, DEFAULTS, opt||{}), N = Math.max(0, Math.floor(o.n||0));
   const id = PC.identity(pool, ent), key = id.key, shares = poolShares(pool, key);
-  const sorted = order(pool, o.lowFirst), size = pool.slots.length, maxShared = size - Math.max(0, Math.floor(o.uniques||0));
+  const sorted = walkOrder(pool, o.lowFirst, o.repick), repickUsed = o.repick > 0 && !!pool.hasP90, size = pool.slots.length, maxShared = size - Math.max(0, Math.floor(o.uniques||0));
   const keysOf = new Map(); for(const r of pool.rows) keysOf.set(r.i, [...new Set(r.ids.map(key))]);
   const capKey = r => pool.capIdx===0 ? key(r.ids[0]) : null;
   const plC = new Map(), cpC = new Map(), picks = [], taken = new Set(), sets = [], exact = new Set(), steps = [];
@@ -129,8 +146,8 @@ function pick(pool, ent, opt){
   const cap = classic ? (Number(o.classicCap) > 0 ? Math.min(100, Number(o.classicCap)) : autoCap) : NaN;
   const mult = Number(o.mult) > 0 ? Number(o.mult) : 1;
   const limit = (share, t) => capCount(N, share, t, classic, mc, mult);
-  /* showdown: no player cap and/or captains by captain share + cptTol (+ the same loosening points as the step) */
-  const noPl = !classic && !!o.noPlayerCap, cptShare = !classic && o.cptCap==='share', cptTol = Math.max(0, Number(o.cptTol)||0);
+  /* no player cap (classic too: NHL) and/or, showdown, captains by captain share + cptTol (+ the step's loosening points) */
+  const noPl = !!o.noPlayerCap, cptShare = !classic && o.cptCap==='share', cptTol = Math.max(0, Number(o.cptTol)||0);
   const plLimit = (share, t) => noPl ? Infinity : limit(share, t);
   const cpLimit = (share, t) => t===Infinity ? Infinity : cptShare ? capCount(N, share, cptTol + (t - base), false, mc, 1) : noPl ? Infinity : limit(share, t);
   const sig = r => (pool.capIdx===0 ? key(r.ids[0])+'|' : '')+r.ids.slice(pool.capIdx===0 ? 1 : 0).map(key).sort().join(',');
@@ -147,7 +164,7 @@ function pick(pool, ent, opt){
   for(const {t, d} of sched){
     if(picks.length >= N) break;
     const before = picks.length; tolUsed = t;
-    const deep = d >= 100 ? sorted.length : Math.max(N, Math.ceil(sorted.length*d/100));
+    const deep = d >= 100 ? sorted.length : Math.min(sorted.length, Math.max(N, Math.ceil(sorted.length*d/100)));
     for(let q=0; q<deep; q++){ const r = sorted[q];
       if(picks.length >= N) break;
       if(taken.has(r.i) || isNaN(r.score)) continue;
@@ -165,7 +182,8 @@ function pick(pool, ent, opt){
     steps.push({tol: t, depth: d, picked: picks.length - before});
   }
   return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100, mult,
-    base, noPlayerCap: noPl, cptCap: cptShare ? 'share' : 'same', cptTol};
+    base, noPlayerCap: noPl, cptCap: cptShare ? 'share' : 'same', cptTol, uniques: Math.max(1, Math.floor(o.uniques||1)), repick: repickUsed ? Math.floor(o.repick) : 0,
+    repickMissed: o.repick > 0 && !pool.hasP90};
 }
 
 /* Cap in % of the picks for a player (or captain) with this pool share (0..1), at the last tolerance the walk used
@@ -173,7 +191,7 @@ function pick(pool, ent, opt){
 function capPct(res, share, forCpt){
   const t = res.tolUsed, N = res.n; if(t===Infinity || !(N > 0)) return null;
   if(!res.classic && forCpt && res.cptCap==='share') return Math.min(100, capCount(N, share||0, (res.cptTol||0) + (t - (res.base||0)), false, (res.minCap||0)/100, 1)/N*100);
-  if(!res.classic && res.noPlayerCap) return null;
+  if(res.noPlayerCap) return null;
   return Math.min(100, capCount(N, share||0, t, res.classic, (res.minCap||0)/100, res.mult)/N*100);
 }
 
@@ -197,6 +215,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {DEFAULTS, SD_SETS, sdSet, sdDefaults, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV};
+const api = {DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

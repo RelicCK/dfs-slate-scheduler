@@ -28,7 +28,10 @@ const SS = isNode ? require('./ss-score-core.js') : root.SsScoreCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
 const BC = isNode ? require('./backtest-core.js') : root.BacktestCore;
 
-const CURRENT = {cap:'current', cpt:'same', minCap:SS.DEFAULTS.minCap, uniques:1, depth:SS.DEFAULTS.depth, pair:null, chalk:null, order:'savant', fill:'loosen', pool:'default'};
+const BASE = {cap:'current', cpt:'same', minCap:SS.DEFAULTS.minCap, uniques:1, depth:SS.DEFAULTS.depth, pair:null, chalk:null, order:'savant', fill:'loosen', pool:'default'};
+/* The current rules of the run's sport and format (setSport). Same object, updated in place: NHL classic (Dec 17) =
+   cap 'current' (no player cap there), 2 players different, top 500 re-picked by P90. */
+const CURRENT = {...BASE};
 // pool: 'default' = the Savant pool exported with the default min salary, 'zero' = the one exported with min salary 0
 // (only in a run that compares both; the page sets that list)
 const KNOBS = ['cap','cpt','minCap','uniques','depth','pair','chalk','order','fill','pool'];
@@ -47,9 +50,14 @@ const MIN_CAP = SS.DEFAULTS.minCap;
 const H2H = [{...CURRENT, cap:'none', cpt:'share+10'}, {...CURRENT, cpt:'share+10'}];
 /* Sport of the run (setSport): 'current' means the Savant Score page's showdown rule for that sport (SS.sdDefaults).
    NBA since Dec 17 = no player cap + captain share +10, so its head-to-head is the old rule (share x1.5) instead. */
-let SPORT = '';
-const setSport = sp => { SPORT = SS.sdSet(sp); };
-const h2h = () => SPORT==='NBA' ? [{...CURRENT, cap:'share*1.5', cpt:'same'}] : H2H;
+let SPORT = '', CL = '', FMT = '';
+function setSport(sp, fmt){
+  SPORT = SS.sdSet(sp); FMT = fmt==='classic' ? 'classic' : fmt==='showdown' ? 'showdown' : ''; CL = FMT==='classic' ? SS.clSet(sp) : '';
+  const d = SS.clDefaults(CL); Object.assign(CURRENT, BASE, CL ? {uniques: d.uniques, order: d.repick > 0 ? 'p90 '+d.repick : 'savant'} : {});
+}
+/* Head-to-head rules: showdown = H2H (NBA: the old share x1.5); NHL classic = the old classic rule (top 3 avg flat cap,
+   1 different, Savant Score order); other classic none. */
+const h2h = () => FMT==='classic' ? (CL ? [{...BASE, cap:'top3'}] : []) : SPORT==='NBA' ? [{...CURRENT, cap:'share*1.5', cpt:'same'}] : H2H;
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -85,7 +93,7 @@ function parseLists(L){
 function grid(lists, fmt){
   const L = {...lists}; if(fmt==='classic'){ L.cpt = ['same']; }
   const out = [], seen = new Set(), add = r => { const id = ruleId(r); if(!seen.has(id)){ seen.add(id); out.push(r); } };
-  add({...CURRENT}); if(fmt!=='classic') h2h().forEach(r=>add({...r}));
+  add({...CURRENT}); if(fmt!=='classic' || CL) h2h().forEach(r=>add({...r}));
   for(const k of KNOBS) for(const v of [...L[k], ...((L.alone||{})[k]||[])]) if(fmt!=='classic' || k!=='cpt') add({...CURRENT, [k]: v});
   const rec = (i, r) => { if(i===KNOBS.length){ add(r); return; } for(const v of L[KNOBS[i]]) rec(i+1, {...r, [KNOBS[i]]: v}); };
   rec(0, {});
@@ -100,19 +108,22 @@ function ruleText(r, fmt){
   const p = [capText(r.cap, fmt)];
   if(fmt!=='classic' && r.cpt!=='same') p.push(r.cpt==='none' ? 'no captain cap' : /^hard/.test(r.cpt) ? 'captain '+r.cpt+'%' : capText(r.cpt, fmt).replace('pool share','captain share'));
   if(r.minCap!=null && r.minCap!==CURRENT.minCap) p.push('min cap '+r.minCap+'%');
-  if(r.uniques!==CURRENT.uniques) p.push(r.uniques+' players different');
+  if(r.uniques!==CURRENT.uniques) p.push(r.uniques===1 ? '1 player different (no exact copies)' : r.uniques+' players different');
   if(r.depth!==CURRENT.depth) p.push('top '+r.depth+'% of pool');
   if(r.pair!=null) p.push('pairs max '+r.pair+'%');
   if(r.chalk!=null) p.push('skip chalkiest '+r.chalk+'%');
-  if(r.order && r.order!=='savant'){ const o = parseOrder(r.order); p.push('top '+o.n+' re-picked by '+(o.k==='p90' ? 'P90' : 'Top 1%')); }
+  if(r.order && r.order!=='savant' && r.order!==CURRENT.order){ const o = parseOrder(r.order); p.push('top '+o.n+' re-picked by '+(o.k==='p90' ? 'P90' : 'Top 1%')); }
+  else if((r.order||'savant')==='savant' && CURRENT.order!=='savant') p.push('Savant Score order (no P90 re-pick)');
   if(r.fill==='stop') p.push('caps never loosen (may fill fewer)');
   if(r.pool==='zero') p.push('MIN SALARY 0 pool');
   return p.join(', ');
 }
 function capText(s, fmt){ const c = parseCap(s)||{k:s};
-  return c.k==='current' ? (fmt==='classic' ? 'flat cap = top 3 avg (current)' : curSdText()) : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
+  return c.k==='current' ? (fmt==='classic' ? curClText() : curSdText()) : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
     : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? 'hard '+c.a+'%' : c.k==='top' ? (c.n===1 ? 'flat cap = top player\'s pool share' : 'flat cap = top '+c.n+' avg')+(c.a!==1 ? ' x'+c.a : '')+(c.b ? ' +'+c.b : '') : c.k==='none' ? 'no player cap' : s; }
 
+function curClText(){ if(!CL) return 'flat cap = top 3 avg (current)'; const d = SS.clDefaults(CL);
+  return (d.noPlayerCap ? 'no player cap' : 'flat cap = top 3 avg')+(d.uniques!==1 ? ', '+d.uniques+' players different' : '')+(d.repick > 0 ? ', top '+d.repick+' re-picked by P90' : '')+' (current '+CL+')'; }
 function curSdText(){ const d = SS.sdDefaults(SPORT);
   return (d.noPlayerCap ? 'no player cap' : 'pool share x'+d.mult+(d.tol ? ' +'+d.tol : ''))+(d.cptCap==='share' ? ', each captain\'s captain share +'+d.cptTol : '')+' (current'+(SPORT ? ' '+SPORT : '')+')'; }
 
@@ -175,7 +186,7 @@ function limitFn(S, c, N, forCpt, mcPct){
   const flat = pct => Math.max(1, Math.round(N*pct/100 - 1e-9));
   if(c.k==='none') return () => Infinity;
   if(c.k==='hard') return (i, x) => flat(c.a + x);
-  if(c.k==='current' && S.classic) return (i, x) => flat(S.top3 + x);
+  if(c.k==='current' && S.classic) return SS.clDefaults(CL).noPlayerCap ? () => Infinity : (i, x) => flat(S.top3 + x);
   if(c.k==='top'){ const v = S.topAvg(c.n)*c.a + (c.b||0); return (i, x) => flat(v + x); }
   if(c.k==='current'){ const d = SS.sdDefaults(SPORT); // the page's showdown rule for this sport
     if(forCpt && d.cptCap==='share') return (i, x) => SS.capCount(N, sh[i], d.cptTol + x, false, mc);
