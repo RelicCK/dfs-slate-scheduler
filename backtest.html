@@ -111,6 +111,7 @@ td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
 .prog i{display:block;height:100%;background:var(--accent);width:0}
 .nw{white-space:nowrap}
 .svt{overflow-x:auto}.svt table td:first-child{min-width:200px}
+.since td.new{font-weight:700;color:var(--accent)}
 .runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
 
 </style>
@@ -136,6 +137,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
   <section class="card" id="svCard">
     <h3>Savant Score backtest <span class="muted tiny" style="font-weight:400">which diversification rules work best for the <a href="ss-score.html">Savant Score Picker</a></span></h3>
+    <div id="svSince" style="margin-bottom:10px"></div>
     <div class="row">
       <label class="small">Sport <select id="svSport"></select></label>
       <label class="small">Slate type <select id="svFmt"><option value="showdown">Showdown</option><option value="classic">Classic</option></select></label>
@@ -1164,6 +1166,7 @@ async function run(){
     for(let i=0;i<rules.length;i++){ SV.addRule(F, items, rules[i]);
       if(Date.now()-t > 120){ say(`Trying rule ${i+1} of ${rules.length} on ${items.length} slates…`, 0.15 + i/rules.length*0.85); await tick(); t = Date.now(); } }
     SV.finish(F); SVF = {F, items, notes, fmt, sport, src, site: $('svSite').value, at: new Date()};
+    if(src!=='old') markRun(sport, fmt, items.map(x=>x.key));
     say(''); $('svProg').hidden = true; render();
   }catch(err){ console.error(err); say('<span class="warn">'+esc(err.message)+'</span>'); }
   finally{ $('svRun').disabled = false; }
@@ -1293,12 +1296,56 @@ async function svAddMany(files){ if(!files.length) return;
 $('svAddBox').addEventListener('dragover', e=>{ e.preventDefault(); });
 $('svAddBox').addEventListener('drop', e=>{ e.preventDefault(); $('svAddBox').open = true; svAddMany([...(e.dataTransfer.files||[])]); });
 $('svAdd').onclick = ()=>pickFiles(true, svAddMany);
+/* ---------- Slates since the last run (per sport and slate type) ----------
+   A slate is "ready" when it has standings, your entries file and its Savant Score pool(s): the default pool, plus the
+   min salary 0 pool on 1-2 game slates (what the "both" Pools setting runs). Each Run saves which slates it used, per
+   sport + slate type, on this device and, with History sync set up, in settings/sv-last-runs.json (newest run per
+   sport + slate type wins), so every device shows the same "new since last run" counts. */
+const RUNS_LS = 'svLastRuns', RUNS_SYNC = 'sv-last-runs', SYNC = window.SettingsSync;
+const runsGet = () => { try{ return JSON.parse(localStorage.getItem(RUNS_LS)||'{}') || {}; }catch(e){ return {}; } };
+const runsSet = v => { try{ localStorage.setItem(RUNS_LS, JSON.stringify(v)); }catch(e){} };
+// newest entry per sport|format wins
+const runsMerge = (a, b) => { const o = Object.assign({}, a); for(const [k, v] of Object.entries(b||{})) if(v && (!o[k] || (v.at||0) > (o[k].at||0))) o[k] = v; return o; };
+function svReady(){
+  const by = {};
+  for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{};
+    if(!f.entries || !f.sv_pool || (!f.sv_pool0 && Ledger.needsZeroPool(r)) || !Object.values(r.contests||{}).some(c=>c.result)) continue;
+    const k = (r.sport||'?')+'|'+fmtOfRec(r); (by[k] = by[k] || []).push(key); }
+  return by;
+}
+function markRun(sport, fmt, keys){
+  const k = sport+'|'+fmt, at = Date.now(), runs = runsGet();
+  // a DK-only or FD-only run keeps the other site's slates from the previous run of this sport + slate type
+  const prev = runs[k] && $('svSite').value!=='all' ? runs[k].keys.filter(x=>{ const r = Ledger.load().slates[x]; return r && (r.site||'DK')!==$('svSite').value; }) : [];
+  runs[k] = {at, keys: [...new Set([...prev, ...keys])]}; runsSet(runs); renderSince();
+  if(SYNC && SYNC.configured()) (async ()=>{ let remote = null; try{ remote = await SYNC.pull(RUNS_SYNC); }catch(e){}
+    const m = runsMerge(remote ? remote.value : {}, runsGet()); runsSet(m); await SYNC.push(RUNS_SYNC, m, Date.now()); renderSince(); })();
+}
+async function syncRuns(){
+  if(!SYNC || !SYNC.configured()) return;
+  let remote = null; try{ remote = await SYNC.pull(RUNS_SYNC); }catch(e){ return; }
+  const mine = runsGet(), m = runsMerge(remote ? remote.value : {}, mine); runsSet(m); renderSince();
+  if(JSON.stringify(m)!==JSON.stringify(remote ? remote.value : null)) SYNC.push(RUNS_SYNC, m, Date.now());
+}
+const dayTxt = at => new Date(at).toLocaleDateString('en-US', {timeZone:'America/New_York', month:'short', day:'numeric'});
+function renderSince(){
+  const ready = svReady(), runs = runsGet(), rows = [];
+  const keys = new Set([...Object.keys(ready), ...Object.keys(runs)]);
+  for(const k of keys){ const [sport, fmt] = k.split('|'), now = ready[k] || [], last = runs[k];
+    const seen = new Set(last ? last.keys : []), fresh = now.filter(x=>!seen.has(x)).length;
+    rows.push({sport, fmt, now: now.length, last, fresh}); }
+  rows.sort((a,b)=>a.sport<b.sport?-1:a.sport>b.sport?1:a.fmt==='showdown'?-1:1);
+  if(!rows.length){ $('svSince').innerHTML = ''; return; }
+  $('svSince').innerHTML = `<b class="small">New slates since your last run</b> <span class="tiny muted">slates with standings, your entries and their Savant Score pool(s)</span>`+
+    `<div style="overflow-x:auto"><table class="small since"><tr><th>Slates</th><th class="n">New</th><th>Last run</th><th class="n">Ready</th></tr>${rows.map(x=>
+      `<tr><td class="nw">${esc(x.sport)} ${x.fmt==='classic' ? 'classic' : 'showdown'}</td><td class="n${x.fresh ? ' new' : ''}">${x.last ? x.fresh : x.now}</td><td class="nw">${x.last ? dayTxt(x.last.at)+' <span class="muted">('+x.last.keys.length+' slate'+(x.last.keys.length===1?'':'s')+')</span>' : '<span class="muted">never</span>'}</td><td class="n">${x.now}</td></tr>`).join('')}</table></div>`;
+}
 function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsPlain().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
 $('svRun').onclick = run; $('svRank').onchange = render; $('svMode').onchange = render;
 for(const id of ['svSport','svSrc','svSite']) $(id).onchange = ()=>{ svCount(); renderMiss(); };
 $('svFmt').onchange = ()=>{ renderOpts(); renderMiss(); };
-renderSports(); renderOpts(); svData(); renderMiss();
-window.addEventListener('ledger-change', ()=>{ renderSports(); svData(); svCount(); renderMiss(); });
+renderSports(); renderOpts(); svData(); renderMiss(); renderSince(); syncRuns();
+window.addEventListener('ledger-change', ()=>{ renderSports(); svData(); svCount(); renderMiss(); renderSince(); });
 })();
 </script>
 <script src="js/version.js?v=1"></script>
