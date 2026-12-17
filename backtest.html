@@ -225,8 +225,10 @@ const textCache = new Map(); // file hash -> text
 const prepCache = new Map(); // slate/contest cache keys -> prepared objects
 
 // ---------- rules form ----------
-function sportsInLedger(){ const s = new Set(); for(const r of Object.values(Ledger.load().slates)) if(r.sport) s.add(r.sport); if(!s.size){ s.add('NFL'); s.add('NBA'); }
-  for(const sp of [...s]) if(BC.CLASSIC[sp]) s.add(sp+' classic'); return [...s].sort(); } // "NBA" = NBA showdown, "NBA classic" its own rules
+// sport menus: one entry per sport (the Slate type menu picks showdown / classic)
+function sportsPlain(){ const s = new Set(); for(const r of Object.values(Ledger.load().slates)) if(r.sport) s.add(r.sport); if(!s.size){ s.add('NFL'); s.add('NBA'); } return [...s].sort(); }
+// rules form rows: also "NBA classic", which has its own rules ("NBA" = NBA showdown)
+function sportsInLedger(){ const s = sportsPlain(); for(const sp of [...s]) if(BC.CLASSIC[sp]) s.push(sp+' classic'); return s.sort(); }
 function savedRules(){ try{ return JSON.parse(localStorage.getItem('backtestRules')||'{}'); }catch(e){ return {}; } }
 function renderRules(){
   const saved = savedRules(), sports = sportsInLedger();
@@ -401,7 +403,7 @@ function downloadCSV(){
 }
 
 // ---------- find best settings ----------
-function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
+function renderSportPick(){ const cur = $('fSport').value; $('fSport').innerHTML = sportsPlain().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
 const kSal = v => '$'+(v/1000).toFixed(1).replace(/[.]0$/,'')+'K';
 const sortName = k => (SORTS.find(x=>x[0]===(k||'top1'))||[])[1] || k;
 const isClassic = () => !!(FIND && FIND.fmt==='classic');
@@ -1258,7 +1260,7 @@ async function svAddMany(files){ if(!files.length) return;
 $('svAddBox').addEventListener('dragover', e=>{ e.preventDefault(); });
 $('svAddBox').addEventListener('drop', e=>{ e.preventDefault(); $('svAddBox').open = true; svAddMany([...(e.dataTransfer.files||[])]); });
 $('svAdd').onclick = ()=>pickFiles(true, svAddMany);
-function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsInLedger().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
+function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsPlain().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
 $('svRun').onclick = run; $('svRank').onchange = render; $('svMode').onchange = render;
 for(const id of ['svSport','svSrc','svSite']) $(id).onchange = ()=>{ svCount(); renderMiss(); };
 $('svFmt').onchange = ()=>{ renderOpts(); renderMiss(); };
