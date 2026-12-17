@@ -209,7 +209,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=28"></script>
+<script src="js/ledger.js?v=29"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=9"></script>
@@ -1260,7 +1260,7 @@ function exportMode(F){
 // most contests with standings, newest first
 let svShowAll = false;
 // min salary 0 pools only matter on short slates: on 3+ games only the default pool is asked for
-const needsZero = r => gamesN(r) < 3;
+const needsZero = r => Ledger.needsZeroPool(r);
 function svMissing(){
   const sport = $('svSport').value, fmt = fmtNow(), out = [];
   for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
@@ -1271,7 +1271,7 @@ function svMissing(){
 function renderMiss(){
   const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
   $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(none left to add)';
-  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td class="${siteCls(x.r.site)}">${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny muted">${x.r.files.sv_pool ? 'has one, needs the other' : !x.need0 ? 'needs the default pool' : x.r.files.sv_pool0 ? 'needs the default pool' : 'needs both'}</td><td class="nw"><button class="sm" data-svadd="${i}">+ pool</button> <button class="sm" data-svskip="${i}" title="Take this slate off the list without adding pools">Skip</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
+  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td class="${siteCls(x.r.site)}">${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny">${!x.need0 ? '<b class="warn">1 pool only</b> <span class="muted">(default; '+(Ledger.slateGames(x.r))+' games, skip min salary 0)</span>' : '<b>2 pools</b> <span class="muted">('+(x.r.files.sv_pool ? 'has default, needs min salary 0' : x.r.files.sv_pool0 ? 'has min salary 0, needs default' : 'default + min salary 0')+')</span>'}</td><td class="nw"><button class="sm" data-svadd="${i}">+ pool</button> <button class="sm" data-svskip="${i}" title="Take this slate off the list without adding pools">Skip</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
   $('svMiss').querySelectorAll('[data-svskip]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svskip]; Ledger.skipSavant(x.key); renderMiss();
     $('svAddMsg').innerHTML = `<span class="muted">Skipped ${esc(x.r.date+' '+x.r.label)}. </span><a href="#" id="svUnskip" class="small">Undo</a>`;
     $('svUnskip').onclick = e=>{ e.preventDefault(); Ledger.skipSavant(x.key, false); $('svAddMsg').textContent = ''; renderMiss(); }; });
