@@ -1338,7 +1338,7 @@ function renderSince(){
   if(!rows.length){ $('svSince').innerHTML = ''; return; }
   $('svSince').innerHTML = `<b class="small">New slates since your last run</b> <span class="tiny muted">slates with standings, your entries and their Savant Score pool(s)</span>`+
     `<div style="overflow-x:auto"><table class="small since"><tr><th>Slates</th><th class="n">New</th><th>Last run</th><th class="n">Ready</th></tr>${rows.map(x=>
-      `<tr><td class="nw">${esc(x.sport)} ${x.fmt==='classic' ? 'classic' : 'showdown'}</td><td class="n${x.fresh ? ' new' : ''}">${x.last ? x.fresh : x.now}</td><td class="nw">${x.last ? dayTxt(x.last.at)+' <span class="muted">('+x.last.keys.length+' slates)</span>' : '<span class="muted">never</span>'}</td><td class="n">${x.now}</td></tr>`).join('')}</table></div>`;
+      `<tr><td class="nw">${esc(x.sport)} ${x.fmt==='classic' ? 'classic' : 'showdown'}</td><td class="n${x.fresh ? ' new' : ''}">${x.last ? x.fresh : x.now}</td><td class="nw">${x.last ? dayTxt(x.last.at)+' <span class="muted">('+x.last.keys.length+' slate'+(x.last.keys.length===1?'':'s')+')</span>' : '<span class="muted">never</span>'}</td><td class="n">${x.now}</td></tr>`).join('')}</table></div>`;
 }
 function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsPlain().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
 $('svRun').onclick = run; $('svRank').onchange = render; $('svMode').onchange = render;
