@@ -50,14 +50,18 @@ const MIN_CAP = SS.DEFAULTS.minCap;
 const H2H = [{...CURRENT, cap:'none', cpt:'share+10'}, {...CURRENT, cpt:'share+10'}];
 /* Sport of the run (setSport): 'current' means the Savant Score page's showdown rule for that sport (SS.sdDefaults).
    NBA since Dec 17 = no player cap + captain share +10, so its head-to-head is the old rule (share x1.5) instead. */
-let SPORT = '', CL = '', FMT = '';
+let SPORT = '', SPORT_RAW = '', CL = '', FMT = '';
 function setSport(sp, fmt){
-  SPORT = SS.sdSet(sp); FMT = fmt==='classic' ? 'classic' : fmt==='showdown' ? 'showdown' : ''; CL = FMT==='classic' ? SS.clSet(sp) : '';
+  SPORT = SS.sdSet(sp); SPORT_RAW = String(sp||'').toUpperCase(); FMT = fmt==='classic' ? 'classic' : fmt==='showdown' ? 'showdown' : ''; CL = FMT==='classic' ? SS.clSet(sp) : '';
   const d = SS.clDefaults(CL); Object.assign(CURRENT, BASE, CL ? {uniques: d.uniques, order: d.repick > 0 ? 'p90 '+d.repick : 'savant'} : {});
 }
 /* Head-to-head rules: showdown = H2H (NBA: the old share x1.5); NHL classic = the old classic rule (top 3 avg flat cap,
    1 different, Savant Score order); other classic none. */
-const h2h = () => FMT==='classic' ? (CL ? [{...BASE, cap:'top3'}] : []) : SPORT==='NBA' ? [{...CURRENT, cap:'share*1.5', cpt:'same'}] : H2H;
+/* NFL showdown (Dec 17, 20-slate run): current x1.5 vs per-player cushion caps (pool share +10 / +20), captain cap as current. */
+const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}];
+const h2h = () => FMT==='classic' ? (CL ? [{...BASE, cap:'top3'}] : []) : SPORT==='NBA' ? [{...CURRENT, cap:'share*1.5', cpt:'same'}] : SPORT_RAW==='NFL' ? H2H_NFL : H2H;
+// What the head-to-head compares against (heading + copied text)
+const h2hLabel = () => FMT==='classic' ? 'the old rule (top 3 avg flat cap)' : SPORT==='NBA' ? 'the old rule (share x1.5)' : SPORT_RAW==='NFL' ? 'pool share +10 and +20 per player' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -427,6 +431,6 @@ function poolCompare(F, method){
   const slates = new Set([...(F.cur || F.cands[0] || {agg: new Map()}).agg.keys()].filter(sl=>!one.has(sl))).size;
   return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur, slates, onePool: one.size};
 }
-const api = {H2H, h2h, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
