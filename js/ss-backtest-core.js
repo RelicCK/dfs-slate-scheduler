@@ -42,6 +42,9 @@ const LISTS = {
   showdown: {cap:'current, top1*1.25, top1*1.5, top1*2, top1+20, share+0, [share+3], share+5, [share+8], share+10, [share+20], [share*1.25], [share*1.75], share*2, hard 30, hard 40, hard 50, [hard 60], field*2, [field*3], none', cpt:'same, share+10, hard 25, [share+0], [hard 15], [hard 35], [none]', minCap:'5, [2], [10]', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'},
   classic: {cap:'current, top1*1.25, top1*1.5, top1*2, top1+20, top2, top5, top3*0.8, top3*0.9, top3*1.1, top3*1.2, [share+5], [share+10], share*1.5, share*2, hard 20, hard 30, hard 40, hard 50, [field*2], [field*3], none', cpt:'same', minCap:'5', uniques:'1, 2, [3]', depth:'10, 25, [5], [100]', pair:'off, [50]', chalk:'off, [10]', order:'savant, p90 500, [p90 1000], [top1 500], [top1 1000]', fill:'loosen, stop'}};
 const MIN_CAP = SS.DEFAULTS.minCap;
+/* Head-to-head (showdown, Dec 17): the current rules vs the captain +10 candidates from the 55-slate run. Always in the
+   showdown grid, so the head-to-head and its holdout run whatever the lists say. */
+const H2H = [{...CURRENT, cap:'none', cpt:'share+10'}, {...CURRENT, cpt:'share+10'}];
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -77,7 +80,7 @@ function parseLists(L){
 function grid(lists, fmt){
   const L = {...lists}; if(fmt==='classic'){ L.cpt = ['same']; }
   const out = [], seen = new Set(), add = r => { const id = ruleId(r); if(!seen.has(id)){ seen.add(id); out.push(r); } };
-  add({...CURRENT});
+  add({...CURRENT}); if(fmt!=='classic') H2H.forEach(r=>add({...r}));
   for(const k of KNOBS) for(const v of [...L[k], ...((L.alone||{})[k]||[])]) if(fmt!=='classic' || k!=='cpt') add({...CURRENT, [k]: v});
   const rec = (i, r) => { if(i===KNOBS.length){ add(r); return; } for(const v of L[KNOBS[i]]) rec(i+1, {...r, [KNOBS[i]]: v}); };
   rec(0, {});
@@ -308,6 +311,53 @@ function bothModes(F){
   return out.sort((x, y)=>y.score-x.score || simpler(x.c.rule)-simpler(y.c.rule));
 }
 const stats = (c, curAgg, skip) => BC.aggStats(c.agg, curAgg, skip, true);
+const beatsHalf = s => !!s.slatesOf && s.slatesBeat > s.slatesOf/2;
+// every slate in either mode (the held-out slates)
+const slateKeys = F => { const M = modeView(F, 'max'); return [...new Set([...F.cur.agg.keys(), ...M.cur.agg.keys()])]; };
+/* Holdout of a both-modes choice: leave one slate out, choose a rule on the other slates with choose(skip) -> index into
+   F.cands or -1 (= current), then score the left-out slate in each mode. Per-slate ROI of those choices vs the current
+   rules, in each mode: {entries:{roi, def, beat, of}, max:{...}, adopted (slates where a rule other than current was chosen)}. */
+function bothHoldoutBy(F, choose){
+  const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
+  const acc = () => ({sr:0, sd:0, of:0, beat:0}), E = acc(), X = acc(); let adopted = 0, n = 0;
+  const add = (A, c, cur, s) => { const a = c.agg.get(s), d = cur.agg.get(s); if(!a || !d || !a.cost || !d.cost) return; const ra = a.pay/a.cost, rd = d.pay/d.cost; A.sr += ra; A.sd += rd; A.of++; if(ra > rd + 1e-9) A.beat++; };
+  for(const s of slateKeys(F)){ const i = choose(s); n++; if(i >= 0) adopted++;
+    add(E, i >= 0 ? F.cands[i] : F.cur, F.cur, s); add(X, i >= 0 ? M.cands[i] : M.cur, M.cur, s); }
+  const out = A => ({roi: A.of ? A.sr/A.of-1 : null, def: A.of ? A.sd/A.of-1 : null, beat: A.beat, of: A.of});
+  const r = {entries: out(E), max: out(X), adopted, slates: n};
+  r.wins = r.entries.roi!=null && r.max.roi!=null && r.entries.roi > r.entries.def + 1e-9 && r.max.roi > r.max.def + 1e-9;
+  return r;
+}
+/* One rule vs the current rules: on the other slates, switch to it only if it beats the current rules on more than half
+   of slates in both modes (the person's bar), else keep current; score the left-out slate. */
+function pairHoldout(F, c){
+  const M = modeView(F, 'max'), i = F.cands.indexOf(c); if(i < 0 || !F.cur) return null;
+  return bothHoldoutBy(F, s => beatsHalf(stats(F.cands[i], F.cur.agg, s)) && beatsHalf(stats(M.cands[i], M.cur.agg, s)) ? i : -1);
+}
+/* The whole "beats current on more than half of slates in both modes" list as a choice: on the other slates, rebuild
+   the list and take its top rule (best lower "without best slate"); none -> current. */
+function bothListHoldout(F){
+  const M = modeView(F, 'max'); if(!F.cur) return null; if(F._blh && F._blh.n===F.cands.length) return F._blh.r; // slow on big grids: once per run
+  const r = bothHoldoutBy(F, s => { let best = -1, bv = -Infinity, bt = Infinity;
+    F.cands.forEach((c, i)=>{ if(isCurrent(c.rule)) return; const a = stats(c, F.cur.agg, s); if(!beatsHalf(a)) return; const b = stats(M.cands[i], M.cur.agg, s); if(!beatsHalf(b)) return;
+      const v = Math.min(a.trim, b.trim), t = simpler(c.rule); if(v > bv + 1e-12 || (Math.abs(v-bv)<=1e-12 && t < bt)){ best = i; bv = v; bt = t; } });
+    return best; });
+  F._blh = {n: F.cands.length, r}; return r;
+}
+/* Head-to-head: the current rules vs the H2H rules only (showdown). For each rule: stats in both modes + pairHoldout;
+   for each ranking method, the holdout of choosing among just these rules, in each mode. Change only if a rule beats
+   current on more than half of slates in both modes AND its holdout beats current in both modes. */
+function headToHead(F){
+  const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
+  const ids = new Set(H2H.map(ruleId)), idx = F.cands.map((c, i)=>ids.has(ruleId(c.rule)) ? i : -1).filter(i=>i >= 0);
+  if(!idx.length) return null;
+  const rules = idx.map(i=>{ const c = F.cands[i], a = stats(c, F.cur.agg), b = stats(M.cands[i], M.cur.agg), H = pairHoldout(F, c);
+    const half = beatsHalf(a) && beatsHalf(b), change = half && !!(H && H.wins);
+    return {c, a, b, H, half, change, why: !half ? 'doesn\'t beat current on more than half of slates in both modes' : !(H && H.wins) ? 'loses the holdout in '+(H && H.entries.roi > H.entries.def + 1e-9 ? 'contest max' : H && H.max.roi > H.max.def + 1e-9 ? 'your entries' : 'both modes') : 'wins both modes and the holdout in both'}; });
+  const fc = [F.cur, ...idx.map(i=>F.cands[i])], mc = [M.cur, ...idx.map(i=>M.cands[i])];
+  const methods = BC.METHODS.map(([m, name])=>({m, name, entries: BC.holdout(fc, F.cur.agg, m, c=>simpler(c.rule), true), max: BC.holdout(mc, M.cur.agg, m, c=>simpler(c.rule), true)}));
+  return {rules, methods, cur: {a: stats(F.cur, F.cur.agg), b: stats(M.cur, M.cur.agg)}};
+}
 /* Rank candidates by a method ('robust' = per-slate ROI without the best slate, 'slates' = share of slates beating the
    current rule, 'roi' = per-slate ROI). Returns [{c, st, score}] best first. */
 function rank(F, method){
@@ -350,6 +400,6 @@ function poolCompare(F, method){
   const cur = pairs.find(x=>isCurrent(x.d.rule));
   return {pairs, n, zeroWins, zeroMajority, bestDef, bestZero, cur};
 }
-const api = {modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {H2H, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
