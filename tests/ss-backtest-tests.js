@@ -35,4 +35,9 @@ const G = V.grid(P, 'showdown');
 t('grid = every mix incl. current, no repeats', G.length===6 && G.filter(V.isCurrent).length===1 && new Set(G.map(V.ruleId)).size===G.length, G.map(V.ruleId));
 t('handOut: fewest entries first', (()=>{ const m = V.handOut([1,2,3,4], [{id:'a', entries:['x','y','z']}, {id:'b', entries:['w']}]); return m.get('b').join()==='1' && m.get('a').join()==='2,3,4'; })());
 t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')==='hard 40%, 2 players different');
+{ const sv = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,Proj,Salary,Top 1%,Savant Score\n1,2,3,4,5,6,80,50000,,9.1\n2,1,3,4,5,6,79,50000,,9.0\n';
+  const old = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,Proj,Salary,Top 1% (displayed),IterScore\n1,2,3,4,5,6,80,50000,3.2%,1\n2,1,3,4,5,6,79,50000,3.1%,2\n';
+  const noCol = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,Proj,Salary,Top 1%,IterScore\n1,2,3,4,5,6,80,50000,,1\n';
+  t('Top 1% pool spotted (filled Top 1%, no Savant Score column)', S.isTop1Pool(old) && !S.isTop1Pool(sv) && !S.isTop1Pool(noCol));
+  t('Savant backtest skips a Top 1% pool saved as a Savant pool', /Top 1% pool/.test(V.prepareItem({poolText: old, entText: 'x', projText: '', savant: true}).skip||'')); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
