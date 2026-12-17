@@ -58,13 +58,16 @@ function setSport(sp, fmt){
 /* Head-to-head rules: showdown = H2H (NBA: the old share x1.5); NHL classic = the old classic rule (top 3 avg flat cap,
    1 different, Savant Score order); other classic none. */
 /* NFL showdown (Dec 17, 20-slate run): current x1.5 vs per-player cushion caps (pool share +10 / +20), captain cap as current. */
-const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}];
+/* + (42-slate run, person said yes): no player cap + captain share +10, and captain share +10 + 2 players different on the
+   MIN SALARY 0 pool (no player cap: the list's top1*2 flat cap = no cap in showdown). The min salary 0 rule only runs
+   when Pools = both (grid skips it otherwise). */
+const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}, {...BASE, cap:'none', cpt:'share+10'}, {...BASE, cap:'none', cpt:'share+10', uniques:2, pool:'zero'}];
 /* NBA showdown (Dec 17, 67-slate run): the old rule (share x1.5) and pool share x2 per player + 2 players different +
    top 500 re-picked by P90 (captain cap = the same x2 rule, caps loosen as usual). */
 const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2, order:'p90 500'}];
 const h2h = () => FMT==='classic' ? (CL ? [{...BASE, cap:'top3'}] : []) : SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H;
 // What the head-to-head compares against (heading + copied text)
-const h2hLabel = () => FMT==='classic' ? 'the old rule (top 3 avg flat cap)' : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 and +20 per player' : 'captain share +10';
+const h2hLabel = () => FMT==='classic' ? 'the old rule (top 3 avg flat cap)' : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -100,7 +103,7 @@ function parseLists(L){
 function grid(lists, fmt){
   const L = {...lists}; if(fmt==='classic'){ L.cpt = ['same']; }
   const out = [], seen = new Set(), add = r => { const id = ruleId(r); if(!seen.has(id)){ seen.add(id); out.push(r); } };
-  add({...CURRENT}); if(fmt!=='classic' || CL) h2h().forEach(r=>add({...r}));
+  add({...CURRENT}); if(fmt!=='classic' || CL) h2h().forEach(r=>{ if(r.pool!=='zero' || (L.pool||[]).includes('zero')) add({...r}); });
   for(const k of KNOBS) for(const v of [...L[k], ...((L.alone||{})[k]||[])]) if(fmt!=='classic' || k!=='cpt') add({...CURRENT, [k]: v});
   const rec = (i, r) => { if(i===KNOBS.length){ add(r); return; } for(const v of L[KNOBS[i]]) rec(i+1, {...r, [KNOBS[i]]: v}); };
   rec(0, {});
