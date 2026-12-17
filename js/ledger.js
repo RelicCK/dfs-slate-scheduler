@@ -299,6 +299,19 @@ async function unzipFirstCsv(buf){
   throw new Error('No CSV inside the ZIP.');
 }
 
+// ---------- file picker ----------
+/* Opens the file chooser. The input stays in the page until a file is chosen: on iPhone a chooser whose
+   input was only held by a button that got redrawn (sync repaints the card while Files is open) is
+   thrown away, so the pick silently did nothing and had to be repeated. */
+let pickIn = null;
+function pickFiles(accept, multiple, cb){
+  if(pickIn) pickIn.remove();
+  const i = pickIn = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = !!multiple;
+  i.style.cssText = 'position:fixed;left:-9999px;width:1px;height:1px;opacity:0';
+  i.addEventListener('change', ()=>{ const files = [...i.files]; if(pickIn===i) pickIn = null; i.remove(); cb(files); });
+  document.body.appendChild(i); i.click();
+}
+
 // ---------- local store ----------
 const load = () => norm(LS.get(KEY, null));
 function save(L, quiet){
@@ -950,7 +963,9 @@ async function once(repo){
     catch(e){ if(e.status===409 || (e.status===422 && !sha)) return 'conflict'; throw e; }
   }
   // local copies that are safely in the repo, or no longer referenced by any slate, can go
-  for(const h of keys) if(L.files[h] || !need.has(h)) await idbDel(h).catch(()=>{});
+  // (re-read: a file added while this sync ran is referenced now and must stay)
+  const cur = load(), still = referenced(cur);
+  for(const h of keys) if(cur.files[h] || !still.has(h)) await idbDel(h).catch(()=>{});
   return 'ok';
 }
 function syncNow(){
@@ -1083,9 +1098,7 @@ function paint(){
   const split = s => s.split('|');
   const keyOf = parts => parts.slice(0, -1).join('|');
   box.querySelectorAll('[data-add]').forEach(b=>b.onclick = ev=>{ ev.preventDefault(); const p = split(b.dataset.add), key = keyOf(p), cid = p[p.length-1];
-    const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.zip,text/csv,application/zip';
-    i.onchange = async ()=>{ const f = i.files[0]; if(!f) return; say('Reading '+f.name+'…'); try{ const r = await addResult(f, {key, cid}); say(r.msg, !r.ok); }catch(e){ say(e.message, true); } };
-    i.click(); });
+    pickFiles('.csv,.zip,text/csv,application/zip', false, async ([f])=>{ if(!f) return; say('Reading '+f.name+'…'); try{ const r = await addResult(f, {key, cid}); say(r.msg, !r.ok); }catch(e){ say(e.message, true); } }); });
   box.querySelectorAll('[data-fdopen]').forEach(a=>a.addEventListener('click', ()=>{ const p = split(a.dataset.fdopen); setTimeout(()=>openedContest(keyOf(p), p[p.length-1]), 300); }));
   box.querySelectorAll('[data-skipextra]').forEach(b=>b.onclick = ()=>skipExtras(b.dataset.skipextra));
   box.querySelectorAll('[data-skipall]').forEach(b=>b.onclick = ()=>skipSlate(b.dataset.skipall));
@@ -1103,7 +1116,7 @@ function paint(){
   const sbl = box.querySelector('#lgSB'); if(sbl) sbl.onclick = e=>{ e.preventDefault(); pick('.csv,text/csv', true, async files=>{ if(!files.length) return;
     try{ const r = await addSaberSimFiles(files, t=>say(t)); say(`SaberSim: ${r.ok} file${r.ok===1?'':'s'} added${r.bad ? ', '+r.bad+' not added' : ''}. `+r.msgs.join(' · '), !!r.bad); }catch(err){ say(err.message, true); } }); };
   const nw = box.querySelector('#lgNew'); if(nw) nw.onclick = e=>{ e.preventDefault(); showNew = !showNew; paint(); };
-  const pick = (accept, multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
+  const pick = pickFiles;
   const go = box.querySelector('#lgGo'); if(go) go.onclick = ()=>{
     const date = box.querySelector('#lgD').value, sport = box.querySelector('#lgS').value, label = box.querySelector('#lgL').value;
     if(!label.trim()){ say('Type the slate first, e.g. PHI@GB.', true); return; }
@@ -1141,7 +1154,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {isTop1Pool, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {isTop1Pool, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

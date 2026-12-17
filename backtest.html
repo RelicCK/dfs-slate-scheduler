@@ -33,6 +33,9 @@ input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);bor
 label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}
+/* slate names colored by site: DK green, FD blue */
+.sDK{color:var(--dk);font-weight:600}.sFD{color:var(--fd);font-weight:600}
+@media (prefers-color-scheme:dark){.sDK{color:#7bd148}.sFD{color:#5cb3ff}}
 .warn{color:var(--warn)}.good{color:var(--good)}
 .upl{display:flex;align-items:center;gap:8px;min-width:0;border:1px dashed var(--line);border-radius:10px;padding:7px 9px;margin-bottom:6px}
 .upl.ok{border-style:solid;border-color:color-mix(in srgb,var(--dk) 55%,var(--line))}
@@ -206,7 +209,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=26"></script>
+<script src="js/ledger.js?v=27"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=8"></script>
@@ -371,7 +374,7 @@ function render(){
   const sumRows = groups(base).map(g=>{ const rows = base.filter(g.f), you = BC.summarize(rows, 'played');
     return `<tr><td class="${g.lvl===1?'g1':'g2'}">${esc(g.name)}<span class="tiny">${you.contests} contest${you.contests===1?'':'s'}, ${you.n} of your entries</span></td>${cell(you)}${setKeys.map(k=>cell(BC.summarize(rows,k), BC.wins(rows,k), true)).join('')}${RUNS.map((R,i)=>{ const rr = R.rows.filter(g.f); return cell(BC.summarize(rr,'picker'), BC.wins(rr,'picker')); }).join('')}</tr>`; }).join('');
   const one = s => !s || !s.n ? '<td class="n">–</td>' : `<td class="n"><b class="${cls(s.roi)}">${pct(s.roi)}</b><span class="tiny">${s.n} · best ${s.best==null?'–':s.best.toLocaleString()}</span></td>`;
-  const detail = base.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).map(x=>`<tr><td class="nw">${esc(x.date.slice(5))}</td><td>${esc(x.label)} <span class="tiny">${esc(x.sport)} ${esc(x.site)} ${esc(x.format)} · ${esc(x.contest)} · ${x.fee?'$'+x.fee:'free'} · ${x.field.toLocaleString()} entries</span></td>${one(x.played)}${setKeys.map(k=>one(x[k])).join('')}${byKey.map(m=>one((m.get(x.key)||{}).picker)).join('')}</tr>`).join('');
+  const detail = base.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0).map(x=>`<tr><td class="nw">${esc(x.date.slice(5))}</td><td><span class="${siteCls(x.site)}">${esc(x.label)}</span> <span class="tiny">${esc(x.sport)} <span class="${siteCls(x.site)}">${esc(x.site)}</span> ${esc(x.format)} · ${esc(x.contest)} · ${x.fee?'$'+x.fee:'free'} · ${x.field.toLocaleString()} entries</span></td>${one(x.played)}${setKeys.map(k=>one(x[k])).join('')}${byKey.map(m=>one((m.get(x.key)||{}).picker)).join('')}</tr>`).join('');
   const notes = [...new Set(RUNS[RUNS.length-1].notes)];
   $('out').innerHTML = `
     <section class="card"><h3>Estimated ROI <span class="muted tiny" style="font-weight:400">all contests weighted by entry fees</span></h3>
@@ -609,6 +612,7 @@ $('find').onclick = async ()=>{
 // site: 'DK', 'FD' or 'all' (both together); left out = the Site box
 const siteSel = () => ($('fSite') && $('fSite').value) || 'all';
 const siteName = st => st==='DK' ? 'DraftKings' : st==='FD' ? 'FanDuel' : 'DraftKings + FanDuel';
+const siteCls = st => (st||'DK')==='FD' ? 'sFD' : 'sDK';
 const siteOk = (x, st) => st==='all' || (x.site||'DK')===st;
 function viewOf(F0, g, meth, gb='all', site){
   site = site || siteSel();
@@ -1243,13 +1247,13 @@ function svMissing(){
 function renderMiss(){
   const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
   $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(every slate with standings has one)';
-  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td>${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny muted">${x.r.files.sv_pool ? 'has one, needs the other' : 'needs both'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
+  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td class="${siteCls(x.r.site)}">${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny muted">${x.r.files.sv_pool ? 'has one, needs the other' : 'needs both'}</td><td><button class="sm" data-svadd="${i}">+ pool</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
   $('svMiss').querySelectorAll('[data-svadd]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svadd]; pickFiles(true, async files=>{ if(!files.length) return; const out = []; let bad = false;
     for(const f of files){ try{ out.push((await Ledger.placeSavant(x.key, f)).msg); }catch(err){ out.push(f.name+': '+err.message); bad = true; } } // both pools at once: told apart by lowest salary
     $('svAddMsg').innerHTML = '<span class="'+(bad ? 'warn' : 'good')+'">'+esc(out.join(' · '))+'</span>'; }); });
   const mo = $('svMore'); if(mo) mo.onclick = e=>{ e.preventDefault(); svShowAll = !svShowAll; renderMiss(); };
 }
-const pickFiles = (multiple, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,text/csv'; i.multiple = multiple; i.onchange = ()=>cb([...i.files]); i.click(); };
+const pickFiles = (multiple, cb) => Ledger.pickFiles('.csv,text/csv', multiple, cb);
 async function svAddMany(files){ if(!files.length) return;
   try{ const r = await Ledger.addSavantPools(files, t=>{ $('svAddMsg').textContent = t; });
     $('svAddMsg').innerHTML = `<span class="${r.bad ? 'warn' : 'good'}">${r.ok} pool${r.ok===1?'':'s'} added${r.bad ? ', '+r.bad+' not added' : ''}.</span> `+esc(r.msgs.join(' · ')); }

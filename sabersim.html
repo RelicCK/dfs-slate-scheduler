@@ -188,7 +188,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=26"></script>
+<script src="js/ledger.js?v=27"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/sb-picker-core.js?v=13"></script>
@@ -569,7 +569,7 @@ renderSbData(); window.addEventListener('ledger-change', renderSbData);
 const LBL = {entries:'Entries', sb_proj:'SaberSim projections', sb_pool:'SaberSim pool', sb_played:'SaberSim lineups'};
 let showAll = false;
 const slMsg = (t, bad) => { $('slmsg').innerHTML = t ? `<span class="${bad?'warn':'good'}">${esc(t)}</span>` : ''; };
-function pickFile(multi, cb){ const i = document.createElement('input'); i.type = 'file'; i.multiple = !!multi; i.accept = '.csv,.zip,text/csv,application/zip'; i.onchange = ()=>cb([...i.files]); i.click(); }
+function pickFile(multi, cb){ Ledger.pickFiles('.csv,.zip,text/csv,application/zip', multi, cb); }
 const isStandings = (f, t) => /\.zip$/i.test(f.name) || (/^﻿?"?Rank"?,/i.test(t.slice(0,200)) && /EntryId/i.test(t.slice(0,300)));
 async function addFiles(files){
   const out = []; let bad = false;

@@ -201,7 +201,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ss-score-core.js?v=8"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=3"></script>
-<script src="js/ledger.js?v=26"></script>
+<script src="js/ledger.js?v=27"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -387,7 +387,10 @@ function renderExp(){
   const table = (title, kp, kk, kd, kc) => { const rows = ALL.filter(r=>r[kp]>0 || r[kc]>0).sort((x,y)=>y[kp]-x[kp] || y[kk]-x[kk]);
     return `<div><h4>${title}</h4><div class="tw"><table class="xt"><thead><tr><th>Player</th><th class="n">Pool</th><th class="n">Picks</th><th class="n">Diff</th><th class="n" title="Your picks ÷ pool">× pool</th></tr></thead><tbody>${rows.map(r=>{ const sh = shade(r[kp], r[kk]);
       return `<tr class="${r[kc] ? 'in' : 'zero'}"><td class="nm" title="${esc(r.name)}">${esc(r.name)}</td><td class="n">${pc(r[kp])}</td><td class="n"><b>${pc(r[kk])}</b></td><td class="df" style="${sh}">${df(r[kd])}</td><td class="df" style="${sh}">${xr(r[kp], r[kk])}</td></tr>`; }).join('')}</tbody></table></div></div>`; };
-  $('expOut').innerHTML = `<div class="xt2${sd ? '' : ' one'}">${table(sd ? 'All slots' : 'Players', 'pool', 'picks', 'diff', 'count')}${sd ? table('Captain', 'poolCpt', 'picksCpt', 'diffCpt', 'countCpt') : ''}</div>`;
+  /* showdown: Flex = all slots minus captain (a player is never captain and flex in the same lineup) */
+  if(sd) for(const r of ALL){ r.poolFx = Math.max(0, r.pool-r.poolCpt); r.picksFx = Math.max(0, r.picks-r.picksCpt); r.diffFx = r.picksFx-r.poolFx; r.countFx = r.count-r.countCpt; }
+  $('expOut').innerHTML = sd ? `<div class="xt2">${table('Flex', 'poolFx', 'picksFx', 'diffFx', 'countFx')}${table('Captain', 'poolCpt', 'picksCpt', 'diffCpt', 'countCpt')}${table('Total (captain + flex)', 'pool', 'picks', 'diff', 'count')}</div>`
+    : `<div class="xt2 one">${table('Players', 'pool', 'picks', 'diff', 'count')}</div>`;
 }
 $('dl').onclick = ()=>{ if(!RES) return;
   const csv = ENT ? RES.up.csv : SS.picksCSV(POOL, RES), name = ENT ? F.ent.name.replace(/\.csv$/i,'')+'-savant-score.csv' : (F.pool.name.replace(/\.csv$/i,'')||'pool')+'-savant-picks.csv';
