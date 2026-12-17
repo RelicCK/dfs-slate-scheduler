@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=10"></script>
-<script src="js/ss-backtest-core.js?v=11"></script>
+<script src="js/ss-backtest-core.js?v=12"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1215,7 +1215,7 @@ function bothHtml(F0, fmt, meth){
   const hoHead = '<th>Holdout: your entries</th><th>Holdout: contest max</th>';
   const HH = fmt==='showdown' || SV.h2h().length ? SV.headToHead(F0) : null;
   if(HH){
-    h += `<h4 style="margin:12px 0 4px">Head-to-head: current rules vs ${SV.h2h().length===1 ? 'the old rule'+(fmt==='classic' ? ' (top 3 avg flat cap)' : '') : 'captain share +10'}</h4><div class="small muted">Only these rules, in both modes. Holdout: leave one slate out, switch to the rule only if it beats the current rules on more than half of the other slates in both modes, then score the left-out slate (vs the current rules on the same slates). Change only if it wins both modes and the holdout in both.</div>`;
+    h += `<h4 style="margin:12px 0 4px">Head-to-head: current rules vs ${esc(SV.h2hLabel())}</h4><div class="small muted">Only these rules, in both modes. Holdout: leave one slate out, switch to the rule only if it beats the current rules on more than half of the other slates in both modes, then score the left-out slate (vs the current rules on the same slates). Change only if it wins both modes and the holdout in both.</div>`;
     h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th><th colspan="2">Holdout (rule vs current)</th><th rowspan="2">Verdict</th></tr><tr><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>Your entries</th><th>Contest max</th></tr>`;
     h += `<tr><td>Current rules (${esc(SV.capText('current', fmt))})</td>${cell(HH.cur.a)}${cell(HH.cur.b)}<td>–</td><td>–</td><td></td></tr>`;
     h += HH.rules.map(x=>`<tr><td>${rt(x.c.rule)}</td>${cell(x.a)}${cell(x.b)}${hoc(x.H)}<td>${x.change ? '<b class="pos">CHANGE</b>' : 'KEEP'}: ${esc(x.why)}</td></tr>`).join('') + `</table></div>`;
@@ -1236,7 +1236,7 @@ function exportText(){
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : `${v.change ? 'CHANGE' : 'KEEP'} (${SV.ruleText(v.top.c.rule, SVF.fmt)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`; L0.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: entries ${t(a)} | max ${t(b)}`); }
   const hot = H => H ? ` | holdout entries ${p0(H.entries.roi)} vs ${p0(H.entries.def)}, max ${p0(H.max.roi)} vs ${p0(H.max.def)}` : '';
   const HH = SVF.fmt==='showdown' || SV.h2h().length ? SV.headToHead(F0) : null;
-  if(HH){ L0.push(''); L0.push('HEAD-TO-HEAD (current vs '+(SV.h2h().length===1 ? (SVF.fmt==='classic' ? 'old rule top 3 avg flat cap' : 'old rule share x1.5') : 'captain share +10')+'; holdout = switch only if >half of other slates in both modes)');
+  if(HH){ L0.push(''); L0.push('HEAD-TO-HEAD (current vs '+SV.h2hLabel()+'; holdout = switch only if >half of other slates in both modes)');
     L0.push(ln('Current rules', HH.cur.a, HH.cur.b));
     HH.rules.forEach(x=>L0.push(`${ln(SV.ruleText(x.c.rule, SVF.fmt), x.a, x.b)}${hot(x.H)} => ${x.change ? 'CHANGE' : 'KEEP'} (${x.why})`));
     L0.push('Choosing among just these by ranking: '+HH.methods.map(x=>`${x.name.replace('contest','slate')}: entries ${p0(x.entries.roi)} vs ${p0(x.entries.def.roi)}, max ${p0(x.max.roi)} vs ${p0(x.max.def.roi)}`).join('; ')); }

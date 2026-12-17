@@ -69,6 +69,12 @@ t('NBA: head-to-head = old rule share x1.5; text names the NBA rule', V.h2h().le
 { const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + old rule', G.length===2 && G.some(g=>g.cap==='share*1.5'), G.map(V.ruleId)); }
 V.setSport('NHL'); t('other sports: current text = share x1.5', /pool share x1.5 \(current\)/.test(V.capText('current', 'showdown')) && V.h2h()===V.H2H);
 { const a = S.pick(pool, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join(); t('other sports: current still = x1.5 page picks', a===b); }
+// NFL showdown (Dec 17): head-to-head = current x1.5 vs per-player pool share +10 / +20 (captain cap as current)
+V.setSport('NFL', 'showdown');
+t('NFL: head-to-head = share+10 and share+20, captain same, label names them', V.h2h()===V.H2H_NFL && V.h2h().map(r=>r.cap+'|'+r.cpt).join()==='share+10|same,share+20|same' && /\+10 and \+20/.test(V.h2hLabel()) && /pool share x1.5 \(current\)/.test(V.capText('current', 'showdown')));
+{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NFL grid has current + both cushion rules', G.length===3 && G.some(g=>g.cap==='share+10') && G.some(g=>g.cap==='share+20'), G.map(V.ruleId)); }
+{ const a = S.pick(pool, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join(); t('NFL: current still = x1.5 page picks', a===b); }
+V.setSport('NHL', 'showdown'); t('NHL showdown head-to-head unchanged (captain +10 rules)', V.h2h()===V.H2H);
 // NHL classic (Dec 17): 'current' = no player cap, 2 different, top 500 re-picked by P90 = the page's NHL classic picks
 { const CH = ['C','C','W','W','W','D','D','G','UTIL','Proj','Own','P90','Top 1%'], cr = [CH]; let sd = 5; const rn = () => (sd = (sd*16807)%2147483647)/2147483647;
   for(let i=0;i<4000;i++){ const p = new Set(); while(p.size<9) p.add(1+Math.floor(Math.pow(rn(), 1.4)*30)); cr.push([...[...p].map(String), '80', (100+rn()*100).toFixed(1)+'%', (100+rn()*60).toFixed(2), '']); }
