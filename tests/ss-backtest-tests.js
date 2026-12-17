@@ -53,6 +53,22 @@ t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')=
   t('head-to-head: method holdouts in both modes', H.methods.length===3 && H.methods.every(m=>m.entries.of===6 && m.max.of===6));
   const BL = V.bothListHoldout(F);
   t('both-modes list holdout picks the steady rule', BL.adopted===6 && BL.wins && Math.abs(BL.entries.roi - (1/6)*(.2*5-.1)) < 1e-9, BL); }
+{ // DK vs FD split: s0-s3 DK, s4-s7 FD; a rule that wins DK but clearly loses FD gets flagged; verdicts untouched
+  const agg = rois => new Map(rois.map((r, i)=>['s'+i, {pay: 100*(1+r), cost: 100, top1: r > 1 ? 1 : 0, top01:0, contests:1, best:{pay:100*(1+r), cost:100}}]));
+  const rows = () => [0,1,2,3,4,5,6,7].map(i=>({slate:'s'+i, site: i < 4 ? 'DK' : 'FD'}));
+  const cand = (rule, e, m) => { const c = {rule, agg: agg(e), rows: rows()}; c.max = {rule, agg: agg(m), rows: rows()}; return c; };
+  V.setSport('NHL', 'showdown');
+  const cur = cand({...V.CURRENT}, [0,0,0,0,0,0,0,0], [0,0,0,0,0,0,0,0]);
+  const split = cand({...V.CURRENT, uniques: 3}, [.3,.3,.3,-.1,-.5,-.5,-.5,.1], [.3,.3,.3,.3,-.2,-.2,.1,-.2]);
+  const even = cand({...V.CURRENT, uniques: 2}, [.1,.1,.1,-.1,.1,.1,.1,-.1], [.1,.1,.1,.1,.1,.1,.1,.1]);
+  const F = {cands: [cur, split, even], cur}, S = V.siteSplit(F, 3);
+  const xs = S.rules.find(x=>x.c===split), xe = S.rules.find(x=>x.c===even), xc = S.rules.find(x=>x.cur);
+  t('site split: both sites, 4 slates each, current listed', S.sites.join()==='DK,FD' && S.slates.DK===4 && S.slates.FD===4 && xc && !xc.flags.length);
+  t('site split: per-site stats', xs.entries.DK.slates===4 && xs.entries.DK.slatesBeat===3 && Math.abs(xs.entries.FD.roi - (-.35)) < 1e-9 && xs.max.FD.slatesBeat===1, xs.entries);
+  t('site split: DK-only winner flagged in both modes, steady rule not', xs.flags.length===2 && xs.flags.every(f=>f.wins==='DK' && f.loses==='FD') && !xe.flags.length, xs.flags);
+  const one = {cands: [cur, split], cur: {...cur, rows: rows().slice(0, 4)}}; one.cur.max = {...cur.max, rows: rows().slice(0, 4)}; one.cands[0] = one.cur;
+  t('site split: null with one site', V.siteSplit(one, 3)===null);
+  V.setSport(''); }
 { // min salary 0 vs default: 3+ game slates with one pool (default stands in) are left out of the comparison
   const agg = rois => new Map(rois.map((r, i)=>['s'+i, {pay: 100*(1+r), cost: 100, top1:0, top01:0, contests:1, best:{pay:100*(1+r), cost:100}}]));
   const d = {rule: {...V.CURRENT}, agg: agg([0, 0, .5, .5])}, z = {rule: {...V.CURRENT, pool:'zero'}, agg: agg([.2, .2, .5, .5])};
