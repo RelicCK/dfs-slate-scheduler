@@ -523,12 +523,22 @@ function storeEntryFiles(a){
   while(a.length){ try{ localStorage.setItem('entryFiles', JSON.stringify(a)); break; }catch(e){ a.pop(); } }
 }
 function keepEntryFile(name, text){
+  const at = Date.now();
   try{
     let a = LS.get('entryFiles', []).filter(x=>x.name!==name || x.text!==text);
-    a.unshift({name, text, at:Date.now()});
+    a.unshift({name, text, at});
     storeEntryFiles(a);
   }catch(e){}
-  syncEntryFiles();
+  // send this file straight away: when this device's storage is full, the file may not have been kept above,
+  // and syncing only from storage would then never send it to your other devices
+  if(window.EntrySync && EntrySync.configured())
+    EntrySync.push(name, text, at).then(ok=>{
+      if(!ok) return;
+      const a = LS.get('entryFiles', []); a.forEach(x=>{ if(x.name===name && x.text===text) x.synced = true; }); storeEntryFiles(a);
+      log(`Entries file ${name} saved to your History repo for your other devices.`);
+    }).catch(e=>log(`Entries file ${name} didn't reach your History repo (${e.message}); your other devices won't find it.`))
+      .then(syncEntryFiles);
+  else log(`Entries file ${name} is on this device only: set up History sync (Dupe Checker > History) to use it on your other devices.`);
 }
 // send files that aren't in the sync repo yet (also catches files added before sync was set up)
 async function syncEntryFiles(){
