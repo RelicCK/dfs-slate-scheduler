@@ -241,7 +241,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
   </div>
   <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
-  <div class="small muted statusline"><span id="syncStatus">Sync: enter your ntfy topic in settings.</span> <span id="lastLog"></span></div>
+  <div class="small muted statusline"><span id="syncStatus">Sync: enter your ntfy topic in settings.</span> <span id="relayStatus"></span> <span id="lastLog"></span></div>
   </header>
 
   <div class="card" id="settings" hidden>
@@ -284,7 +284,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
-<script src="js/settings-sync.js?v=1"></script>
+<script src="js/settings-sync.js?v=2"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
@@ -944,13 +944,13 @@ async function doPushSync(){
   const t = syncTopic(); if(!t && !ghSync()) return;
   if(!LS.get('changedAt',0)) LS.set('changedAt', Date.now());
   let gh = null;
-  // a History repo save that worked is worth saying even when ntfy can't be reached from this device
-  const ghNote = async () => { const ok = await gh; const n = Object.keys(slates).length; return ok===true ? ` Saved ${n} slate${n==1?"":"s"} to the History repo instead.` : ''; };
   try{
     const data = {v:1, at:LS.get('changedAt',0), slates:slimSlates(), sent:sentForSync(), sched:schedForSync()};
     gh = pushGitHub(data);
-    if(!t){ const ok = await gh, n = data.slates.length;
-      syncStatus(ok===false ? 'saving to the History repo failed (check the token on Dupe Checker > History).' : `saved ${n} slate${n==1?'':'s'} to the History repo at ${nowStr()} (no ntfy topic set).`, ok===false); return; }
+    // ntfy.sh refuses messages published from web pages since 2026-12-16, so with History sync set up the
+    // repo is the only place slates are shared to (other devices still read any older ntfy copy).
+    if(!t || ghSync()){ const ok = await gh, n = data.slates.length;
+      syncStatus(ok===false ? 'saving to the History repo failed (check the token on Dupe Checker > History).' : `saved ${n} slate${n==1?'':'s'} to the History repo at ${nowStr()}.`, ok===false); return; }
     const body = await pack(data);
     // ntfy.sh turns messages over 4 KB into file attachments that expire after a few hours,
     // so bigger data goes out as several normal messages that the other device puts back together.
@@ -965,8 +965,8 @@ async function doPushSync(){
     if(r.status==429){ pushBackoff = Math.min(pushBackoff ? pushBackoff*2 : 60e3, 30*60e3); pushRetryAt = Date.now()+pushBackoff; pushSync();
       syncStatus(`ntfy is limiting messages right now; will share again at ${fmtTime(pushRetryAt)}.`, true); return; }
     if(r.ok){ pushBackoff = 0; pushRetryAt = 0; LS.set('pushedAt', Date.now()); LS.set('pushedSig', sig); { const n=Object.keys(slates).length; syncStatus(`shared ${n} slate${n==1?"":"s"} at ${nowStr()}.`); }; }
-    else syncStatus(`sharing through ntfy failed (ntfy ${r.status}).`+await ghNote(), true);
-  }catch(e){ syncStatus(`sharing through ntfy failed: ${e.message}.`+await ghNote(), true); }
+    else syncStatus(`sharing through ntfy failed (ntfy ${r.status}). ntfy.sh no longer accepts messages from web pages; set up History sync on Dupe Checker > History to sync slates.`, true);
+  }catch(e){ syncStatus(`sharing through ntfy failed: ${e.message}. ntfy.sh no longer accepts messages from web pages; set up History sync on Dupe Checker > History to sync slates.`, true); }
 }
 function changed(){ editedHere = true; LS.set('changedAt', Date.now()); pushSync(); }
 // copy kept in the History sync repo; skipped when unchanged, and an empty list is only shared
@@ -1069,14 +1069,16 @@ function liveSync(){
 }
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pullSync(); });
 
-async function ntfy(topic, title, body, atSec, seq){
-  const p = new URLSearchParams({title, tags:'lock', priority:'5'}); // urgent: time-sensitive on iPhone, breaks through Focus if allowed
-  if(atSec) p.set('at', String(atSec));
-  const r = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}${seq?'/'+seq:''}?${p}`, {method:'POST', body});
-  if(!r.ok) throw new Error('ntfy '+r.status);
-}
-// ntfy.sh holds scheduled messages for at most 3 days, so alerts further out are
-// scheduled later: the page tops them up each time it is opened or files are added.
+// ntfy.sh stopped accepting messages published from web pages on other sites on 2026-12-16 (HTTP 403, seen here
+// as "Failed to fetch"), even with an access token. Reading (subscribing) from a page still works.
+// So lock alerts now go through a small GitHub Actions job in your private History repo (dfs-history):
+// this page writes the alerts it wants to settings/lock-alerts.json with the History token, and the workflow
+// .github/workflows/ntfy-relay.yml there publishes them to ntfy.sh (scripts/ntfy_relay.py in this repo).
+// It writes what it did to relay/ntfy-sent.json, which this page reads to show whether alerts went out.
+const GH_ALERTS = 'lock-alerts', RELAY_STATE = 'relay/ntfy-sent.json';
+const NTFY_BLOCKED = 'ntfy.sh stopped accepting alerts sent from web pages on Dec 16. To keep getting lock alerts, set up History sync (Dupe Checker > History); alerts then go out through your dfs-history repo.';
+// ntfy.sh holds scheduled messages for at most 3 days, so the relay sends alerts further out on a later run
+// (it also runs every 6 hours).
 const MAX_DELAY = 3*86400e3 - 30*60e3;
 // sent alerts: "topic|lockTime|hash(slateKey)" -> when sent. Short keys keep the sync message small.
 function hkey(str){ let h1=0xdeadbeef, h2=0x41c6ce57; for(let i=0;i<str.length;i++){ const c=str.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); }
@@ -1101,49 +1103,26 @@ function sentForSync(){
   for(const [k,v] of Object.entries(sentMap())){ const p=k.split('|'); if(p[0]===topic && +p[1] > now-3600e3) out[k]=v; }
   return out;
 }
-// Alerts: one per lock time, published with a sequence ID per lock ("lk-<time>"). Publishing again with the
-// same ID replaces the still-scheduled alert on ntfy.sh, and a DELETE cancels it. So when you flag, unflag or
-// check off a slate, the alert for that lock moves to match the work left (or is cancelled when all done).
+// Alerts: one per lock time, with a sequence ID per lock ("lk-<time>"). The relay publishes again with the same ID
+// when the alert changes (ntfy.sh replaces the still-scheduled one) and deletes it when nothing is left to do.
+// So when you flag, unflag or check off a slate, the alert for that lock moves to match the work left.
 // LS 'sched': "topic|lockTime" -> {sig, sendAt, nS, at}; shared with your other devices through sync.
 const schedMap = () => LS.get('sched', {});
 const seqId = t => 'lk-' + Math.round(+t/1000);
-async function ntfyDelete(topic, seq){
-  const r = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}/${seq}/delete`); // GET form avoids a CORS preflight
-  if(!r.ok && r.status!=404) throw new Error('ntfy '+r.status);
-}
-// Check once a day, on a throwaway topic, that ntfy.sh really replaces and cancels scheduled alerts.
-// If it doesn't, alerts are never re-sent, so a lock can't get two.
-async function checkReplace(topic){
-  const c = LS.get('replaceOk', null); if(c && Date.now()-c.at < (c.ok ? 86400e3 : 3600e3)) return c.ok; // a failed check is retried after an hour
-  const pt = `${topic}-probe-${Math.random().toString(36).slice(2,8)}`, base = `https://ntfy.sh/${encodeURIComponent(pt)}`;
-  const list = async()=> (await (await fetch(`${base}/json?poll=1&scheduled=1`)).text()).split('\n').filter(Boolean).map(l=>JSON.parse(l)).filter(m=>m.event=='message');
-  let ok = false;
-  try{
-    const at = Math.floor(Date.now()/1000) + 3600;
-    await fetch(`${base}/probe?at=${at}`, {method:'POST', body:'one'});
-    await fetch(`${base}/probe?at=${at}`, {method:'POST', body:'two'});
-    const a = await list();
-    await fetch(`${base}/probe/delete`);
-    const b = await list();
-    ok = a.length==1 && a[0].message=='two' && b.length==0;
-  }catch(e){ return false; } // network trouble: don't cache, try again next time
-  LS.set('replaceOk', {ok, at:Date.now()});
-  if(!ok) log('ntfy.sh did not replace a test alert, so alerts will stay at their first time (never sent twice).');
-  return ok;
-}
 let schedTimer = null;
 // any device with your topic keeps alerts in step with your marks (alerts carry an ID per lock, so this never duplicates)
 function rescheduleSoon(){ if(!(document.getElementById('topic').value||LS.get('topic','')).trim()) return; clearTimeout(schedTimer); schedTimer = setTimeout(()=>scheduleAlerts(true), 2500); }
-async function scheduleAlerts(auto){
+async function scheduleAlerts(auto, test){
   const topic = document.getElementById('topic').value.trim();
   const num = (id,d) => { const v = parseFloat(document.getElementById(id).value); return isFinite(v) && v>=0 ? v : d; };
   const mFirst = num('mFirst',3), mSwap = num('mSwap',4), mBuf = num('mBuf',5);
   if(!topic){ if(!auto) log('Enter your ntfy topic first.'); return; }
   LS.set('topic', topic); LS.set('timing', {mFirst, mSwap, mBuf}); LS.set('autoSchedule', true);
+  if(!ghSync()){ relayStatus(NTFY_BLOCKED, true); if(!auto) log(NTFY_BLOCKED); return; }
   const sent = sentMap(), sched = schedMap();
-  const canMove = await checkReplace(topic);
   const now = Date.now();
   const byT = {}; for(const e of allEvents()) if(e.t>now) (byT[e.t] ||= []).push(e);
+  const alerts = [];
   let n=0, moved=0, cancelled=0, later=0;
   for(const [t,all] of Object.entries(byT)){
     const k = topic+'|'+t, prev = sched[k];
@@ -1153,18 +1132,16 @@ async function scheduleAlerts(auto){
     const flagged = todo.filter(e=>e.kind!='first');
     const nF = todo.filter(e=>e.kind=='first').length, nS = flagged.length;
     const work = nF*mFirst + nS*mSwap, lead = Math.max(1, Math.ceil(work + mBuf));
-    if(!todo.length){ // nothing to do at this lock: cancel its alert if it hasn't gone out yet
-      // cancel even when this device didn't schedule it (another device may have); remember so it's done once
-      if(canMove && (prev ? !prev.cancelled && prev.sendAt > now : +t - now < MAX_DELAY + 3600e3)){
-        try{ await ntfyDelete(topic, seqId(t)); sched[k] = {cancelled:true, sendAt:+t, at:Date.now()}; if(prev) cancelled++; }catch(err){ log('Failed to cancel alert: '+err.message); } }
+    if(!todo.length){ // nothing to do at this lock: the relay cancels its alert if it hasn't gone out yet
+      alerts.push({lock:+t, seq:seqId(t), sig:'cancel', cancel:true});
+      if(prev && !prev.cancelled && prev.sendAt > now){ sched[k] = {cancelled:true, sendAt:+t, at:now}; cancelled++; }
       continue;
     }
-    // an alert from the older version (no sequence ID) is already queued and can't be changed; never add a second one
+    // an alert from the old version (no sequence ID) is already queued and can't be changed; never add a second one
     if(!prev && todo.some(e=>sent[sentId(topic,t,e.slate.key)])) continue;
-    let sendAt = +t - lead*60e3;
-    if(sendAt - now > MAX_DELAY){ later++; continue; }
     // exactly one alert per lock time: once it has gone out, it isn't sent again
-    if(prev && (prev.sendAt <= now || !canMove)) continue;
+    if(prev && !prev.cancelled && prev.sendAt <= now) continue;
+    const sendAt = +t - lead*60e3;
     const kinds = ['First Lock','Late Swap'].filter(kd=>todo.some(e=>kindLabel(e)==kd));
     const title = nS ? `Swap needed by ${fmtTime(+t)} ET` : `${kinds.join(' + ')} at ${fmtTime(+t)} ET`;
     const lines = []; let lastSite = '';
@@ -1175,24 +1152,63 @@ async function scheduleAlerts(auto){
     }
     lines.push('', `About ${Math.ceil(work)} min of work (${[nF?`${nF} first lock${nF==1?'':'s'}`:'', nS?`${nS} flagged swap${nS==1?'':'s'}`:''].filter(Boolean).join(', ')}) + ${mBuf} min buffer`);
     const body = lines.join('\n');
-    const sig = hkey('p5\n'+title+'\n'+body+'\n'+Math.round(sendAt/60e3)); // p5: pending alerts get re-sent once at urgent priority
+    const sig = hkey('p5\n'+title+'\n'+body+'\n'+Math.round(sendAt/60e3));
+    const at = sendAt > now + 15e3 ? Math.floor(sendAt/1000) : 0;
+    alerts.push({lock:+t, seq:seqId(t), sig, title, body, at});
     if(prev && prev.sig===sig) continue;
-    const at = sendAt > now + 15e3 ? Math.floor(sendAt/1000) : null;
-    try{
-      await ntfy(topic, title, body, at, seqId(t));
-      if(prev && prev.sendAt > now) moved++; else n++;
-      sched[k] = {sig, sendAt: at ? sendAt : now, nS, at: Date.now()};
-      for(const e of flagged) sent[sentId(topic,t,'need:'+e.slate.key)] = Date.now();
-    }catch(err){ log('Failed to schedule '+title+': '+err.message); }
+    if(sendAt - now > MAX_DELAY) later++;
+    else if(prev && !prev.cancelled && prev.sendAt > now) moved++; else n++;
+    sched[k] = {sig, sendAt: at ? sendAt : now, nS, at: now};
+    for(const e of flagged) sent[sentId(topic,t,'need:'+e.slate.key)] = now;
   }
   for(const [k,v] of Object.entries(sched)) if(v.sendAt < now - 86400e3) delete sched[k];
   for(const [k,v] of Object.entries(sent)) if(v < now - 4*86400e3) delete sent[k];
   LS.set('sched', sched); LS.set('sent3', sent);
+  // hand the whole plan to the relay (skipped when nothing changed; refreshed every 6 hours)
+  const plan = {topic, alerts: alerts.sort((a,b)=>a.lock-b.lock)};
+  if(test) plan.test = test;
+  const psig = hkey(JSON.stringify(plan));
+  if(test || psig !== LS.get('relaySig','') || now - LS.get('relayAt',0) > 6*3600e3){
+    let ok = false; try{ ok = await SettingsSync.push(GH_ALERTS, plan, Date.now()); }catch(e){}
+    if(!ok){ relayStatus('saving alerts to your History repo failed (check the token on Dupe Checker > History); will try again.', true);
+      LS.set('relaySig',''); log('Alerts: saving to the History repo failed.'); return false; }
+    LS.set('relaySig', psig); LS.set('relayAt', now); checkRelay(now);
+  }
   if(n || moved || cancelled) pushSync(); // tell your other devices what's scheduled
-  if(auto && !n && !moved && !cancelled) return;
-  log(`Alerts: ${n} new${moved?`, ${moved} moved`:''}${cancelled?`, ${cancelled} cancelled (all done)`:''} (${mFirst} min per first lock, ${mSwap} per flagged swap, + ${mBuf} buffer).` +
-      (later ? ` ${later} more ${later==1?'is':'are'} over 3 days out and will be scheduled when you open this page closer to then.` : ''));
+  if(auto && !n && !moved && !cancelled) return true;
+  log(`Alerts: ${n} new${moved?`, ${moved} moved`:''}${cancelled?`, ${cancelled} cancelled (all done)`:''} (${mFirst} min per first lock, ${mSwap} per flagged swap, + ${mBuf} buffer). Handed to your History repo; ntfy is updated in about a minute.` +
+      (later ? ` ${later} more ${later==1?'is':'are'} over 3 days out and will go to ntfy closer to then.` : ''));
+  return true;
 }
+// Did the relay pick up what this page handed it? Look at its report a few times after a hand-off.
+function relayStatus(msg, bad){ const el = document.getElementById('relayStatus'); if(!el) return; el.textContent = 'Alerts: '+msg; el.classList.toggle('warn', !!bad); }
+let relayChecks = [];
+function checkRelay(since){
+  relayChecks.forEach(clearTimeout); relayChecks = [];
+  relayStatus('handed to your History repo; waiting for the relay to send them to ntfy…');
+  [40e3, 90e3, 180e3, 360e3].forEach((ms,i,arr)=>relayChecks.push(setTimeout(()=>showRelay(since, i==arr.length-1), ms)));
+}
+async function showRelay(since, last){
+  let st = null; try{ st = await SettingsSync.readFile(RELAY_STATE); }catch(e){ return; }
+  if(st && st.ranAt >= since - 5e3){
+    relayChecks.forEach(clearTimeout); relayChecks = [];
+    const errs = st.errors||[];
+    relayStatus(`relay ran at ${fmtTime(st.ranAt)}: ${st.waiting||0} alert${st.waiting==1?'':'s'} waiting on ntfy` + (errs.length ? `; ${errs.length} failed (${errs[0]}), will retry` : '') + '.', !!errs.length);
+    if(errs.length) log('Alert relay: '+errs.join('; '));
+  } else if(last){
+    relayStatus(`the relay in your dfs-history repo hasn't run since ${fmtTime(since)}. Check that .github/workflows/ntfy-relay.yml is in that repo and Actions are on.`, true);
+    log('Alert relay has not run yet. Check that .github/workflows/ntfy-relay.yml is in your dfs-history repo and Actions are enabled there.');
+  }
+}
+// last relay run, shown once when the page opens
+async function relayOnOpen(){
+  if(!ghSync()){ if(LS.get('topic','')) relayStatus(NTFY_BLOCKED, true); return; }
+  let st = null; try{ st = await SettingsSync.readFile(RELAY_STATE); }catch(e){ return; }
+  if(!st){ relayStatus('not sent through the relay yet. Tap Schedule alerts.'); return; }
+  const errs = st.errors||[];
+  relayStatus(`relay last ran ${fmtDayTime(st.ranAt)}: ${st.waiting||0} alert${st.waiting==1?'':'s'} waiting on ntfy` + (errs.length ? `; ${errs.length} failed (${errs[0]})` : '') + '.', !!errs.length);
+}
+const fmtDayTime = ms => new Date(ms).toLocaleString('en-US', {timeZone:TZ, weekday:'short', hour:'numeric', minute:'2-digit'});
 
 // ---------- wiring ----------
 const file = document.getElementById('file'), drop = document.body;
@@ -1277,7 +1293,9 @@ document.getElementById('schedule').onclick = ()=>scheduleAlerts(false);
 document.getElementById('test').onclick = async ()=>{
   const topic=document.getElementById('topic').value.trim(); if(!topic) return log('Enter your ntfy topic first.');
   LS.set('topic', topic);
-  try{ await ntfy(topic,'Slate alerts connected','Test from your slate schedule page.'); log('Test sent.'); }catch(e){ log('Test failed: '+e.message); }
+  if(!ghSync()) return log(NTFY_BLOCKED);
+  const ok = await scheduleAlerts(true, {id: Date.now().toString(36), title: 'Slate alerts connected', body: 'Test from your slate schedule page.'});
+  if(ok) log('Test handed to your History repo; it should reach your phone in about a minute.');
 };
 document.getElementById('newTopic').onclick = ()=>{
   const t = 'slates-' + Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(36).padStart(2,'0')).join('').slice(0,10);
@@ -1296,7 +1314,8 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
   for(const x of todo) await resolveFD(x);
   if(todo.length){ save(); render(); }
   await pullSync();
-  if(LS.get('autoSchedule', false)) scheduleAlerts(true);
+  if(LS.get('autoSchedule', false)) await scheduleAlerts(true);
+  if(!relayChecks.length) relayOnOpen();
 })();
 </script>
 <script src="js/dupe-core.js?v=26"></script>

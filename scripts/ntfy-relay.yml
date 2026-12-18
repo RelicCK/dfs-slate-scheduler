@@ -1,0 +1,30 @@
+# Lock alert relay for Slate Locks (https://relicck.github.io/dfs-slate-scheduler/).
+# Lives in your private dfs-history repo as .github/workflows/ntfy-relay.yml.
+# ntfy.sh no longer accepts alerts published from web pages (Dec 16, 2026), so the page writes the alerts it wants
+# to settings/lock-alerts.json here and this job publishes them to ntfy.sh. Script: scripts/ntfy_relay.py
+# in RelicCK/dfs-slate-scheduler. Optional repo secret NTFY_TOKEN = an ntfy.sh access token.
+name: ntfy relay
+on:
+  push:
+    branches: [main]
+    paths: ['settings/lock-alerts.json']
+  schedule:
+    - cron: '17 */6 * * *'   # tops up alerts that were more than 3 days out
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ntfy-relay
+  cancel-in-progress: false
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send lock alerts to ntfy.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/RelicCK/dfs-slate-scheduler/main/scripts/ntfy_relay.py -o /tmp/ntfy_relay.py
+          python3 /tmp/ntfy_relay.py
