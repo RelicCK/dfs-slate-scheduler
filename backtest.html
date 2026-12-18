@@ -141,7 +141,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row">
       <label class="small">Sport <select id="svSport"></select></label>
       <label class="small">Slate type <select id="svFmt"><option value="showdown">Showdown</option><option value="classic">Classic</option></select></label>
-      <label class="small">Pools <select id="svSrc"><option value="both">Savant Score pools: min salary 0 vs default (both)</option><option value="sv">Savant Score pools (default min salary)</option><option value="sv0">Savant Score pools, min salary 0</option><option value="old">Older pools, Top 1% order (stand-in)</option></select></label>
+      <label class="small">Pools <select id="svSrc"><option value="sv">Savant Score pools</option><option value="both">Savant Score pools: min salary 0 vs default (older slates)</option><option value="sv0">Savant Score pools, min salary 0</option><option value="old">Older pools, Top 1% order (stand-in)</option></select></label>
       <label class="small">Site <select id="svSite"><option value="all">DraftKings + FanDuel</option><option value="DK">DraftKings only</option><option value="FD">FanDuel only</option></select></label>
       <label class="small">Details for <select id="svMode"><option value="entries">Your entries</option><option value="max">Contest max entries</option></select></label>
       <label class="small">Rank by <select id="svRank"><option value="robust">ROI without its best slate</option><option value="slates">Slates beating the current rules</option><option value="roi">Plain ROI</option></select></label>
@@ -211,7 +211,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=29"></script>
+<script src="js/ledger.js?v=30"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=10"></script>
@@ -1124,6 +1124,7 @@ function svSlates(){
     // "both": a 3+ game slate only needs the default pool (min salary 0 is only exported on 1-2 game slates), so it still
     // counts, with its default pool standing in for min salary 0 (left out of the min salary 0 vs default comparison)
     if(!pool || !f.entries || !res.length || (src==='both' && !f.sv_pool0 && Ledger.needsZeroPool(r))) continue;
+    if(src!=='old' && r.svPre) continue; // classic: only the end-of-slate pool counts, not the pre-slate one
     if(r.sport && r.sport!==sport) continue;
     if(fmtOfRec(r)!==fmt) continue;
     if(site!=='all' && (r.site||'DK')!==site) continue;
@@ -1365,13 +1366,13 @@ function exportMode(F){
 // slates with standings and an entries file but no Savant Score pool, most useful first: this sport and slate type,
 // most contests with standings, newest first
 let svShowAll = false;
-// min salary 0 pools only matter on short slates: on 3+ games only the default pool is asked for
+// min salary 0 pools are no longer asked for (Ledger.needsZeroPool is off since Dec 18): one Savant pool per slate
 const needsZero = r => Ledger.needsZeroPool(r);
 function svMissing(){
   const sport = $('svSport').value, fmt = fmtNow(), out = [];
   for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
     const need0 = needsZero(r); // a min salary 0 pool is only expected on 1-2 game slates
-    if(!f.entries || r.svSkip || (f.sv_pool && (f.sv_pool0 || !need0)) || !n) continue; out.push({key, r, n, need0, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
+    if(!f.entries || r.svSkip || (f.sv_pool && !r.svPre && (f.sv_pool0 || !need0)) || !n) continue; out.push({key, r, n, need0, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
   return out.sort((a,b)=>(b.mine?1:0)-(a.mine?1:0) || b.n-a.n || (b.r.date > a.r.date ? 1 : -1));
 }
 function renderMiss(){
@@ -1396,8 +1397,8 @@ $('svAddBox').addEventListener('dragover', e=>{ e.preventDefault(); });
 $('svAddBox').addEventListener('drop', e=>{ e.preventDefault(); $('svAddBox').open = true; svAddMany([...(e.dataTransfer.files||[])]); });
 $('svAdd').onclick = ()=>pickFiles(true, svAddMany);
 /* ---------- Slates since the last run (per sport and slate type) ----------
-   A slate is "ready" when it has standings, your entries file and its Savant Score pool(s): the default pool, plus the
-   min salary 0 pool on 1-2 game slates (what the "both" Pools setting runs). Each Run saves which slates it used, per
+   A slate is "ready" when it has standings, your entries file and its Savant Score pool (the one you last used on the
+   Savant Score page; min salary 0 pools are no longer asked for). Each Run saves which slates it used, per
    sport + slate type, on this device and, with History sync set up, in settings/sv-last-runs.json (newest run per
    sport + slate type wins), so every device shows the same "new since last run" counts. */
 const RUNS_LS = 'svLastRuns', RUNS_SYNC = 'sv-last-runs', SYNC = window.SettingsSync;
@@ -1408,7 +1409,7 @@ const runsMerge = (a, b) => { const o = Object.assign({}, a); for(const [k, v] o
 function svReady(){
   const by = {};
   for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{};
-    if(!f.entries || !f.sv_pool || (!f.sv_pool0 && Ledger.needsZeroPool(r)) || !Object.values(r.contests||{}).some(c=>c.result)) continue;
+    if(!f.entries || !f.sv_pool || r.svPre || (!f.sv_pool0 && Ledger.needsZeroPool(r)) || !Object.values(r.contests||{}).some(c=>c.result)) continue;
     const k = (r.sport||'?')+'|'+fmtOfRec(r); (by[k] = by[k] || []).push(key); }
   return by;
 }
