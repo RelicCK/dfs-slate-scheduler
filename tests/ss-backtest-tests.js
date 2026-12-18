@@ -39,6 +39,15 @@ t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')=
   const old = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,Proj,Salary,Top 1% (displayed),IterScore\n1,2,3,4,5,6,80,50000,3.2%,1\n2,1,3,4,5,6,79,50000,3.1%,2\n';
   const noCol = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,Proj,Salary,Top 1%,IterScore\n1,2,3,4,5,6,80,50000,,1\n';
   t('Top 1% pool spotted (filled Top 1%, no Savant Score column)', S.isTop1Pool(old) && !S.isTop1Pool(sv) && !S.isTop1Pool(noCol));
+  { // entries file from another game (KC@LAR file on the KC@BUF slate, Nov 26): names come from the SaberSim projections
+    const pool = 'CPT,FLEX,FLEX,FLEX,FLEX,FLEX,Proj,Salary,Top 1%,Savant Score\n11,12,13,14,15,16,80,50000,,9.1\n12,11,13,14,15,16,79,50000,,9.0\n';
+    const ent = 'Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX,FLEX,FLEX,FLEX,FLEX,,Instructions\n1,X,9,$5,A (91),B (92),C (93),D (94),E (95),F (96),,\n,,,,,,,,,,,Position,Name + ID,Name,ID,Roster Position,Salary,Game Info,TeamAbbrev,AvgPointsPerGame\n'+
+      [91,92,93,94,95,96].map((id, i)=>',,,,,,,,,,,QB,P'+i+' ('+id+'),P'+i+','+id+',FLEX,1000,X@Y,X,1').join('\n')+'\n';
+    const sb = 'DFS ID,Name,Pos,Team,Opp,Status,Salary,Actual,SS Proj\n'+[11,12,13,14,15,16].map((id, i)=>id+',Real '+i+',QB,KC,BUF,,1000,1,1').join('\n')+'\n';
+    t('wrong entries file without a names file: slate skipped', /doesn't cover/.test(V.prepareItem({poolText: pool, entText: ent, projText: '', savant: true}).skip||''));
+    const it = V.prepareItem({poolText: pool, entText: ent, projText: '', savant: true, namesText: sb});
+    t('wrong entries file: SaberSim projections name the players', !it.skip && it.slate.ent.idName.get('11')==='Real 0');
+    t('contestFits: own game 1, other game low', V.contestFits({std:{players:[{name:'Real 0'},{name:'Real 1'}]}}, it.slate)===1 && V.contestFits({std:{players:[{name:'Real 0'},{name:'Other'},{name:'Other 2'}]}}, it.slate) < 0.8); }
   t('Savant backtest skips a Top 1% pool saved as a Savant pool', /Top 1% pool/.test(V.prepareItem({poolText: old, entText: 'x', projText: '', savant: true}).skip||'')); }
 { // head-to-head + holdouts on made-up slate results (ROI per slate): per mode a Map slate -> {pay, cost}
   const agg = rois => new Map(rois.map((r, i)=>['s'+i, {pay: 100*(1+r), cost: 100, top1:0, top01:0, contests:1, best:{pay:100*(1+r), cost:100}}]));

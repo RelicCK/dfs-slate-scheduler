@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=10"></script>
-<script src="js/ss-backtest-core.js?v=18"></script>
+<script src="js/ss-backtest-core.js?v=19"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1151,14 +1151,18 @@ async function run(){
     for(let i=0;i<list.length;i++){ const {key, r, res, pool, pool0} = list[i];
       say(`Loading slate ${i+1} of ${list.length}: ${esc(r.date+' '+(r.site||'')+' '+r.label)}…`, i/list.length*0.15); await tick();
       try{
-        const ck = 'sv'+(src==='old' ? 'o' : '')+'|'+pool.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '');
-        if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: src!=='old'}));
+        const ck = 'sv'+(src==='old' ? 'o' : '')+'|'+pool.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '')+'|'+(r.files.sb_proj ? r.files.sb_proj.hash : '');
+        // namesText: if the saved entries file is from another game, the SaberSim projections file names the players
+        if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: src!=='old', namesText: r.files.sb_proj ? await text(r.files.sb_proj) : ''}));
         const it = prepCache.get(ck); if(it.skip){ notes.push(`${r.date} ${r.label}: ${it.skip}`); continue; }
         let Z = null; if(pool0){ const k0 = 'sv|'+pool0.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '');
           if(!prepCache.has(k0)) prepCache.set(k0, SV.prepareItem({poolText: await text(pool0), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: true}));
           Z = prepCache.get(k0); if(Z.skip){ notes.push(`${r.date} ${r.label} (min salary 0 pool): ${Z.skip}`); continue; } }
         if((it.S.sd ? 'showdown' : 'classic')!==fmt){ notes.push(`${r.date} ${r.label}: its saved Savant pool is a ${it.S.sd ? 'showdown' : 'classic'} pool, but the slate is saved as ${fmt} (wrong pool file on this slate? re-add its Savant pool)`); continue; }
-        const cs = []; for(const c of res){ try{ cs.push(await contestOf(c)); }catch(err){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: ${err.message}`); } }
+        const cs = []; for(const c of res){ try{ const C = await contestOf(c);
+            // a contest from another game saved on this slate by mistake: its standings' players aren't in this pool
+            const fit = SV.contestFits(C, it.slate); if(fit!=null && fit < 0.8){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: from another game (its players aren't in this slate's pool)`); continue; }
+            cs.push(C); }catch(err){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: ${err.message}`); } }
         if(!cs.length) notes.push(`${r.date} ${r.label}: none of its contests' standings could be read`);
         if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, Z: Z ? {S: Z.S, slate: Z.slate} : src==='both' ? {S: it.S, slate: it.slate, same: true} : null, cs, recs: Object.values(r.contests||{})});
       }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
