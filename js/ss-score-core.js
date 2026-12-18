@@ -27,11 +27,19 @@ const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return
 /* (a pool without the column is ranked by file order, see parsePool) */
 const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0, // classicCap 0 = auto (avg of the top 3 pool shares)
   noPlayerCap: false, cptCap: 'same', cptTol: 10, // showdown captains: 'same' = the player rule, 'share' = captain pool share + cptTol points
-  repick: 0}; // > 0: the pool's top repick lineups (Savant Score order) re-sorted by P90, the rest after them unchanged
+  repick: 0, // > 0: the pool's top repick lineups (Savant Score order) re-sorted by P90, the rest after them unchanged
+  /* contest-size split (showdown, with an entries file): small multi-entry contests (under 5,000 estimated entries,
+     PickerCore.contestGroup) get their own picks with these player / captain rules; large GPPs and single entry keep the
+     rules above. sizeSplit false = one set of picks for every contest (as before). */
+  sizeSplit: false, sNoPl: false, sCptCap: 'same', sCptTol: 10};
 /* Showdown cap rules per sport ("sets"); a sport not listed uses DEFAULTS. NBA (Dec 17 backtest, 67 NBA showdown slates:
    beat share x1.5 on 39/67 slates with your entries and 37/67 at contest max, holdout passed in both): no player cap,
    each captain capped at his captain pool share +10 points (same min cap and loosening). */
-const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10}};
+/* NFL (Dec 18 backtest, 44 NFL showdown slates): NBA's rule (no player cap + captain share +10) beat x1.5 in both modes and
+   both holdouts, but all of its gain came from small contests (under 5,000); in large GPPs it lost (-26% vs +30% with your
+   entries, 7 of 19 slates). Person chose the split: small multi-entry contests use no player cap + captain share +10,
+   large GPPs and single entry keep x1.5. */
+const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10}, NFL: {sizeSplit: true, sNoPl: true, sCptCap: 'share', sCptTol: 10}};
 const sdSet = sport => SD_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
 const sdDefaults = sport => Object.assign({}, DEFAULTS, SD_SETS[sdSet(sport)] || {});
 /* Classic rules per sport. NHL (Dec 17 backtest, 7 NHL classic slates, the first classic run where a change passed every
@@ -210,11 +218,32 @@ function exposure(pool, ent, res){
     return row; }).sort((a,b)=>b.pool-a.pool || b.picks-a.picks);
 }
 
+/* Rules for small contests under the size split: the main rules with the small player / captain cap settings. */
+function smallOpt(o){ return Object.assign({}, o, {noPlayerCap: !!o.sNoPl, cptCap: o.sCptCap==='share' ? 'share' : 'same', cptTol: Math.max(0, Number(o.sCptTol)||0)}); }
+/* Contest-size split. Needs a showdown pool, an entries file and opt.sizeSplit; else null (one pick for everything).
+   Returns {groups: [{key: 'main'|'small', only(entry), n, res}], contests: [{contestId, name, fee, entries, size, group, rule}]}.
+   'main' = large GPPs (5,000+ or no size in the name) + single entry, with the main rules; 'small' = multi-entry
+   contests under 5,000 with smallOpt. Each group is picked on its own (n = its entries), so the same lineup may sit in a
+   small and a large contest; the upload file hands each group's picks to its own entries (fewest-entry contests first). */
+function pickBySize(pool, ent, opt){
+  const o = Object.assign({}, DEFAULTS, opt||{});
+  if(!ent || !ent.entries || !o.sizeSplit || pool.capIdx!==0) return null;
+  const grp = e => PC.contestGroup(e), small = e => grp(e)==='small', main = e => !small(e);
+  const contests = new Map();
+  for(const e of ent.entries){ const k = String(e.contestId || e.contest); let c = contests.get(k);
+    if(!c){ const g = grp(e); c = {contestId: e.contestId, name: e.contest, fee: e.fee, entries: 0, size: PC.contestSize(e), group: g, rule: g==='small' ? 'small' : 'main'}; contests.set(k, c); }
+    c.entries++; }
+  const nS = ent.entries.filter(small).length, nM = ent.entries.length - nS;
+  const groups = [{key: 'main', only: main, n: nM, res: nM ? pick(pool, ent, {...o, n: nM}) : null},
+    {key: 'small', only: small, n: nS, res: nS ? pick(pool, ent, {...smallOpt(o), n: nS}) : null}];
+  return {groups, contests: [...contests.values()].sort((a, b)=>(a.rule===b.rule ? 0 : a.rule==='small' ? 1 : -1) || (b.size||0)-(a.size||0) || b.entries-a.entries)};
+}
+
 /* Plain picks CSV (no entries file): the pool's roster headers, the picks' IDs, then Savant Score. */
 function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV};
+const api = {DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

@@ -171,12 +171,16 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <h3>2. Settings</h3>
     <div class="sel">
       <label class="f">Lineups <input type="number" id="oN" min="1" step="1" value="20"></label>
-      <label class="f"><span id="oSetL">Showdown rules for</span> <select id="oSet"><option value="NBA">NBA showdown</option><option value="">Other sports</option></select></label>
+      <label class="f"><span id="oSetL">Showdown rules for</span> <select id="oSet"><option value="NBA">NBA showdown</option><option value="NFL">NFL showdown</option><option value="">Other sports</option></select></label>
       <label class="f">Player cap <select id="oPl"><option value="on">Pool exposure × multiplier</option><option value="off">No player cap</option></select></label>
       <label class="f sdo plo">Cap = pool exposure × <input type="number" id="oMult" min="1" max="10" step="0.05"></label>
       <label class="f sdo plo">plus points <input type="number" id="oTol" min="0" max="100" step="1"></label>
       <label class="f sdo">Captain cap <select id="oCpt"><option value="same">Same rule as players</option><option value="share">Captain pool share + points</option></select></label>
       <label class="f sdo cpo">Captain plus points <input type="number" id="oCptTol" min="0" max="100" step="1"></label>
+      <label class="f sdo">Small contests (under 5,000) <select id="oSplit"><option value="off">Same rules as all contests</option><option value="on">Own rules (below)</option></select></label>
+      <label class="f sdo spo">Small: player cap <select id="oSPl"><option value="on">Same as above</option><option value="off">No player cap</option></select></label>
+      <label class="f sdo spo">Small: captain cap <select id="oSCpt"><option value="same">Same rule as players</option><option value="share">Captain pool share + points</option></select></label>
+      <label class="f sdo spo scpo">Small: captain plus points <input type="number" id="oSCptTol" min="0" max="100" step="1"></label>
       <label class="f sdo">Min cap per player % <input type="number" id="oMin" min="0" max="100" step="1"></label>
       <label class="f clo plo" hidden>Cap every player at % (blank = auto) <input type="number" id="oCap" min="1" max="100" step="1" placeholder="auto"></label>
       <label class="f">Use the pool's top % <input type="number" id="oDepth" min="1" max="100" step="5"></label>
@@ -185,7 +189,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Savant Score order <select id="oOrd"><option value="hi">Highest first</option><option value="lo">Lowest first</option></select></label>
       <button class="sm" id="oReset">Defaults</button>
     </div>
-    <div class="note"><b>NBA showdown</b> (default since Dec 17): no player cap; each captain is held to his captain pool share +10 points (a player who is captain in 20% of the pool: at most 30% of your picks at captain). On 67 NBA showdown slates it beat the × 1.5 rule on 39 with your entries and 37 at contest max and passed the holdout in both, though with fewer top 1% finishes. <b>Other sports</b>: walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure × 1.5 (a player in 30% of the pool: at most 45% of your picks; in 10%: at most 15%). The page picks the rules from the pool's sport (switch with "Showdown rules for"); each set's settings are saved separately. The multiplier and the extra points are editable; the old rule was × 1 plus 5 points. ×1.5 became the default on Dec 14 (20 NBA showdown slates: beat +5 points on 14 of 20 and in the holdout). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. With few lineups, a player may always reach his pool share rounded up (in 82% of the pool, 3 lineups: all 3), and the classic cap rounds to the nearest lineup (60% of 3 = 2). Showdown captains get their own limit from their captain share of the pool. <b>NHL classic</b> (default since Dec 17): no player cap; every pick has at least 2 players different from every other pick; and the pool's top 500 lineups by Savant Score are re-sorted by P90 (highest first) before the walk, the rest following in Savant Score order. On 7 NHL classic slates it beat the flat cap on 6 with your entries (-7% vs -52%) and 6 at contest max (+30% vs -42%) and passed the holdout in both; only 7 slates, so it's on watch. <b>Other classic pools</b> (no captain): tolerance and min cap aren't used; every player gets the same cap, the average pool exposure of the pool's 3 most-exposed players (shown in the box; type a number to change it for this pool, clear it for auto). Loosen before digging: the walk first uses only the pool's top half of "Use the pool's top %" (default 10%, so the top 5%) while the tolerance loosens +5 and +10 points; then the full top 10% with +10, +20, +40; only the last step (no limit) may go deeper. Each step starts again from the top. If the file has no Savant Score column (Sim Savant's export leaves it out), the file is taken as already sorted by Savant Score, best first, so row order is the ranking. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
+    <div class="note"><b>NBA showdown</b> (default since Dec 17): no player cap; each captain is held to his captain pool share +10 points (a player who is captain in 20% of the pool: at most 30% of your picks at captain). On 67 NBA showdown slates it beat the × 1.5 rule on 39 with your entries and 37 at contest max and passed the holdout in both, though with fewer top 1% finishes. <b>NFL showdown</b> (since Dec 18): split by contest size. With an entries file, small multi-entry contests (under 5,000 estimated entries: prize pool ÷ (fee × 0.85), same as the Top 1% Picker) get no player cap + each captain at his captain share +10 points; large GPPs (5,000+, or no prize in the name) and single entry keep pool exposure × 1.5. On 44 NFL showdown slates the small-contest rule beat × 1.5 in both modes and both holdouts, but all of the gain was in small contests; in large GPPs it lost (−26% vs +30% with your entries). The table under Picks shows the rule each contest got. "Small contests" can be turned on for any showdown set. <b>Other sports</b>: walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure × 1.5 (a player in 30% of the pool: at most 45% of your picks; in 10%: at most 15%). The page picks the rules from the pool's sport (switch with "Showdown rules for"); each set's settings are saved separately. The multiplier and the extra points are editable; the old rule was × 1 plus 5 points. ×1.5 became the default on Dec 14 (20 NBA showdown slates: beat +5 points on 14 of 20 and in the holdout). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. With few lineups, a player may always reach his pool share rounded up (in 82% of the pool, 3 lineups: all 3), and the classic cap rounds to the nearest lineup (60% of 3 = 2). Showdown captains get their own limit from their captain share of the pool. <b>NHL classic</b> (default since Dec 17): no player cap; every pick has at least 2 players different from every other pick; and the pool's top 500 lineups by Savant Score are re-sorted by P90 (highest first) before the walk, the rest following in Savant Score order. On 7 NHL classic slates it beat the flat cap on 6 with your entries (-7% vs -52%) and 6 at contest max (+30% vs -42%) and passed the holdout in both; only 7 slates, so it's on watch. <b>Other classic pools</b> (no captain): tolerance and min cap aren't used; every player gets the same cap, the average pool exposure of the pool's 3 most-exposed players (shown in the box; type a number to change it for this pool, clear it for auto). Loosen before digging: the walk first uses only the pool's top half of "Use the pool's top %" (default 10%, so the top 5%) while the tolerance loosens +5 and +10 points; then the full top 10% with +10, +20, +40; only the last step (no limit) may go deeper. Each step starts again from the top. If the file has no Savant Score column (Sim Savant's export leaves it out), the file is taken as already sorted by Savant Score, best first, so row order is the ranking. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
   </section>
 
   <section class="card">
@@ -203,7 +207,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
-<script src="js/ss-score-core.js?v=10"></script>
+<script src="js/ss-score-core.js?v=11"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/ss-start.js?v=3"></script>
 <script src="js/ledger.js?v=30"></script>
@@ -215,7 +219,7 @@ const OPT_KEY = 'ssScoreOpts';
 /* Saved settings: general ones at the top level; showdown cap settings per rule set (SET: 'NBA' -> sets.NBA, '' = other
    sports, at the top level as before). NBA showdown got its own set on Dec 17 (no player cap + captain share +10), so
    older saved cap settings stay with the other sports. */
-const CAPF = ['mult','tol','noPlayerCap','cptCap','cptTol'], SETF = [...CAPF, 'uniques', 'repick'];
+const CAPF = ['mult','tol','noPlayerCap','cptCap','cptTol','sizeSplit','sNoPl','sCptCap','sCptTol'], SETF = [...CAPF, 'uniques', 'repick'];
 /* SET: showdown 'NBA' or '' (other sports); classic 'cl:NHL' or 'cl:' (other sports), saved in sets['cl:...'].
    Classic sets were added Dec 17 (NHL classic: no player cap, 2 different, top 500 re-picked by P90). */
 let SET = '', SET_MANUAL = false;
@@ -238,20 +242,23 @@ function saveOpt(o){ const v = rawOpt(), out = {...v};
   out.dv = 3; try{ localStorage.setItem(OPT_KEY, JSON.stringify(out)); }catch(e){} }
 function showVis(){ const off = $('oPl').value==='off'; document.querySelectorAll('.plo').forEach(e=>e.style.display = off ? 'none' : '');
   const cl = isClSet(SET); $('oSetL').textContent = cl ? 'Classic rules for' : 'Showdown rules for';
-  const opts = cl ? [['cl:NHL','NHL classic'],['cl:','Other sports']] : [['NBA','NBA showdown'],['','Other sports']];
+  const opts = cl ? [['cl:NHL','NHL classic'],['cl:','Other sports']] : [['NBA','NBA showdown'],['NFL','NFL showdown'],['','Other sports']];
   if([...$('oSet').options].map(x=>x.value).join('|')!==opts.map(x=>x[0]).join('|')) $('oSet').innerHTML = opts.map(([v, t])=>`<option value="${v}">${t}</option>`).join('');
-  $('oSet').value = SET; $('oPl').options[0].text = cl ? 'Flat cap (top 3 avg)' : 'Pool exposure × multiplier'; $('oCptTol').parentNode.style.display = $('oCpt').value==='share' ? '' : 'none'; }
+  $('oSet').value = SET; $('oPl').options[0].text = cl ? 'Flat cap (top 3 avg)' : 'Pool exposure × multiplier'; $('oCptTol').parentNode.style.display = $('oCpt').value==='share' ? '' : 'none';
+  const sp = !cl && $('oSplit').value==='on'; document.querySelectorAll('.spo').forEach(e=>e.style.display = sp ? '' : 'none'); if(sp) $('oSCptTol').parentNode.style.display = $('oSCpt').value==='share' ? '' : 'none'; }
 function showOpt(){ const o = loadOpt(); $('oSet').value = SET; $('oN').value = o.n; $('oTol').value = o.tol; $('oMult').value = o.mult; $('oMin').value = o.minCap; $('oDepth').value = o.depth; $('oUni').value = String(o.uniques); $('oOrd').value = o.lowFirst ? 'lo' : 'hi';
-  $('oPl').value = o.noPlayerCap ? 'off' : 'on'; $('oCpt').value = o.cptCap==='share' ? 'share' : 'same'; $('oCptTol').value = o.cptTol; $('oRe').value = o.repick||0; showVis(); }
+  $('oPl').value = o.noPlayerCap ? 'off' : 'on'; $('oCpt').value = o.cptCap==='share' ? 'share' : 'same'; $('oCptTol').value = o.cptTol; $('oRe').value = o.repick||0;
+  $('oSplit').value = o.sizeSplit ? 'on' : 'off'; $('oSPl').value = o.sNoPl ? 'off' : 'on'; $('oSCpt').value = o.sCptCap==='share' ? 'share' : 'same'; $('oSCptTol').value = o.sCptTol; showVis(); }
 function readOpt(){ return {classicCap: Math.max(0, Math.min(100, Number($('oCap').value)||0)), n: Math.max(1, Math.floor(Number($('oN').value)||20)), tol: Math.max(0, Number($('oTol').value)||0), mult: Math.max(1, Number($('oMult').value)||1), minCap: Math.max(0, Number($('oMin').value)||0), depth: Math.min(100, Math.max(1, Number($('oDepth').value)||100)), uniques: Number($('oUni').value)||1, lowFirst: $('oOrd').value==='lo',
-  noPlayerCap: $('oPl').value==='off', cptCap: $('oCpt').value, cptTol: Math.max(0, Number($('oCptTol').value)||0), repick: Math.max(0, Math.floor(Number($('oRe').value)||0))}; }
+  noPlayerCap: $('oPl').value==='off', cptCap: $('oCpt').value, cptTol: Math.max(0, Number($('oCptTol').value)||0), repick: Math.max(0, Math.floor(Number($('oRe').value)||0)),
+  sizeSplit: $('oSplit').value==='on', sNoPl: $('oSPl').value==='off', sCptCap: $('oSCpt').value, sCptTol: Math.max(0, Number($('oSCptTol').value)||0)}; }
 /* rule set from the pool's sport (file name, entries file contests), unless you switched it for this pool */
 function pickSet(){ if(SET_MANUAL || !POOL) return; let sp = ''; try{ sp = PC.detectSport(F.pool ? F.pool.name : '', POOL, ENT); }catch(e){}
   if(!sp && window.SSStart && F.pool){ try{ sp = SSStart.sportHint(F.pool.name) || ''; }catch(e){} }
   const s = setKey(sp, POOL.capIdx!==0); if(s!==SET){ SET = s; showOpt(); } }
 $('oCap').onchange = ()=>run(); // classic cap override: this pool only, not saved
 $('oSet').onchange = ()=>{ SET = $('oSet').value; SET_MANUAL = true; showOpt(); run(); };
-for(const id of ['oN','oTol','oMult','oMin','oDepth','oUni','oOrd','oPl','oCpt','oCptTol','oRe']) $(id).onchange = ()=>{ showVis(); const o = readOpt(); delete o.classicCap; if(ENT) o.n = loadOpt().n; saveOpt(o); run(); };
+for(const id of ['oN','oTol','oMult','oMin','oDepth','oUni','oOrd','oPl','oCpt','oCptTol','oRe','oSplit','oSPl','oSCpt','oSCptTol']) $(id).onchange = ()=>{ showVis(); const o = readOpt(); delete o.classicCap; if(ENT) o.n = loadOpt().n; saveOpt(o); run(); };
 $('oReset').onclick = ()=>{ $('oCap').value = ''; saveOpt(Object.assign({}, setDefs(SET), {n: loadOpt().n})); showOpt(); run(); };
 
 const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result)); r.onerror = ()=>bad(r.error); r.readAsText(f); });
@@ -365,13 +372,19 @@ function run(){
   $('oN').disabled = !!ENT; if(ENT) $('oN').value = ENT.entries.length;
   if(!POOL){ $('out').innerHTML = 'Add the pool first.'; $('expCard').hidden = true; return; }
   if(ENT) o.n = ENT.entries.length;
-  RES = SS.pick(POOL, ENT, o);
+  /* contest-size split: small multi-entry contests and the rest (large GPPs + single entry) get their own picks;
+     the picks table and exposures show one group at a time (VIEW) */
+  BY = ENT ? SS.pickBySize(POOL, ENT, o) : null;
+  if(BY && !BY.groups.some(g=>g.res)) BY = null;
+  if(BY){ const live = BY.groups.filter(g=>g.res); if(!live.some(g=>g.key===VIEW)) VIEW = live.slice().sort((a,b)=>b.n-a.n)[0].key; RES = BY.groups.find(g=>g.key===VIEW).res; }
+  else RES = SS.pick(POOL, ENT, o);
   const cl = RES.classic, pct = x => (Math.round(x*10)/10)+'%';
   document.querySelectorAll('.sdo').forEach(e=>e.hidden = cl); document.querySelectorAll('.clo').forEach(e=>e.hidden = !cl);
   $('oCap').placeholder = cl ? String(Math.round(RES.autoCap*10)/10) : '';
   const P = RES.picks, avg = k => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN; };
   const ranks = P.map(r=>r.rank), sd = POOL.capIdx===0;
   let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}. ${(()=>{ const f = named(); return f >= 0.98 ? (ENT && RES.how==='names' ? '' : 'Names from '+esc(NAMESRC || 'the entries file')+'.') : `<span class="warn">${f ? 'Only '+Math.round(f*100)+'% of players named' : 'No player names'} (add the DraftKings entries file with its player list, or the Sim Savant projections file).</span>`; })()}</div>`;
+  if(BY) h += splitHtml();
   h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : `<div class="tile"><b>${f1(avg('score'))}</b><span>avg Savant Score</span></div>`}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${P.some(r=>!isNaN(r.proj)) ? `<div class="tile"><b>${f1(avg('proj'))}</b><span>avg projection</span></div>` : ''}${P.some(r=>!isNaN(r.sal)) ? `<div class="tile"><b>${Math.round(avg('sal')).toLocaleString()}</b><span>avg salary</span></div>` : ''}</div>`;
   const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
   if(cl){ const top = SS.exposure(POOL, nameEnt(), RES).slice(0, 3);
@@ -386,10 +399,25 @@ function run(){
   h += `<details style="margin-top:8px" id="pkD"${PK.open ? ' open' : ''}><summary class="small">Show the ${P.length} picks</summary><div id="pkT" style="margin-top:6px"></div></details>`;
   $('out').innerHTML = h;
   $('pkD').ontoggle = ()=>{ PK.open = $('pkD').open; }; renderPicks();
-  if(ENT){ RES.up = PC.uploadCSV(POOL, ENT, P); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
-    $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
+  if($('vSel')) $('vSel').onchange = ()=>{ VIEW = $('vSel').value; PK.k = null; run(); };
+  if(ENT){ RES.up = BY ? PC.uploadCSV(POOL, ENT, null, {groups: BY.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(POOL, ENT, P);
+    if(BY) RES.up.split = BY.groups.map(g=>g.res ? `${g.key==='small' ? 'small contests' : 'large GPPs + single entry'} ${g.res.picks.length} of ${g.n}` : '').filter(Boolean).join(', '); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
+    $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.split ? ' ('+RES.up.split+')' : ''}${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
   else { $('dl').textContent = 'Download picks (CSV)'; $('dl').disabled = !P.length; $('dlMsg').textContent = 'Add your entries file for a DK / FD upload file.'; }
   renderExp();
+}
+/* Contest-size split: which rule each contest of the entries file got, and which group the picks below show */
+let BY = null, VIEW = 'main';
+const ruleText = r => (r.noPlayerCap ? 'no player cap' : 'pool exposure ×'+(r.mult||1)+(r.base ? ' +'+r.base+' points' : ''))+(r.cptCap==='share' ? ', captains ≤ captain share +'+r.cptTol : '');
+const GRP_LABEL = {main: 'Large GPPs + single entry', small: 'Small contests (under 5,000)'};
+function splitHtml(){
+  const res = k => (BY.groups.find(g=>g.key===k)||{}).res;
+  const typ = c => c.group==='se' ? 'Single entry' : c.group==='small' ? 'Small' : c.size==null ? 'Large (no size in name)' : 'Large GPP';
+  const rows = BY.contests.map(c=>`<tr${c.rule==='small' ? ' class="hi"' : ''}><td>${esc(c.name || c.contestId || 'Contest')}</td><td class="n">${c.entries}</td><td class="n">${c.size==null ? '–' : c.size.toLocaleString()}</td><td>${typ(c)}</td><td>${esc(ruleText(res(c.rule)))}</td></tr>`).join('');
+  const live = BY.groups.filter(g=>g.res);
+  const sel = live.length > 1 ? `<label class="f" style="margin-top:8px;max-width:360px">Picks and exposures below are for <select id="vSel">${live.map(g=>`<option value="${g.key}"${g.key===VIEW ? ' selected' : ''}>${GRP_LABEL[g.key]} (${g.n} entries)</option>`).join('')}</select></label>` : '';
+  return `<div class="sp" style="margin-top:10px"><h4>Rules by contest size</h4><div class="tiny muted">Size = prize pool in the contest name ÷ (fee × 0.85), as in the Top 1% Picker. Each group is picked on its own, so a lineup can appear in both a small and a large contest.</div>
+    <div class="tw" style="margin-top:6px;max-height:40vh"><table><thead><tr><th>Contest</th><th class="n">Entries</th><th class="n">Est. size</th><th>Type</th><th>Rule used</th></tr></thead><tbody>${rows}</tbody></table></div>${sel}</div>`;
 }
 /* Picks table: each lineup's stats from the pool file (salary, projection, ownership, Top 1% ...) next to its players */
 const PK = {k: null, dir: 1, open: false};

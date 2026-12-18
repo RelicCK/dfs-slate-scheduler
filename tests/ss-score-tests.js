@@ -84,11 +84,33 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
 { const r = S.pick(bp, null, {n:150, minCap:0, uniques:1}); const E = S.exposure(bp, null, r);
   t('default pick reports mult 1.5', r.mult===1.5 && r.picks.length===150, {mult: r.mult}); }
 // Dec 17 NBA showdown set: no player cap, captain <= captain share +10 (min cap 5%), loosening adds to the captain points
-{ const d = S.sdDefaults('nba'); t('NBA set defaults', d.noPlayerCap===true && d.cptCap==='share' && d.cptTol===10 && S.sdSet('nba')==='NBA' && S.sdSet('NFL')==='' && S.sdDefaults('NFL').noPlayerCap===false);
+{ const d = S.sdDefaults('nba'); t('NBA set defaults', d.noPlayerCap===true && d.cptCap==='share' && d.cptTol===10 && S.sdSet('nba')==='NBA' && S.sdSet('MLB')==='' && S.sdDefaults('NFL').noPlayerCap===false);
   const r = S.pick(bp, null, {...d, n:150}), E = S.exposure(bp, null, r), first = r.steps.find(x=>x.tol!==Infinity);
   const n = r.picks.length, cnt = new Map(); for(const x of r.picks){ const c = r.key(x.ids[0]); cnt.set(c, (cnt.get(c)||0)+1); }
   const lastT = r.tolUsed, extra = lastT===Infinity ? Infinity : lastT - r.base;
   const okCpt = [...cnt].every(([k, c])=>c <= S.capCount(150, r.shares.cpt.get(k)||0, 10 + extra, false, .05));
   t('NBA pick: captains within captain share +10 (+loosening), players uncapped', n===150 && okCpt && r.noPlayerCap && E.every(e=>e.cap===null) && E.some(e=>e.capCpt!=null), {steps: r.steps});
   const pl = S.pick(bp, null, {...d, n:150, noPlayerCap:false}); t('captain share rule also works with the player cap on', pl.picks.length===150 && pl.cptCap==='share'); }
+// Dec 18 NFL showdown: contest-size split (small multi-entry = no player cap + captain share +10; large + SE = x1.5)
+{ const d = S.sdDefaults('NFL'); t('NFL set: x1.5 main rule + size split on', S.sdSet('nfl')==='NFL' && d.mult===1.5 && !d.noPlayerCap && d.cptCap==='same' && d.sizeSplit && d.sNoPl && d.sCptCap==='share' && d.sCptTol===10);
+  const eh = ['Entry ID','Contest Name','Contest ID','Entry Fee','CPT','FLEX','FLEX','FLEX','FLEX','FLEX'];
+  const er = []; let id = 1;
+  const add = (name, cid, fee, k) => { for(let i=0;i<k;i++) er.push([String(id++), name, cid, fee, '', '', '', '', '', '']); };
+  add('NFL Showdown $5K Small Ball (A @ B)', '11', '$5', 20);         // 5000/(5*.85) = 1,176 -> small
+  add('NFL Showdown $1M Millionaire (A @ B)', '22', '$20', 150);      // 58,824 -> large
+  add('NFL Showdown $50K Single Entry (A @ B)', '33', '$10', 1);      // single entry
+  add('NFL Showdown $3K Mini (A @ B)', '44', '$3', 10);               // 1,176 -> small
+  const ent = P.parseEntries(csv([eh, ...er]));
+  const by = S.pickBySize(bp, ent, {...d, minCap: 5});
+  const g = k => by.groups.find(x=>x.key===k);
+  t('split: small 30 entries, main 151', by && g('small').n===30 && g('main').n===151, by && by.groups.map(x=>x.n));
+  t('small group uses no player cap + captain share +10, main x1.5', g('small').res.noPlayerCap && g('small').res.cptCap==='share' && g('small').res.cptTol===10 && !g('main').res.noPlayerCap && g('main').res.mult===1.5 && g('main').res.cptCap==='same');
+  t('contest rules listed', by.contests.length===4 && by.contests.filter(c=>c.rule==='small').map(c=>c.contestId).sort().join()==='11,44' && by.contests.find(c=>c.contestId==='33').group==='se' && by.contests.find(c=>c.contestId==='33').rule==='main');
+  const up = P.uploadCSV(bp, ent, null, {groups: by.groups.map(x=>({only: x.only, picks: x.res.picks}))});
+  const rows = C.parseCSV(up.csv).slice(1), smallSet = new Set(g('small').res.picks.map(r=>r.ids.join())), mainSet = new Set(g('main').res.picks.map(r=>r.ids.join()));
+  const okRows = rows.every(r=>{ const lu = r.slice(4, 10).join(); return ['11','44'].includes(r[2]) ? smallSet.has(lu) : mainSet.has(lu); });
+  t('upload: each contest filled from its own group', up.filled===181 && okRows, {filled: up.filled});
+  t('single entry gets the main group\'s first pick', rows.find(r=>r[2]==='33').slice(4,10).join()===g('main').res.picks[0].ids.join());
+  t('no split: off, no entries, or classic -> null', S.pickBySize(bp, ent, {...d, sizeSplit:false})===null && S.pickBySize(bp, null, d)===null);
+  t('NBA set has no split', !S.sdDefaults('NBA').sizeSplit); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
