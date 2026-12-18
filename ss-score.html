@@ -45,10 +45,12 @@ td.capped{color:var(--warn)}
 @media (max-width:600px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 body.over main{outline:3px dashed var(--accent);outline-offset:-6px}
 .msg{font-size:13px;margin-top:8px}.msg:empty{display:none}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;min-width:0}
 .tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tile span{font-size:12px;color:var(--muted)}
+.tile span.mm{display:block;margin-top:2px;font-size:12px;font-variant-numeric:tabular-nums}
+.tile span.mm i{font-style:normal;white-space:nowrap}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
 @media (max-width:700px){.grid2{grid-template-columns:minmax(0,1fr)}}
 .tw{overflow:auto;max-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--card)}
@@ -383,9 +385,12 @@ function run(){
   $('oCap').placeholder = cl ? String(Math.round(RES.autoCap*10)/10) : '';
   const P = RES.picks, avg = k => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : NaN; };
   const ranks = P.map(r=>r.rank), sd = POOL.capIdx===0;
+  /* stat tile: avg big, min and max of the picks under it */
+  const mma = (k, lab, fmt) => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); if(!v.length) return '';
+    return `<div class="tile"><b>${fmt(avg(k))}</b><span>avg ${lab}</span><span class="mm"><i>min ${fmt(Math.min(...v))}</i> · <i>max ${fmt(Math.max(...v))}</i></span></div>`; };
   let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}. ${(()=>{ const f = named(); return f >= 0.98 ? (ENT && RES.how==='names' ? '' : 'Names from '+esc(NAMESRC || 'the entries file')+'.') : `<span class="warn">${f ? 'Only '+Math.round(f*100)+'% of players named' : 'No player names'} (add the DraftKings entries file with its player list, or the Sim Savant projections file).</span>`; })()}</div>`;
   if(BY) h += splitHtml();
-  h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : `<div class="tile"><b>${f1(avg('score'))}</b><span>avg Savant Score</span></div>`}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${P.some(r=>!isNaN(r.proj)) ? `<div class="tile"><b>${f1(avg('proj'))}</b><span>avg projection</span></div>` : ''}${P.some(r=>!isNaN(r.sal)) ? `<div class="tile"><b>${Math.round(avg('sal')).toLocaleString()}</b><span>avg salary</span></div>` : ''}</div>`;
+  h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : mma('score', 'Savant Score', f1)}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${mma('proj', 'projection', f1)}${mma('sal', 'salary', x=>Math.round(x).toLocaleString())}</div>`;
   const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
   if(cl){ const top = SS.exposure(POOL, nameEnt(), RES).slice(0, 3);
     h += RES.noPlayerCap ? `<div class="steps">No player cap (${isClSet(SET) && SET!=='cl:' ? esc(SET.slice(3))+' classic rules' : 'your setting'}); every pick has at least ${RES.uniques} player${RES.uniques===1 ? '' : 's'} different from every other pick.</div>` : `<div class="steps">Every player capped at <b>${pct(RES.cap)}</b> of your picks (at most ${SS.capCount(RES.n, 0, RES.cap, true)} of ${RES.n})${RES.cap!==RES.autoCap ? ` (your number; auto would be ${pct(RES.autoCap)})` : ''}. Auto = average pool exposure of the top 3: ${top.map(r=>esc(r.name)+' '+pct(r.pool)).join(', ')}.</div>`; }
