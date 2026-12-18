@@ -175,6 +175,18 @@ function fdFirstTime(text, entName, games){
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(Math.min(...ms))).map(x=>[x.type,x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
+/* How many different start (lock) times the slate's games have: DK entries files list each game's time; FD ones don't, so
+   Slate Locks' times stand in. 0 = unknown. 1 = every game locks together (like showdown: no late swap). */
+function lockTimes(text, entName){
+  const s = String(text||''), re = /\b([A-Z0-9]{2,5})@([A-Z0-9]{2,5})\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/g, ts = new Set(); let m;
+  while((m = re.exec(s))) ts.add(m[5]+m[3]+m[4]+' '+((+m[6]%12) + (m[8]==='PM'?12:0))+':'+m[7]);
+  if(ts.size) return ts.size;
+  const games = fdGames(s); if(!games.size) return 0;
+  const id = (/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.exec(String(entName||''))||[])[1] || (/"?(\d+)-\d+"?/.exec((s.split(/\r?\n/)[1])||'')||[])[1];
+  const sl = id && (LS.get('slates', {}) || {})['FD|'+id];
+  const ms = ((sl && sl.games) || []).filter(g=>g && g.ms && games.has(String(g.label||'').toUpperCase())).map(g=>g.ms);
+  return ms.length ? new Set(ms).size : 0;
+}
 /* FanDuel slates saved before the ledger read their games ("FD slate 137235", or the pool file name): name them from their entries file. */
 let relabeling = null; const relabelTried = new Set();
 function relabelFD(){
@@ -230,6 +242,13 @@ const baseUser = n => String(n||'').replace(/\s*\(\d+\s*\/\s*\d+\)\s*$/,'').trim
 const normPlayer = n => String(n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,'').replace(/\s+(jr|sr|ii|iii|iv)$/,'').trim();
 /* Your DraftKings name, as set on Dupe Checker (first tracked player). */
 const myName = () => { const t = LS.get('aTracked', null); return baseUser((t && t.find(x=>x && x.trim())) || 'relicck'); };
+/* Classic slates with staggered locks want the Savant pool from the END of the slate (after the games): a pre-slate pool
+   can't compete with lineups built with every late swap's information. Showdown and classic slates whose games all lock
+   together keep the pool you last used on the Savant Score page. Asked from Dec 18 on, or on any slate holding a pre-slate pool. */
+const SV_END_FROM = '2026-12-18';
+// late swap only exists on a classic slate whose games lock at different times (unknown lock times count as different)
+const lateSwap = r => formatOf(r||{})==='classic' && (r.locks||0)!==1;
+const svEndWanted = r => !!r && !r.skipAll && !r.svSkip && lateSwap(r) && !!(r.files||{}).entries && (r.svPre || (!(r.files||{}).sv_pool && r.date >= SV_END_FROM));
 /* Slates with DraftKings contests that still need results (the day after the slate, up to DUE_DAYS). */
 function dueList(L, today){
   today = today || etDate();
@@ -244,7 +263,8 @@ function dueList(L, today){
     const open = (noContests ? cs.filter(c=>c.extra) : cs).filter(c=>!c.result && !c.skip && c.id!=='unknown' && (!c.extra || extraOpen));
     // the sets for its slate type (askSets), until they're added or you skip them
     const setsMissing = ssPaused() || r.skipAll || r.setsSkip ? [] : askSets(r).filter(k=>!(r.files||{})[k]);
-    if(noContests || open.length || setsMissing.length) out.push({key, rec:r, open, noContests, added: noContests ? own : [], setsMissing});
+    const svWant = svEndWanted(r);
+    if(noContests || open.length || setsMissing.length || svWant) out.push({key, rec:r, open, noContests, added: noContests ? own : [], setsMissing, svWant});
   }
   return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
 }
@@ -362,6 +382,7 @@ async function recordSlate(o){
   if(meta.sport && r.sport!==meta.sport){ r.sport = meta.sport; changed = true; }
   const fmt = o.ent && (o.ent.slots||[]).length ? (isShowdown(o.ent) ? 'showdown' : 'classic') : o.pool && o.pool.capIdx!=null ? (o.pool.capIdx===0 || /^(CPT|CAPTAIN|MVP|STAR|PRO)\b/i.test(String((o.pool.slots||[])[0]||'').trim()) ? 'showdown' : 'classic') : null;
   if(fmt && r.format!==fmt){ r.format = fmt; changed = true; }
+  if(o.entText){ const lk = lockTimes(o.entText, o.entName); if(lk && r.locks!==lk){ r.locks = lk; changed = true; } }
   if(o.rules && JSON.stringify(o.rules)!==JSON.stringify(r.rules||null)){ r.rules = o.rules; changed = true; }
   if(!changed) return key;
   r.updatedAt = now; L.slates[key] = r; delete L.deleted[key];
@@ -787,15 +808,17 @@ async function startSbSlate(file, text, ids, fd){
 }
 const SB_PLAYED_MAX = 1000;
 const sbRowCount = t => { let n = 0; for(const l of String(t).split(/\r?\n/).slice(1)) if(l.replace(/[,\s"]/g,'')) n++; return n; };
-/* A slate keeps two Savant Score pools: the default export (sv_pool) and one exported with min salary 0 (sv_pool0). Which
-   is which comes from the lowest lineup salary: a new file with a lower minimum than the pool already there is the
-   min-salary-0 one; a higher minimum makes the one already there min salary 0; the same minimum replaces it. */
+/* A slate keeps the Savant Score pool you played from (sv_pool). The Savant Score page saves the pool you last used there
+   on the slate (o.latest: always sv_pool, replacing the one before). Min salary 0 pools (sv_pool0) are no longer asked for
+   (Dec 18: the default pool beat them in every backtest); older slates keep theirs. Files added by hand on older slates
+   are still told apart by the lowest lineup salary: a lower minimum than the pool already there is the min-salary-0 one;
+   a higher minimum makes the one already there min salary 0; the same minimum replaces it. */
 function poolMinSal(text){
   const rows = root.DupeCore.parseCSV(String(text||'').split(/\r?\n/).slice(0, 20001).join('\n')), h = (rows[0]||[]).map(x=>String(x).trim()), j = h.findIndex(x=>/^salary$/i.test(x));
   if(j<0) return null; let m = Infinity; for(const r of rows.slice(1)){ const v = Number(String(r[j]==null?'':r[j]).replace(/[$,\s]/g,'')); if(String(r[j]||'').trim() && isFinite(v) && v < m) m = v; }
   return isFinite(m) ? m : null;
 }
-async function placeSavant(key, file){
+async function placeSavant(key, file, o={}){
   const text = await file.text(); if(isTop1Pool(text)) throw new Error(`${file.name} is a Top 1% pool (Top 1% column filled, no Savant Score column), not a Savant Score export, so it isn't saved for the Savant Score backtest.`); if(!KIND_CHECK.sv_pool(text)) throw new Error(`${file.name} doesn't look like a Sim Savant lineup pool export.`);
   const r = load().slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const fs = r.files||{}, mine = poolMinSal(text);
@@ -803,11 +826,16 @@ async function placeSavant(key, file){
   const minOf = async f => { try{ return poolMinSal(new TextDecoder().decode(await fileBytes(f))); }catch(e){ return null; } };
   const cur = fs.sv_pool ? await minOf(fs.sv_pool) : null, zero = fs.sv_pool0 ? await minOf(fs.sv_pool0) : null;
   let kind = 'sv_pool', note = '';
-  if(mine!=null && zero!=null && mine <= zero) kind = 'sv_pool0';
+  if(o.latest || r.svPre){} // the pool you last used on the Savant Score page (or the end-of-slate pool replacing it): always the slate's pool
+  else if(mine!=null && zero!=null && mine <= zero) kind = 'sv_pool0';
   else if(mine!=null && cur!=null && mine < cur) kind = 'sv_pool0';
   else if(mine!=null && cur!=null && mine > cur && !fs.sv_pool0){ // the pool already there is the min-salary-0 one
     const L = load(), x = L.slates[key]; L.slates[key] = {...x, files:{...x.files, sv_pool0: x.files.sv_pool}, updatedAt: Date.now()}; save(L); note = ' (the earlier pool, lower salaries, is now the min salary 0 one)'; }
   const msg = await addSlateFile(key, kind, new File([text], file.name));
+  // classic: a pool saved on the Savant Score page by the slate's day is pre-slate; the backtest wants the end-of-slate pool
+  // (exported after the games, with every late swap's information), so the ledger keeps asking for it (svPre)
+  if(kind==='sv_pool'){ const pre = !!o.latest && lateSwap(load().slates[key]) && etDate() <= r.date, L2 = load(), x = L2.slates[key];
+    if(x && !!x.svPre!==pre){ L2.slates[key] = {...x, svPre: pre, updatedAt: Date.now()}; save(L2); } }
   return {kind, msg: msg + note + (mine!=null ? ` Lowest lineup salary ${mine.toLocaleString()}.` : '')};
 }
 /* Savant Score pools for saved slates, many at once: each file goes to the slate whose entries file lists (nearly) all
@@ -988,7 +1016,7 @@ function schedule(ms){ if(!hasDOM || !syncCfg()) return; clearTimeout(timer); ti
 // ---------- Picker tab badge (every page) ----------
 function markDue(){
   if(!hasDOM) return;
-  const d = dueList(load()), n = d.reduce((s,x)=>s+(x.noContests ? 1 : x.open.length)+(x.setsMissing.length ? 1 : 0), 0);
+  const d = dueList(load()), n = d.reduce((s,x)=>s+(x.noContests ? 1 : x.open.length)+(x.setsMissing.length ? 1 : 0)+(x.svWant ? 1 : 0), 0);
   document.querySelectorAll('.apptabs a[href="picker.html"]').forEach(a=>{ a.classList.toggle('due', n>0); a.title = n ? `Add finished contest results${ssPaused() ? '' : ' and Sim Savant sets'} (${n})` : ''; });
   const sb = sbDueList(load()).length;
   document.querySelectorAll('.apptabs a[href="sabersim.html"]').forEach(a=>{ a.classList.toggle('due', sb>0); a.title = sb ? `Add standings and SaberSim files (${sb} slate${sb===1?'':'s'})` : ''; });
@@ -1044,14 +1072,20 @@ function setsRow(key, r, due){
 }
 // Savant Score pools: a min salary 0 pool is only wanted on 1-2 game slates; 3+ game slates take the default pool alone
 const slateGames = r => ((r && r.games) || []).length || Number((/(\d+)\s+games/i.exec((r && r.label) || '') || [])[1]) || 0;
-const needsZeroPool = r => slateGames(r) < 3;
-const savantPoolHint = r => needsZeroPool(r) ? '2 Savant pools: default + min salary 0' : '1 Savant pool only (default min salary), skip min salary 0';
+// Dec 18: min salary 0 pools are no longer wanted on any slate (the default pool beat them in every backtest), so every
+// slate takes one Savant pool: the one you last used on the Savant Score page (saved there automatically).
+const ZERO_POOL = false;
+const needsZeroPool = r => ZERO_POOL && slateGames(r) < 3;
+const savantPoolHint = r => lateSwap(r||{})
+  ? (r && r.svPre ? 'Pre-slate Savant pool saved. After the games, export the end-of-slate pool and tap Savant pool (or load it on the Savant Score page) to replace it'
+    : r && (r.files||{}).sv_pool ? 'End-of-slate Savant pool saved' : 'Late-swap slate: add the Savant pool exported after the games (end of slate)')
+  : r && (r.files||{}).sv_pool ? 'Savant pool saved (the one you last used on the Savant Score page)' : '1 Savant pool: the Savant Score page saves the one you use';
 function filesRow(key, r, standings){
   const one = !needsZeroPool(r), kinds = (ssPaused() ? ['entries','sv_pool','sv_pool0'] : ['pool','proj','entries','sv_pool','sv_pool0']).filter(x=>!(one && x==='sv_pool0' && !(r.files||{}).sv_pool0)); // SaberSim files: SaberSim tab. Savant pool: the Savant Score page saves it; + here for a file exported before that
   return `<div class="row" style="gap:4px;margin-top:2px">${kinds.map(x=>{ const f = (r.files||{})[x];
       return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(key)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
         : `<button class="sm chip" data-addf="${esc(key)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(key)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
-    <div class="tiny" style="margin-top:2px"><b class="${one ? 'warn' : ''}">${esc(savantPoolHint(r))}.</b></div>
+    <div class="tiny ${svEndWanted(r) ? 'warn' : 'muted'}" style="margin-top:2px">${esc(savantPoolHint(r))}.</div>
     <div class="tiny muted" style="margin-top:2px">Tap a ✓ file to replace it, ↓ to download.${standings && Object.values(r.contests||{}).length ? ` <a href="#" data-add="${esc(key)}|">+ contest standings</a>` : ''}</div>`;
 }
 const slateTitle = r => `${esc(dayLabel(r.date))} · ${esc(r.site)}${r.sport?' '+esc(r.sport):''} · <b>${esc(r.label)}</b>`;
@@ -1161,7 +1195,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {isTop1Pool, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

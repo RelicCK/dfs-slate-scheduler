@@ -31,6 +31,15 @@ const dkSet = ['Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX', '111,NBA,1
 t('DraftKings set file: filled entry IDs only', [...(L.setEntryIds(dkSet)||[])].join()==='111');
 t('set file contest IDs', L.setContestIds(dkSet).get('112')==='198130094' && L.setContestIds(fdSet).get('3776014644')==='137235-281776589');
 
+// Savant pools: one per slate; classic slates with staggered locks want the end-of-slate pool
+const dkE = games => ['Entry ID,Contest Name,Contest ID,Entry Fee,PG,SG,,Instructions', ',,,,,,,Position,Name + ID,Name,ID,Roster Position,Salary,Game Info,TeamAbbrev',
+  ...games.map((g,i)=>`,,,,,,,PG,P (${i}),P,${i},PG,5000,${g} ET,X`)].join('\n');
+t('lock times from DK entries', L.lockTimes(dkE(['AA@BB 12/18/2026 07:00PM','CC@DD 12/18/2026 10:00PM']))===2 && L.lockTimes(dkE(['AA@BB 12/18/2026 07:00PM','CC@DD 12/18/2026 07:00PM']))===1);
+t('min salary 0 pool no longer wanted', !L.needsZeroPool({games:['A@B']}) && !L.needsZeroPool({games:['A@B','C@D']}));
+const svR = o => Object.assign({date:'2026-12-18', games:['A@B','C@D'], files:{entries:{}}}, o);
+t('end-of-slate pool: staggered classic yes, same-lock classic + showdown no', L.svEndWanted(svR({locks:2})) && L.svEndWanted(svR({})) && !L.svEndWanted(svR({locks:1})) && !L.svEndWanted(svR({games:['A@B']})));
+t('end-of-slate pool: pre-slate pool still wanted, end pool done, older slates not asked', L.svEndWanted(svR({locks:2, svPre:true, files:{entries:{}, sv_pool:{}}})) && !L.svEndWanted(svR({locks:2, files:{entries:{}, sv_pool:{}}})) && !L.svEndWanted(svR({date:'2026-12-10'})));
+
 // extra contests from the saved DK lobby
 const grp = {c:{
   '1':['Milly', 20, 400000, 0, 150, 1e6, 1], '2':['Big GPP', 20, 120000, 0, 150, 2e5, 1], '3':['$5 GPP', 5, 40000, 0, 150, 1e5, 1],
