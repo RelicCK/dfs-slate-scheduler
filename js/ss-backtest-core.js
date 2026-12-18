@@ -68,10 +68,13 @@ const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2,
 /* Classic (Dec 18, person asked "what if I capped classic slates at 30%"; friend's study: flat 30% best, +9.4%):
    a hard 30% cap for every player, Savant Score order, 1 different. NHL classic also keeps the old top 3 flat rule and
    gets its current rule (no cap, 2 different, P90 500) with the hard 30% cap on top. */
-const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...CURRENT, cap:'hard 30'}] : [{...BASE, cap:'hard 30'}];
+/* NBA classic (Dec 18, 36-slate run, person said sure): also each player's own pool share +5 (per-player cap), which beat
+   current on 19/36 (entries) and 20/36 (max) slates and won the holdout. Tracked to recheck at ~50 slates. */
+const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...CURRENT, cap:'hard 30'}]
+  : SPORT_RAW==='NBA' ? [{...BASE, cap:'hard 30'}, {...BASE, cap:'share+5'}] : [{...BASE, cap:'hard 30'}];
 const h2h = () => FMT==='classic' ? H2H_CL() : SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H;
 // What the head-to-head compares against (heading + copied text)
-const h2hLabel = () => FMT==='classic' ? (CL ? 'the old rule (top 3 avg flat cap), hard 30% cap, and the current rule + hard 30% cap' : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
+const h2hLabel = () => FMT==='classic' ? (CL ? 'the old rule (top 3 avg flat cap), hard 30% cap, and the current rule + hard 30% cap' : SPORT_RAW==='NBA' ? "hard 30% cap for every player and each player's pool share +5" : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
