@@ -173,11 +173,29 @@ function prep(pool, key, own){
 }
 /* Slate from ledger file texts -> {S, slate, sport} or {skip}. The entries file names the players (standings use names).
    savant: the pool should be a Savant Score export; an older Top 1% pool saved as one by mistake is skipped. */
-function prepareItem({poolText, entText, projText, savant}){
+// player ID -> name from a projections file that lists both (SaberSim "DFS ID" + "Name", or an "ID" + "Name" list)
+function idNamesFrom(text){
+  if(!text) return null;
+  const rows = DC.parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim().toLowerCase());
+  const iId = h.findIndex(x=>x==='dfs id' || x==='id' || x==='player id'), iN = h.indexOf('name'); if(iId<0 || iN<0) return null;
+  const m = new Map(); for(const r of rows.slice(1)){ const id = String(r[iId]||'').trim(), n = String(r[iN]||'').trim(); if(id && n) m.set(id, n); }
+  return m.size ? m : null;
+}
+// share of a contest's standings players that are in the slate's pool (null = can't tell); low = another game's contest
+function contestFits(C, slate){
+  const pl = (C && C.std && C.std.players) || [], names = slate && slate.ent && slate.ent.idName; if(!pl.length || !names) return null;
+  const pool = new Set([...names.values()].map(n=>DC.normName(n))); let hit = 0;
+  for(const p of pl) if(pool.has(DC.normName(p.name))) hit++;
+  return hit/pl.length;
+}
+function prepareItem({poolText, entText, projText, savant, namesText}){
   if(savant && SS.isTop1Pool(poolText)) return {skip:'its saved Savant pool is an older Top 1% pool (Top 1% column filled, no Savant Score column), so it is left out'};
   const pool = SS.parsePool(poolText);
   if(!entText) return {skip:'no entries file saved, so the pool IDs have no player names'};
-  const ent = PC.parseEntries(entText), id = PC.identity(pool, ent);
+  let ent = PC.parseEntries(entText), id = PC.identity(pool, ent);
+  // the entries file belongs to another game (saved on the wrong slate): name the players from the slate's
+  // SaberSim projections file instead, when it covers the pool
+  if(id.how!=='names'){ const m = idNamesFrom(namesText); if(m){ const e2 = {...ent, idName: m}, id2 = PC.identity(pool, e2); if(id2.how==='names'){ ent = e2; id = id2; } } }
   if(id.how!=='names') return {skip:'the entries file\'s player list doesn\'t cover the pool'};
   let own = null; if(projText){ try{ own = PC.parseProjections(projText, id.key); }catch(e){} }
   return {S: prep(pool, id.key, own), slate: {pool, ent}, pool, ent};
@@ -524,6 +542,6 @@ function contestMean(F){
   const cands = F.cands.map(re), cur = F.cur ? cands[F.cands.indexOf(F.cur)] : null;
   return F._cm = {...F, cands, cur, plain: re(F.plain), plain0: re(F.plain0), you: re(F.you), _views: {}, _blh: null, weighting: 'contest mean'};
 }
-const api = {H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
