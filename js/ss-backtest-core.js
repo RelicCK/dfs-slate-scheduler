@@ -55,8 +55,8 @@ function setSport(sp, fmt){
   SPORT = SS.sdSet(sp); SPORT_RAW = String(sp||'').toUpperCase(); FMT = fmt==='classic' ? 'classic' : fmt==='showdown' ? 'showdown' : ''; CL = FMT==='classic' ? SS.clSet(sp) : '';
   const d = SS.clDefaults(CL); Object.assign(CURRENT, BASE, CL ? {uniques: d.uniques, order: d.repick > 0 ? 'p90 '+d.repick : 'savant'} : {});
 }
-/* Head-to-head rules: showdown = H2H (NBA: the old share x1.5); NHL classic = the old classic rule (top 3 avg flat cap,
-   1 different, Savant Score order); other classic none. */
+/* Head-to-head rules: showdown = H2H (NBA: the old share x1.5); classic = H2H_CL (hard 30% cap; NHL also the old
+   top 3 avg flat cap rule). */
 /* NFL showdown (Dec 17, 20-slate run): current x1.5 vs per-player cushion caps (pool share +10 / +20), captain cap as current. */
 /* + (42-slate run, person said yes): no player cap + captain share +10, and captain share +10 + 2 players different on the
    MIN SALARY 0 pool (no player cap: the list's top1*2 flat cap = no cap in showdown). The min salary 0 rule only runs
@@ -65,9 +65,13 @@ const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}, {...BASE,
 /* NBA showdown (Dec 17, 67-slate run): the old rule (share x1.5) and pool share x2 per player + 2 players different +
    top 500 re-picked by P90 (captain cap = the same x2 rule, caps loosen as usual). */
 const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2, order:'p90 500'}];
-const h2h = () => FMT==='classic' ? (CL ? [{...BASE, cap:'top3'}] : []) : SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H;
+/* Classic (Dec 18, person asked "what if I capped classic slates at 30%"; friend's study: flat 30% best, +9.4%):
+   a hard 30% cap for every player, Savant Score order, 1 different. NHL classic also keeps the old top 3 flat rule and
+   gets its current rule (no cap, 2 different, P90 500) with the hard 30% cap on top. */
+const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...CURRENT, cap:'hard 30'}] : [{...BASE, cap:'hard 30'}];
+const h2h = () => FMT==='classic' ? H2H_CL() : SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H;
 // What the head-to-head compares against (heading + copied text)
-const h2hLabel = () => FMT==='classic' ? 'the old rule (top 3 avg flat cap)' : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
+const h2hLabel = () => FMT==='classic' ? (CL ? 'the old rule (top 3 avg flat cap), hard 30% cap, and the current rule + hard 30% cap' : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -103,7 +107,7 @@ function parseLists(L){
 function grid(lists, fmt){
   const L = {...lists}; if(fmt==='classic'){ L.cpt = ['same']; }
   const out = [], seen = new Set(), add = r => { const id = ruleId(r); if(!seen.has(id)){ seen.add(id); out.push(r); } };
-  add({...CURRENT}); if(fmt!=='classic' || CL) h2h().forEach(r=>{ if(r.pool!=='zero' || (L.pool||[]).includes('zero')) add({...r}); });
+  add({...CURRENT}); if(fmt!=='classic' || FMT==='classic') h2h().forEach(r=>{ if(r.pool!=='zero' || (L.pool||[]).includes('zero')) add({...r}); });
   for(const k of KNOBS) for(const v of [...L[k], ...((L.alone||{})[k]||[])]) if(fmt!=='classic' || k!=='cpt') add({...CURRENT, [k]: v});
   const rec = (i, r) => { if(i===KNOBS.length){ add(r); return; } for(const v of L[KNOBS[i]]) rec(i+1, {...r, [KNOBS[i]]: v}); };
   rec(0, {});
