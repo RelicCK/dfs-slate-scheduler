@@ -40,6 +40,12 @@ function push(name, value, at){
   };
   return chains[name] = (chains[name]||Promise.resolve()).then(run, run);
 }
-const api = {pull, push, configured: ()=>!!cfg()};
+/* Read any JSON file of the History repo (e.g. the alert relay's relay/ntfy-sent.json) -> parsed JSON or null. */
+async function readFile(p){
+  if(!cfg()) return null;
+  const j = await gh(`/repos/${cfg().repo}/contents/${p.split('/').map(encodeURIComponent).join('/')}`); if(!j) return null;
+  return JSON.parse(unb64(j.content||''));
+}
+const api = {pull, push, readFile, configured: ()=>!!cfg()};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.SettingsSync = api;
 })(typeof window!=='undefined' ? window : globalThis);

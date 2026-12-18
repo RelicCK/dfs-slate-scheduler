@@ -85,3 +85,10 @@ Look up another player in any contest with saved standings (the "Scout" tag next
 - Sim Savant check: your pool for that slate is ranked by Top 1%. Sim Savant sets take lineups from the top of the pool, the field's lineups sit much deeper, so the check is the share of the player's lineups in the pool's top 3% (300 of 10,000) against the field's share. "Looks like Sim Savant" at half or more and 3x the field. "Closest to" compares the rank spread with the Sim Savant sets saved on the slate. It can't prove the tool: anything picking by sim Top 1% looks the same.
 - "Likely Sim Savant players" lists everyone with enough entries, sorted by how sure the match is. "Find in all my contests" runs the same check on every saved contest.
 - `js/scout-core.js`: calculations (no DOM). `node tests/scout-tests.js` runs the checks.
+
+## Lock alerts since Dec 16, 2026
+
+ntfy.sh no longer accepts messages published from web pages on other sites ([announcement](https://blog.ntfy.sh/2026/12/16/abuse-cross-site-publishing/)).
+The page now writes the alerts it wants to your private History repo (`settings/lock-alerts.json`, using the History token from Dupe Checker > History),
+and a GitHub Actions workflow there (`.github/workflows/ntfy-relay.yml`, copy in `scripts/ntfy-relay.yml`) runs `scripts/ntfy_relay.py` to publish them to ntfy.sh.
+The relay reports what it did in `relay/ntfy-sent.json`, which the page shows under the header. Bankroll sync uses the History repo too (`settings/bankroll.json`).
