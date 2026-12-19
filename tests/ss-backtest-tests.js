@@ -15,7 +15,8 @@ for(const n of [5, 20, 60, 150]){
   t('current rule = the page\'s picks, '+n+' lineups', a===b);
 }
 // head-to-head without the buddy rules (Dec 19), and list equality by rule id
-const base = () => V.h2h().filter(r=>!r.g5 && r.cap!=='flex 30'), same = (a, b) => a.map(V.ruleId).join()===b.map(V.ruleId).join();
+const oldId = () => { const r = {...V.CURRENT}; delete r.g5; return V.ruleId(r); };
+const base = () => V.h2h().filter(r=>!r.g5 && r.cap!=='flex 30' && !(V.CURRENT.g5 && V.ruleId(r)===oldId())), same = (a, b) => a.map(V.ruleId).join()===b.map(V.ruleId).join();
 const cnt = (res, p) => res.picks.filter(r=>r.ids.map(key).includes(p)).length;
 { const r = V.pick(SP, {...V.CURRENT, cap:'hard 30', cpt:'none', depth:100}, 40), first = V.pick(SP, {...V.CURRENT, cap:'hard 30', cpt:'none', depth:100}, 40);
   const maxP = Math.max(...Array.from({length:18}, (_, i)=>cnt(r, 'p'+(i+1))));
@@ -130,8 +131,8 @@ V.setSport('NHL', 'showdown'); t('NHL showdown head-to-head unchanged (captain +
   for(let i=0;i<4000;i++){ const p = new Set(); while(p.size<9) p.add(1+Math.floor(Math.pow(rn(), 1.4)*30)); cr.push([...[...p].map(String), '80', (100+rn()*100).toFixed(1)+'%', (100+rn()*60).toFixed(2), '']); }
   const cp = S.parsePool(csv(cr)), ck = id => 'p'+id, CS = V.prep(cp, ck, null);
   V.setSport('NHL', 'classic');
-  t('NHL classic: CURRENT = 2 different + p90 500, cap current', V.CURRENT.cap==='current' && V.CURRENT.uniques===2 && V.CURRENT.order==='p90 500' && V.isCurrent({...V.CURRENT}));
-  for(const n of [5, 20, 60, 150]){
+  t('NHL classic: CURRENT = 2 different + p90 500, cap current, 5+ games top1*2', V.CURRENT.cap==='current' && V.CURRENT.uniques===2 && V.CURRENT.order==='p90 500' && V.CURRENT.g5==='top1*2' && V.isCurrent({...V.CURRENT}));
+  CS.games = 0; for(const n of [5, 20, 60, 150]){
     const a = S.pick(cp, null, {...S.clDefaults('NHL'), n}).picks.map(r=>r.i).join(), b = V.pick(CS, V.CURRENT, n).picks.map(r=>r.i).join(), c = V.pick(CS, {...V.CURRENT, cap:'none'}, n).picks.map(r=>r.i).join();
     t('NHL classic: current = page picks = none + 2 different + p90 500, '+n+' lineups', a===b && b===c && a.split(',').length===n, [a.slice(0,40), b.slice(0,40)]);
   }
@@ -139,20 +140,33 @@ V.setSport('NHL', 'showdown'); t('NHL showdown head-to-head unchanged (captain +
     t('page re-pick: first pick = best P90 of the top 500', r.repick===500 && r.picks[0]===top[0] && top[0].p90===Math.max(...S.order(cp).slice(0,500).map(x=>x.p90)) && r.noPlayerCap && S.capPct(r, .5)===null); }
   t('NHL classic: head-to-head = old top 3 flat cap rule, hard 30, current + hard 30; text names current NHL', base().length===3 && base()[0].cap==='top3' && base()[0].uniques===1 && base()[0].order==='savant'
     && V.ruleId(base()[1])===V.ruleId({cap:'hard 30', cpt:'same', minCap:5, uniques:1, depth:V.CURRENT.depth, pair:null, chalk:null, order:'savant', fill:'loosen', pool:'default'})
-    && V.ruleId(base()[2])===V.ruleId({...V.CURRENT, cap:'hard 30'}) && /hard 30%/.test(V.h2hLabel())
-    && /no player cap, 2 players different, top 500 re-picked by P90 \(current NHL\)/.test(V.ruleText(V.CURRENT, 'classic')) && /Savant Score order/.test(V.ruleText(base()[0], 'classic')), [V.ruleText(V.CURRENT,'classic'), V.ruleText(V.h2h()[0],'classic')]);
+    && V.ruleId(base()[2])===V.ruleId({cap:'hard 30', cpt:'same', minCap:5, uniques:2, depth:V.CURRENT.depth, pair:null, chalk:null, order:'p90 500', fill:'loosen', pool:'default'}) && /hard 30%/.test(V.h2hLabel())
+    && /^on 5\+ game slates flat cap = top player's pool share x2 \(Savant order, 1 different\); under 5 games no player cap, 2 players different, top 500 re-picked by P90 \(NHL rule\)$/.test(V.ruleText(V.CURRENT, 'classic')) && /Savant Score order/.test(V.ruleText(base()[0], 'classic')), [V.ruleText(V.CURRENT,'classic'), V.ruleText(V.h2h()[0],'classic')]);
   { const a = S.pick(cp, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(CS, base()[0], 40).picks.map(r=>r.i).join(); t('old rule (h2h) = page picks with other-sports classic rules', a===b); }
   { const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'2', depth:'10', pair:'off', chalk:'off', order:'p90 500'}), 'classic'); t('NHL classic grid has current + old rule + both hard 30 rules', G.length===9 && G.some(g=>g.cap==='top3') && G.filter(g=>g.cap==='hard 30').length===2, G.map(V.ruleId)); }
-  V.setSport('NBA', 'classic'); t('NBA classic: current unchanged (top 3 flat, 1 different, Savant order), h2h = hard 30 + share+5', V.CURRENT.uniques===1 && V.CURRENT.order==='savant' && base().length===2 && V.ruleId(base()[0])===V.ruleId({...V.CURRENT, cap:'hard 30'}) && V.ruleId(base()[1])===V.ruleId({...V.CURRENT, cap:'share+5'}) && /hard 30%/.test(V.h2hLabel()) && /share \+5/.test(V.h2hLabel()) && /top 3 avg \(current\)/.test(V.capText('current','classic')));
+  V.setSport('NBA', 'classic'); { const o = {...V.CURRENT}; delete o.g5; t('NBA classic: current = 5+ games top1*2, else top 3 flat, 1 different, Savant order; h2h = hard 30 + share+5', V.CURRENT.uniques===1 && V.CURRENT.order==='savant' && V.CURRENT.g5==='top1*2' && base().length===2 && V.ruleId(base()[0])===V.ruleId({...o, cap:'hard 30'}) && V.ruleId(base()[1])===V.ruleId({...o, cap:'share+5'}) && /hard 30%/.test(V.h2hLabel()) && /share \+5/.test(V.h2hLabel()) && V.capText('current','classic')==='flat cap = top 3 avg' && /on every slate \(no 5\+ game rule\)$/.test(V.ruleText(o, 'classic')), V.ruleText(o, 'classic')); }
   { const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off', order:'savant'}), 'classic'); t('NBA classic grid has current + hard 30 + share+5 (head-to-head runs)', G.length===8 && G.some(g=>g.cap==='hard 30') && G.some(g=>g.cap==='share+5'), G.map(V.ruleId)); }
   V.setSport('NFL', 'classic'); t('other classic sports: h2h = hard 30 only', base().length===1 && base()[0].cap==='hard 30');  V.setSport('NBA', 'classic');
   { const a = S.pick(cp, null, {...S.clDefaults('NBA'), n:40}).picks.map(r=>r.i).join(), b = V.pick(CS, V.CURRENT, 40).picks.map(r=>r.i).join(); t('NBA classic: current = page flat-cap picks', a===b); }
+  // Dec 19: the 5+ game rule is the page default; the backtest's current reproduces the page on 5+ game slates too
+  for(const sp of ['NBA','NHL','NFL']){ V.setSport(sp, 'classic');
+    for(const g of [0, 4, 5, 9]){ CS.games = g; for(const n of [20, 150]){
+      const a = S.pick(cp, null, {...S.clDefaults(sp), n, games: g}), b = V.pick(CS, V.CURRENT, n).picks.map(r=>r.i).join();
+      t(sp+' classic '+g+' games, '+n+' lineups: backtest current = page picks', a.picks.map(r=>r.i).join()===b && a.big===(g>=5)); } }
+    CS.games = 0; }
+  { CS.games = 0; V.setSport('NHL', 'classic'); const sh = S.poolShares(cp, x=>x), top = Math.max(...sh.player.values())*100;
+    const r = S.pick(cp, null, {...S.clDefaults('NHL'), n:40, games:6});
+    t('page 5+ games: NHL rule replaced by flat cap 2x top share, 1 different, no re-pick', r.big && !r.noPlayerCap && r.uniques===1 && r.repick===0 && Math.abs(r.autoCap - 2*top) < 1e-9 && r.cap===r.autoCap, [r.autoCap, top]);
+    const off = S.pick(cp, null, {...S.clDefaults('NHL'), n:40, games:6, bigMult:0}); t('page bigMult 0 = rule off', !off.big && off.noPlayerCap);
+    const typed = S.pick(cp, null, {...S.clDefaults('NBA'), n:40, games:6, classicCap:30}); t('page typed classic cap wins on 5+ games', typed.big && typed.cap===30); }
   // buddy classic rule (Dec 19): 5+ game slates = flat cap 2x the top player's pool share (or share x2), under 5 = current
   for(const sp of ['NBA','NHL','NFL']){ V.setSport(sp, 'classic'); const b = V.h2h().filter(r=>r.g5 && !r.g24), b24 = V.h2h().filter(r=>r.g24);
     t(sp+' classic: 2-4 game rules (top1*1.5, hard 40, hard 50) with 5+ at top1*2', b24.map(r=>r.g24).join()==='top1*1.5,hard 40,hard 50' && b24.every(r=>r.g5==='top1*2') && /on 2-4 game slates hard 40%/.test(V.ruleText(b24[1], 'classic')) && /2-4 game/.test(V.h2hLabel()), V.ruleText(b24[1], 'classic'));
-    t(sp+' classic: buddy 5+ game rules in head-to-head (top1*2, share*2) on top of current', b.length===2 && b[0].g5==='top1*2' && b[1].g5==='share*2' && V.ruleId({...b[0], g5:undefined})===V.ruleId(V.CURRENT) && /2x the pool/.test(V.h2hLabel()) && /^on 5\+ game slates flat cap = top player's pool share x2/.test(V.ruleText(b[0], 'classic')), V.ruleText(b[0], 'classic')); }
-  V.setSport('NHL', 'classic'); { const b = V.h2h().find(r=>r.g5==='top1*2'), ids = r => r.picks.map(x=>x.i).join();
-    CS.games = 4; const small = ids(V.pick(CS, b, 40)); t('under 5 games: buddy rule = current picks', small===ids(V.pick(CS, V.CURRENT, 40)));
+    t(sp+' classic: current = 5+ game top1*2; head-to-head has the old rule + 5+ at share*2', V.CURRENT.g5==='top1*2' && b.length===1 && b[0].g5==='share*2' && V.ruleId({...b[0], g5:'top1*2'})===V.ruleId(V.CURRENT) && V.h2h().some(r=>V.ruleId(r)===oldId()) && /old rule/.test(V.h2hLabel()) && /^on 5\+ game slates each player's pool share x2/.test(V.ruleText(b[0], 'classic')), V.ruleText(b[0], 'classic'));
+    const one = V.oneAtATime({cands: V.grid(V.parseLists({cap:'current', uniques:String(V.CURRENT.uniques), order: V.CURRENT.order, depth:'10', pair:'off', chalk:'off'}), 'classic').map(rule=>({rule, agg:new Map()})), cur:null});
+    t(sp+' classic: one-at-a-time names game-count rules (not "Current rules")', one.filter(o=>!o.knob).length===1 && one.some(o=>o.knob==='games'), one.map(o=>o.knob)); }
+  V.setSport('NHL', 'classic'); { const b = V.CURRENT, ids = r => r.picks.map(x=>x.i).join();
+    CS.games = 4; const small = ids(V.pick(CS, b, 40)); t('under 5 games: current = old NHL rule picks', small===ids(V.pick(CS, JSON.parse(JSON.stringify({...V.CURRENT, g5:undefined})), 40)));
     CS.games = 5; const big = V.pick(CS, b, 40), flat = V.pick(CS, {...V.CURRENT, cap:'top1*2', uniques:1, order:'savant'}, 40);
     t('5+ games: buddy rule = flat cap 2x top share, Savant order, 1 different', ids(big)===ids(flat) && ids(big)!==small);
     const lim = Math.max(1, Math.round(40*Math.min(100, CS.topAvg(1)*2)/100)), mx = Math.max(...Array.from({length:30}, (_, i)=>big.picks.filter(r=>r.ids.includes(String(i+1))).length));
