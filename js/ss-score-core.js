@@ -16,6 +16,9 @@
    the average pool share of the pool's 3 most-exposed players (editable, classicCap %). The cap loosens the same way
    (+5, +10, +20, +40 points, then none); depth, order and no exact copies are unchanged.
    NHL classic (Dec 17, CL_SETS): no player cap, 2 players different, the pool's top 500 re-picked by P90 (repick).
+   Classic slates with 5+ games (Dec 19, person chose the friend's rule for every sport): one flat cap = 2 x the top
+   player's pool share (bigMult), Savant Score order, 1 different; the sport's own classic rule (above) stays for 1-4 games
+   and when the game count is unknown (opt.games 0).
    Identity, entries file parsing and the upload file come from picker-core.js. */
 (function(root){
 'use strict';
@@ -27,6 +30,7 @@ const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return
 /* (a pool without the column is ranked by file order, see parsePool) */
 const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0, // classicCap 0 = auto (avg of the top 3 pool shares)
   noPlayerCap: false, cptCap: 'same', cptTol: 10, // showdown captains: 'same' = the player rule, 'share' = captain pool share + cptTol points
+  games: 0, bigGames: 5, bigMult: 2, // classic: slates with bigGames+ games use a flat cap = top player's pool share x bigMult (0 = off)
   repick: 0, // > 0: the pool's top repick lineups (Savant Score order) re-sorted by P90, the rest after them unchanged
   /* contest-size split (showdown, with an entries file): small multi-entry contests (under 5,000 estimated entries,
      PickerCore.contestGroup) get their own picks with these player / captain rules; large GPPs and single entry keep the
@@ -133,24 +137,29 @@ function capCount(N, share, t, classic, mc, mult){
   return Math.max(1, Math.ceil(N*share - 1e-9), Math.floor(N*Math.max(mc||0, share*m + t/100) + 1e-9));
 }
 
-/* Classic flat cap in %: average pool share of the 3 most-exposed players. */
-function flatCap(shares){
-  const v = [...shares.player.values()].sort((a,b)=>b-a).slice(0, 3);
-  return v.length ? v.reduce((a,b)=>a+b, 0)/v.length*100 : 100;
+/* Classic flat cap in %: average pool share of the n (default 3) most-exposed players, times mult. */
+function flatCap(shares, n, mult){
+  const v = [...shares.player.values()].sort((a,b)=>b-a).slice(0, n||3);
+  return v.length ? v.reduce((a,b)=>a+b, 0)/v.length*100*(mult||1) : 100;
 }
+/* Classic slate big enough for the 5+ game rule (Dec 19): games known and >= bigGames, rule on (bigMult > 0). */
+const bigSlate = (o, classic) => !!classic && Number(o.bigMult) > 0 && (Number(o.games)||0) >= (Number(o.bigGames)||5);
 
 /* pool, ent (parsed entries or null), opt {n, tol (points), minCap (%), uniques, lowFirst, depth (% of pool)}.
    Classic: the steps' tol is the flat cap % in use. Returns {picks, key, how, shares, steps:[{tol, picked}], short,
    tolUsed, classic, autoCap, cap} */
 function pick(pool, ent, opt){
   const o = Object.assign({}, DEFAULTS, opt||{}), N = Math.max(0, Math.floor(o.n||0));
+  // classic 5+ game slate: flat cap 2x the top player's pool share, Savant Score order, 1 different (the friend's rule)
+  const big = bigSlate(o, pool.capIdx!==0);
+  if(big){ o.noPlayerCap = false; o.uniques = 1; o.repick = 0; }
   const id = PC.identity(pool, ent), key = id.key, shares = poolShares(pool, key);
   const sorted = walkOrder(pool, o.lowFirst, o.repick), repickUsed = o.repick > 0 && !!pool.hasP90, size = pool.slots.length, maxShared = size - Math.max(0, Math.floor(o.uniques||0));
   const keysOf = new Map(); for(const r of pool.rows) keysOf.set(r.i, [...new Set(r.ids.map(key))]);
   const capKey = r => pool.capIdx===0 ? key(r.ids[0]) : null;
   const plC = new Map(), cpC = new Map(), picks = [], taken = new Set(), sets = [], exact = new Set(), steps = [];
   const mc = Math.max(0, Number(o.minCap)||0)/100;
-  const classic = pool.capIdx!==0, autoCap = classic ? flatCap(shares) : NaN;
+  const classic = pool.capIdx!==0, autoCap = classic ? (big ? flatCap(shares, 1, Number(o.bigMult)) : flatCap(shares)) : NaN;
   const cap = classic ? (Number(o.classicCap) > 0 ? Math.min(100, Number(o.classicCap)) : autoCap) : NaN;
   const mult = Number(o.mult) > 0 ? Number(o.mult) : 1;
   const limit = (share, t) => capCount(N, share, t, classic, mc, mult);
@@ -191,7 +200,7 @@ function pick(pool, ent, opt){
   }
   return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100, mult,
     base, noPlayerCap: noPl, cptCap: cptShare ? 'share' : 'same', cptTol, uniques: Math.max(1, Math.floor(o.uniques||1)), repick: repickUsed ? Math.floor(o.repick) : 0,
-    repickMissed: o.repick > 0 && !pool.hasP90};
+    repickMissed: o.repick > 0 && !pool.hasP90, big, games: Number(o.games)||0, bigGames: Number(o.bigGames)||5, bigMult: Number(o.bigMult)||0};
 }
 
 /* Cap in % of the picks for a player (or captain) with this pool share (0..1), at the last tolerance the walk used
@@ -244,6 +253,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
+const api = {bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

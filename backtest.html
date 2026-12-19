@@ -214,8 +214,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ledger.js?v=30"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
-<script src="js/ss-score-core.js?v=10"></script>
-<script src="js/ss-backtest-core.js?v=20"></script>
+<script src="js/ss-score-core.js?v=12"></script>
+<script src="js/ss-backtest-core.js?v=21"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1097,7 +1097,7 @@ window.addEventListener('ledger-change', ()=>{ renderData(); const s = sportsInL
 /* ---------- Savant Score backtest (js/ss-backtest-core.js) ---------- */
 (function(){
 const SV = window.SsBacktestCore; if(!SV) return;
-const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %', order:'Pick order', fill:'When caps run out', pool:'Pool'};
+const LBL = {cap:'Player cap', cpt:'Captain cap', minCap:'Min cap %', uniques:'Players different', depth:'Pool depth %', pair:'Pair cap %', chalk:'Skip chalkiest %', order:'Pick order', fill:'When caps run out', pool:'Pool', games:'By game count'};
 const lsKey = fmt => 'svLists:'+fmt;
 const listsTyped = fmt => { try{ return Object.assign({}, SV.LISTS[fmt], JSON.parse(localStorage.getItem(lsKey(fmt))||'{}')); }catch(e){ return {...SV.LISTS[fmt]}; } };
 const fmtNow = () => $('svFmt').value;

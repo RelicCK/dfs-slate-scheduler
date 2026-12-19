@@ -53,8 +53,14 @@ const H2H = [{...CURRENT, cap:'none', cpt:'share+10'}, {...CURRENT, cpt:'share+1
 let SPORT = '', SPORT_RAW = '', CL = '', FMT = '';
 function setSport(sp, fmt){
   SPORT = SS.sdSet(sp); SPORT_RAW = String(sp||'').toUpperCase(); FMT = fmt==='classic' ? 'classic' : fmt==='showdown' ? 'showdown' : ''; CL = FMT==='classic' ? SS.clSet(sp) : '';
-  const d = SS.clDefaults(CL); Object.assign(CURRENT, BASE, CL ? {uniques: d.uniques, order: d.repick > 0 ? 'p90 '+d.repick : 'savant'} : {});
+  const d = SS.clDefaults(CL); delete CURRENT.g5; delete CURRENT.g24;
+  Object.assign(CURRENT, BASE, CL ? {uniques: d.uniques, order: d.repick > 0 ? 'p90 '+d.repick : 'savant'} : {});
+  // classic (Dec 19, person chose): 5+ game slates use the friend's flat cap = 2x the top player's pool share (the page's
+  // bigMult rule), Savant order, 1 different; under 5 games the sport's own rule
+  if(FMT==='classic' && SS.DEFAULTS.bigMult > 0) CURRENT.g5 = 'top1*'+SS.DEFAULTS.bigMult;
 }
+// the classic rule before Dec 19 (the sport's own rule on every slate, no 5+ game rule): the current rule without g5
+const OLD = () => { const r = {...CURRENT}; delete r.g5; delete r.g24; return r; };
 /* Head-to-head rules: showdown = H2H (NBA: the old share x1.5); classic = H2H_CL (hard 30% cap; NHL also the old
    top 3 avg flat cap rule). */
 /* NFL showdown (Dec 17, 20-slate run): current x1.5 vs per-player cushion caps (pool share +10 / +20), captain cap as current. */
@@ -70,7 +76,7 @@ const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2,
    gets its current rule (no cap, 2 different, P90 500) with the hard 30% cap on top. */
 /* NBA classic (Dec 18, 36-slate run, person said sure): also each player's own pool share +5 (per-player cap), which beat
    current on 19/36 (entries) and 20/36 (max) slates and won the holdout. Tracked to recheck at ~50 slates. */
-const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...CURRENT, cap:'hard 30'}]
+const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}]
   : SPORT_RAW==='NBA' ? [{...BASE, cap:'hard 30'}, {...BASE, cap:'share+5'}] : [{...BASE, cap:'hard 30'}];
 /* Friend's 250-slate study (Dec 19, person asked): showdown = a hard 30% cap as captain AND a separate hard 30% cap in
    flex (not 30% of the combined total), every sport; classic = on slates with 5+ games a flat cap of 2x the pool
@@ -79,11 +85,13 @@ const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...
 const BUDDY_SD = [{...BASE, cap:'flex 30', cpt:'hard 30'}];
 /* + 2-4 game slates (Dec 19, person said sure): with the buddy 5+ rule (top1*2) kept on 5+ game slates, try a flat cap of
    1.5x the top player's pool share, hard 40% and hard 50% on 2-4 game slates (g24; Savant order, 1 different). */
-const BUDDY_CL = () => [{...CURRENT, g5:'top1*2'}, {...CURRENT, g5:'share*2'}, ...['top1*1.5', 'hard 40', 'hard 50'].map(c=>({...CURRENT, g5:'top1*2', g24:c}))];
+/* Since Dec 19 the 5+ game rule IS the current classic rule, so the head-to-head keeps the old rule (no 5+ game rule) and
+   the per-player share x2 version against it. */
+const BUDDY_CL = () => [OLD(), {...OLD(), g5:'share*2'}, ...['top1*1.5', 'hard 40', 'hard 50'].map(c=>({...OLD(), g5:'top1*2', g24:c}))];
 const h2h = () => FMT==='classic' ? [...H2H_CL(), ...BUDDY_CL()] : [...(SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H), ...BUDDY_SD];
 // What the head-to-head compares against (heading + copied text)
-const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', and the buddy rule: 5+ game slates 2x the pool (flat cap = top player\'s pool share x2, or each player\'s share x2), under 5 games current; plus 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
-const h2hLabel0 = () => FMT==='classic' ? (CL ? 'the old rule (top 3 avg flat cap), hard 30% cap, and the current rule + hard 30% cap' : SPORT_RAW==='NBA' ? "hard 30% cap for every player and each player's pool share +5" : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
+const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', the old rule (no 5+ game rule: the sport\'s own classic rule on every slate), 5+ game slates at each player\'s share x2, and 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
+const h2hLabel0 = () => FMT==='classic' ? (CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, and the '+CL+' rule + hard 30% cap' : SPORT_RAW==='NBA' ? "hard 30% cap for every player and each player's pool share +5" : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -145,14 +153,15 @@ function ruleText(r, fmt){
   if(r.pool==='zero') p.push('MIN SALARY 0 pool');
   if(r.g24) return 'on 5+ game slates '+capText(r.g5, fmt)+', on 2-4 game slates '+capText(r.g24, fmt)+' (both Savant order, 1 different); 1 game '+p.join(', ');
   if(r.g5) return 'on 5+ game slates '+capText(r.g5, fmt)+' (Savant order, 1 different); under 5 games '+p.join(', ');
+  if(fmt==='classic' && CURRENT.g5 && r.cap==='current') return p.join(', ')+' on every slate (no 5+ game rule)';
   return p.join(', ');
 }
 function capText(s, fmt){ const c = parseCap(s)||{k:s};
   return c.k==='current' ? (fmt==='classic' ? curClText() : curSdText()) : c.k==='share' ? 'each player\'s pool share +'+c.a : c.k==='mult' ? 'each player\'s pool share x'+c.a
     : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? (c.flex ? 'hard '+c.a+'% in flex' : 'hard '+c.a+'%') : c.k==='top' ? (c.n===1 ? 'flat cap = top player\'s pool share' : 'flat cap = top '+c.n+' avg')+(c.a!==1 ? ' x'+c.a : '')+(c.b ? ' +'+c.b : '') : c.k==='none' ? 'no player cap' : s; }
 
-function curClText(){ if(!CL) return 'flat cap = top 3 avg (current)'; const d = SS.clDefaults(CL);
-  return (d.noPlayerCap ? 'no player cap' : 'flat cap = top 3 avg')+(d.uniques!==1 ? ', '+d.uniques+' players different' : '')+(d.repick > 0 ? ', top '+d.repick+' re-picked by P90' : '')+' (current '+CL+')'; }
+function curClText(){ if(!CL) return 'flat cap = top 3 avg'; const d = SS.clDefaults(CL);
+  return (d.noPlayerCap ? 'no player cap' : 'flat cap = top 3 avg')+(d.uniques!==1 ? ', '+d.uniques+' players different' : '')+(d.repick > 0 ? ', top '+d.repick+' re-picked by P90' : '')+' ('+CL+' rule)'; }
 function curSdText(){ const d = SS.sdDefaults(SPORT);
   return (d.noPlayerCap ? 'no player cap' : 'pool share x'+d.mult+(d.tol ? ' +'+d.tol : ''))+(d.cptCap==='share' ? ', each captain\'s captain share +'+d.cptTol : '')+' (current'+(SPORT ? ' '+SPORT : '')+')'; }
 
@@ -441,7 +450,7 @@ function rank(F, method){
   return F.cands.map(c=>{ const st = stats(c, curAgg); return {c, st, score: BC.scoreOf(st, method)}; }).sort((a,b)=>b.score-a.score || simpler(a.c.rule)-simpler(b.c.rule));
 }
 // ties go to the rule closest to the current one
-const simpler = r => KNOBS.filter(k=>r[k]!==CURRENT[k]).length + (r.g5 ? 1 : 0) + (r.g24 ? 1 : 0);
+const simpler = r => KNOBS.filter(k=>r[k]!==CURRENT[k]).length + ((r.g5||'')!==(CURRENT.g5||'') ? 1 : 0) + ((r.g24||'')!==(CURRENT.g24||'') ? 1 : 0);
 /* Holdout (leave one slate out) of choosing the top rule by a method: per-slate ROI of those choices vs the current rule. */
 function holdout(F, method){ return F.cur ? BC.holdout(F.cands, F.cur.agg, method, c=>simpler(c.rule), true) : null; }
 /* Verdict for one method: switch only if the top rule beats the current rule on more than half of slates AND its holdout
@@ -456,7 +465,9 @@ function verdict(F, method){
 /* One change at a time: for each knob value, the current rule with only that changed, vs the current rule. */
 function oneAtATime(F){
   const curAgg = F.cur ? F.cur.agg : null, out = [];
-  for(const c of F.cands){ const diff = KNOBS.filter(k=>c.rule[k]!==CURRENT[k]); if(diff.length > 1) continue;
+  for(const c of F.cands){ const diff = KNOBS.filter(k=>c.rule[k]!==CURRENT[k]);
+    if((c.rule.g5||'')!==(CURRENT.g5||'') || (c.rule.g24||'')!==(CURRENT.g24||'')) diff.push('games'); // classic rule by game count
+    if(diff.length > 1) continue;
     out.push({knob: diff[0] || '', c, st: stats(c, curAgg)}); }
   return out.sort((a,b)=>KNOBS.indexOf(a.knob)-KNOBS.indexOf(b.knob) || (b.st.roi||0)-(a.st.roi||0));
 }
