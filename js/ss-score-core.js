@@ -14,7 +14,8 @@
      walk starts again from the top, keeping the picks made so far. Each step is reported.
    Classic (no captain slot; person's rule 2026-12-13): no tolerance or min cap. Every player gets the same flat cap:
    the average pool share of the pool's 3 most-exposed players (editable, classicCap %). The cap loosens the same way
-   (+5, +10, +20, +40 points, then none); depth, order and no exact copies are unchanged.
+   (+5, +10, +20, +40 points, then none), but only after the walk has dug to 2.5 x depth (default top 25%) at the full
+   cap (showdown loosens first, see schedule); order and no exact copies are unchanged.
    NHL classic (Dec 17, CL_SETS): no player cap, 2 players different, the pool's top 500 re-picked by P90 (repick).
    Classic slates with 5+ games (Dec 19, person chose the friend's rule for every sport): one flat cap = 2 x the top
    player's pool share (bigMult), Savant Score order, 1 different; the sport's own classic rule (above) stays for 1-4 games
@@ -54,6 +55,21 @@ const CL_SETS = {NHL: {noPlayerCap: true, uniques: 2, repick: 500}};
 const clSet = sport => CL_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
 const clDefaults = sport => Object.assign({}, DEFAULTS, CL_SETS[clSet(sport)] || {});
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
+/* Walk steps [{x: loosening points, d: % of the pool}], the last one {x: Infinity, d: 100} (no limit, anywhere).
+   Showdown, loosen before digging (PR 141): top D/2 at +0/+5/+10, then top D at +10/+20/+40.
+   Classic, dig before loosening (person, Dec 19): the caps stay as they are while the walk goes down to the pool's top
+   CLASSIC_DIG x D % (default 10% -> 25%), then they loosen +5/+10/+20/+40 inside that depth. A pass at one cap over the
+   top 5%, then 10%, then 25% picks the same lineups as one pass over the top 25%, so classic starts with that one pass. */
+const CLASSIC_DIG = 2.5;
+function schedule(D, classic){
+  D = D > 0 && D < 100 ? D : 100;
+  let s;
+  if(classic){ const g = Math.min(100, D*CLASSIC_DIG); s = [0, 5, 10, 20, 40].map(x=>({x, d: g})); }
+  else if(D >= 100) s = [{x: 0, d: 100}, {x: 5, d: 100}];
+  else s = [[0, D/2], [5, D/2], [10, D/2], [10, D], [20, D], [40, D]].map(([x, d])=>({x, d}));
+  s.push({x: Infinity, d: 100});
+  return s;
+}
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
 const head = text => (DC.parseCSV(String(text||'').split(/\r?\n/).slice(0,1).join('\n'))[0]||[]).map(x=>String(x).trim());
@@ -174,9 +190,7 @@ function pick(pool, ent, opt){
      +5, +10; only then the full depth (default 10%) with +10, +20, +40; the last step (no limit) may go anywhere.
      BUF@GB Dec 13, 44 picks: one 25% depth at tolerance 5 took ranks 1,568 and 2,291 (salary 44,800) before loosening;
      this way max rank 486 with the same biggest overs. 34 saved pools, 44 picks: median max rank 1,267 -> 493. */
-  const sched = [[0, D/2], [5, D/2], [10, D/2], [10, D], [20, D], [40, D]].map(([x, d])=>({t: base + x, d}));
-  if(D >= 100) sched.splice(0, 3, {t: base, d: 100}, {t: base + 5, d: 100});
-  sched.push({t: Infinity, d: 100});
+  const sched = schedule(D, classic).map(({x, d})=>({t: base + x, d}));
   let tolUsed = base;
   for(const {t, d} of sched){
     if(picks.length >= N) break;
@@ -253,6 +267,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
+const api = {schedule, CLASSIC_DIG, bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
