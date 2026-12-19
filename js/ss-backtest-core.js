@@ -15,8 +15,9 @@
      ownership x M, min cap 5%; needs a projections file), 'none'.
    - cpt (showdown captains, by their captain pool share / captain ownership): 'same' (the cap rule), 'hard P', 'none'.
    - uniques: players different from every other pick (a captain swap of the same players counts as 0).
-   - depth: % of the pool (by its order) used before the no-limit step; loosening as the page: top depth/2 at +0/+5/+10
-     points, then top depth at +10/+20/+40, then no limit anywhere.
+   - depth: % of the pool (by its order) used before the no-limit step; steps as the page (SS.schedule): showdown top
+     depth/2 at +0/+5/+10 points, then top depth at +10/+20/+40; classic top 2.5 x depth at +0, then +5/+10/+20/+40 there;
+     then no limit anywhere.
    - pair: no two players together in more than pair% of the picks (null = off). Loosens with the caps.
    - chalk: skip the chalkiest chalk% of the pool by total ownership (pool "Own" column) until the no-limit step.
    Lineups are handed out as the page's upload file does: one pick for all your entries on the slate, contests with the
@@ -265,9 +266,7 @@ function pick(S0, r, N){
   const flexOnly = !!capC.flex && S.sd; // count flex slots only (the captain has its own cap)
   const lim = limitFn(S, capC, N, false, r.minCap), clim = S.sd ? limitFn(S, cptC, N, true, r.minCap) : null;
   const D = r.depth > 0 && r.depth < 100 ? r.depth : 100;
-  const sched = [[0, D/2], [5, D/2], [10, D/2], [10, D], [20, D], [40, D]].map(([x, d])=>({x, d}));
-  if(D >= 100) sched.splice(0, 3, {x:0, d:100}, {x:5, d:100});
-  sched.push({x: Infinity, d: 100});
+  const sched = SS.schedule(D, !S.sd); // showdown: loosen before digging; classic: dig to 2.5 x depth first
   // "stop": the caps never loosen; the walk goes through the whole pool once and may end short (friend's study)
   if(r.fill==='stop') sched.splice(0, sched.length, {x:0, d:100});
   const pc = new Int32Array(S.P), cc = new Int32Array(S.P), holders = Array.from({length: S.P}, ()=>[]);

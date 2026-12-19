@@ -79,6 +79,15 @@ t('showdown cap >= pool share rounded up, unchanged at 150', S.capCount(3, .82, 
   t('loosen before digging: top 5% for +0/+5/+10, then top 10%', fin.slice(0,3).every(x=>x.depth===5) && fin.slice(3).every(x=>x.depth===10) && fin.every((x, i)=>x.tol===[0,5,10,10,20,40][i]), r.steps);
   let cnt = 0, ok = true; for(const x of r.steps){ const lim = x.depth>=100 ? Infinity : Math.ceil(bp.rows.length*x.depth/100); const part = r.picks.slice(cnt, cnt+x.picked); if(part.some(q=>q.rank>Math.max(lim, 150))) ok = false; cnt += x.picked; }
   t('every pick within its step depth', ok, r.steps); }
+{ const sd = S.schedule(10, false), cl = S.schedule(10, true);
+  t('showdown schedule unchanged: loosen before digging', JSON.stringify(sd.map(x=>[x.x, x.d]))===JSON.stringify([[0,5],[5,5],[10,5],[10,10],[20,10],[40,10],[Infinity,100]]));
+  t('classic schedule: dig to the top 25% at the full cap, then loosen there', JSON.stringify(cl.map(x=>[x.x, x.d]))===JSON.stringify([[0,25],[5,25],[10,25],[20,25],[40,25],[Infinity,100]]), cl);
+  t('classic dig = 2.5 x depth, at most 100', S.schedule(4, true)[0].d===10 && S.schedule(50, true)[0].d===100 && S.schedule(100, true)[0].d===100); }
+/* classic pool where the flat cap runs out inside the top 10%: picks keep the cap down to the top 25% before it loosens */
+{ const rows = [['PG','SG','SF','PF','C','Savant Score']]; let sc = 1000;
+  for(let i=0;i<100;i++) rows.push(i<10 ? ['1','2','3','4',String(100+i), sc--] : [5*i, 5*i+1, 5*i+2, 5*i+3, 5*i+4].map(String).concat(sc--)); // top 10 share 1-4
+  const kp = S.parsePool(csv(rows)), r = S.pick(kp, null, {n:20, depth:10, classicCap:30}), mx = Math.max(...r.picks.map(x=>x.rank));
+  t('classic digs first: cap 30% kept (6 chalk) and ranks 11-24 fill the rest, no loosening', r.picks.length===20 && r.steps[0].tol===30 && r.steps[0].picked===20 && mx===24, {mx, steps: r.steps}); }
 // Dec 14 default: showdown cap = pool share x1.5 (no added points), min cap 5%
 t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)', S.DEFAULTS.mult===1.5 && S.DEFAULTS.tol===0 && S.capCount(20, .3, 0, false, .05, 1.5)===9 && S.capCount(20, .02, 0, false, .05, 1.5)===1 && S.capCount(20, .3, 5, false, .05)===7);
 { const r = S.pick(bp, null, {n:150, minCap:0, uniques:1}); const E = S.exposure(bp, null, r);
