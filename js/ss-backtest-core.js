@@ -77,10 +77,12 @@ const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...
    (friend's "2x pool exposure" = 2 x the most-exposed player's pool share; the per-player share x2 version runs too),
    slates under 5 games keep the current rule. */
 const BUDDY_SD = [{...BASE, cap:'flex 30', cpt:'hard 30'}];
-const BUDDY_CL = () => [{...CURRENT, g5:'top1*2'}, {...CURRENT, g5:'share*2'}];
+/* + 2-4 game slates (Dec 19, person said sure): with the buddy 5+ rule (top1*2) kept on 5+ game slates, try a flat cap of
+   1.5x the top player's pool share, hard 40% and hard 50% on 2-4 game slates (g24; Savant order, 1 different). */
+const BUDDY_CL = () => [{...CURRENT, g5:'top1*2'}, {...CURRENT, g5:'share*2'}, ...['top1*1.5', 'hard 40', 'hard 50'].map(c=>({...CURRENT, g5:'top1*2', g24:c}))];
 const h2h = () => FMT==='classic' ? [...H2H_CL(), ...BUDDY_CL()] : [...(SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H), ...BUDDY_SD];
 // What the head-to-head compares against (heading + copied text)
-const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', and the buddy rule: 5+ game slates 2x the pool (flat cap = top player\'s pool share x2, or each player\'s share x2), under 5 games current' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
+const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', and the buddy rule: 5+ game slates 2x the pool (flat cap = top player\'s pool share x2, or each player\'s share x2), under 5 games current; plus 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
 const h2hLabel0 = () => FMT==='classic' ? (CL ? 'the old rule (top 3 avg flat cap), hard 30% cap, and the current rule + hard 30% cap' : SPORT_RAW==='NBA' ? "hard 30% cap for every player and each player's pool share +5" : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
@@ -125,7 +127,7 @@ function grid(lists, fmt){
   return out;
 }
 const gridCount = (lists, fmt) => KNOBS.reduce((n,k)=>n*((fmt==='classic' && k==='cpt') ? 1 : (lists[k]||[1]).length), 1);
-const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen', r.pool||'default'].join('/') + (r.g5 ? '/g5:'+r.g5 : '');
+const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen', r.pool||'default'].join('/') + (r.g5 ? '/g5:'+r.g5 : '') + (r.g24 ? '/g24:'+r.g24 : '');
 const isCurrent = r => ruleId(r)===ruleId(CURRENT);
 /* plain words: "hard 40, captain hard 25, 2 different, top 10%, pair 50%, chalk 10%" (only what differs from current
    except the cap, which is always named) */
@@ -141,6 +143,7 @@ function ruleText(r, fmt){
   else if((r.order||'savant')==='savant' && CURRENT.order!=='savant') p.push('Savant Score order (no P90 re-pick)');
   if(r.fill==='stop') p.push('caps never loosen (may fill fewer)');
   if(r.pool==='zero') p.push('MIN SALARY 0 pool');
+  if(r.g24) return 'on 5+ game slates '+capText(r.g5, fmt)+', on 2-4 game slates '+capText(r.g24, fmt)+' (both Savant order, 1 different); 1 game '+p.join(', ');
   if(r.g5) return 'on 5+ game slates '+capText(r.g5, fmt)+' (Savant order, 1 different); under 5 games '+p.join(', ');
   return p.join(', ');
 }
@@ -247,6 +250,7 @@ function limitFn(S, c, N, forCpt, mcPct){
 function pick(S0, r, N){
   // classic "5+ games" rule: slates with 5+ games use the g5 cap (Savant order, 1 different), others the rest of the rule
   if(r.g5 && (S0.games||0) >= 5) r = {...BASE, cap: r.g5};
+  else if(r.g24 && (S0.games||0) >= 2 && S0.games <= 4) r = {...BASE, cap: r.g24};
   N = Math.max(0, Math.floor(N||0)); const S = view(S0, r.order) || S0;
   const capC = parseCap(r.cap) || {k:'current'}, cptC = r.cpt==='same' ? capC : (parseCap(r.cpt) || {k:'none'});
   const flexOnly = !!capC.flex && S.sd; // count flex slots only (the captain has its own cap)
@@ -437,7 +441,7 @@ function rank(F, method){
   return F.cands.map(c=>{ const st = stats(c, curAgg); return {c, st, score: BC.scoreOf(st, method)}; }).sort((a,b)=>b.score-a.score || simpler(a.c.rule)-simpler(b.c.rule));
 }
 // ties go to the rule closest to the current one
-const simpler = r => KNOBS.filter(k=>r[k]!==CURRENT[k]).length + (r.g5 ? 1 : 0);
+const simpler = r => KNOBS.filter(k=>r[k]!==CURRENT[k]).length + (r.g5 ? 1 : 0) + (r.g24 ? 1 : 0);
 /* Holdout (leave one slate out) of choosing the top rule by a method: per-slate ROI of those choices vs the current rule. */
 function holdout(F, method){ return F.cur ? BC.holdout(F.cands, F.cur.agg, method, c=>simpler(c.rule), true) : null; }
 /* Verdict for one method: switch only if the top rule beats the current rule on more than half of slates AND its holdout
