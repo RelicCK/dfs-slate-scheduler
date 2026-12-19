@@ -1187,6 +1187,7 @@ function render(){
   const head = (first, extra) => `<tr><th>${first}</th><th title="Slates where the rule couldn't fill all your entries (caps that never loosen)">Slates short</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
   const mr = c => { const m = c.rows.map(x=>x.maxRank).filter(Boolean); if(!m.length) return '–'; const u = [...new Set(c.rows.map(x=>x.slate+'|'+x.maxRank))].map(x=>+x.split('|').pop()).sort((a,b)=>a-b); return u[Math.floor((u.length-1)/2)].toLocaleString(); };
   let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(SVF.sport)} ${fmt} slate${items.length===1?'':'s'}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does. ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).${notes.length ? ` <span class="warn">${notes.length} left out: ${esc(notes.join(' · '))}</span>` : ''}</div>`;
+  h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
   h += bothHtml(SVF.F, fmt, meth);
   h += `<h4 style="margin:12px 0 4px">Details: ${mode==='max' ? 'contest max entries' : 'your entries'}</h4><div class="small muted">${mode==='max' ? 'Every contest with standings gets its own pick at the most entries anyone had in it (single entry = 1), including extra contests you didn\'t enter.' : 'One pick for all your entries on the slate, handed out like the upload file.'} Switch with “Details for” above.</div>`;
   h += `<h4 style="margin:12px 0 4px">Verdict</h4>`;
@@ -1201,10 +1202,11 @@ function render(){
   const one = SV.oneAtATime(F);
   h += `<h4 style="margin:12px 0 4px">One change at a time <span class="muted tiny" style="font-weight:400">the current rules with only that one thing changed</span></h4><div class="svt"><table class="tbl small">${head('Change')}${one.map(o=>row(o.knob ? esc(LBL[o.knob])+': '+rt(o.c.rule) : 'Current rules', o.st, null, o.c)).join('')}</table></div>`;
   if(F.skipped.length){ const by = new Map(); for(const s of F.skipped) by.set(s.why, (by.get(s.why)||0)+1); h += `<div class="tiny muted" style="margin-top:6px">Not run: ${[...by].map(([w, n])=>n+' rule'+(n===1?'':'s')+' ('+esc(w)+')').join(', ')}.</div>`; }
-  h += `<div class="row" style="margin-top:10px"><button class="sm" id="svCopy">Copy results</button><span class="small" id="svCopyMsg"></span></div>`;
+  h += `<div class="row" style="margin-top:10px"><button class="sm" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><span class="small" data-svcopymsg></span></div>`;
   h += `<div class="note">More rules give luck more chances to look like skill: switch only when the top rule beats the current rules on more than half of slates and in the holdout. Payouts are estimates (the Dupe Checker model).</div>`;
   $('svOut').innerHTML = h;
-  $('svCopy').onclick = async ()=>{ const t = exportText(), ok = await copyText(t); $('svCopyMsg').innerHTML = ok ? '<span class="good"> Copied. Paste it into the chat.</span>' : '<textarea class="exptxt" readonly>'+esc(t)+'</textarea>'; };
+  $('svOut').querySelectorAll('[data-svcopy]').forEach(b=>b.onclick = async ()=>{ const short = b.dataset.svcopy==='short', t = short ? shortText() : exportText(), ok = await copyText(t), msg = b.parentNode.querySelector('[data-svcopymsg]');
+    msg.innerHTML = ok ? `<span class="good"> Copied ${short ? 'short' : 'full'} results (${t.length.toLocaleString()} characters). Paste it into the chat.</span>` : '<textarea class="exptxt" readonly>'+esc(t)+'</textarea>'; });
 }
 /* Both modes side by side: each method's verdict in each mode, and rules that beat the current rules on more than half
    of slates in both (the person's bar: a change has to win both ways). */
@@ -1353,6 +1355,52 @@ function exportText(){
   L0.push(...siteExport(F0, SVF.fmt));
   L0.push(...sizeExport(F0, SVF.fmt));
   return [L0.join('\n'), '', '=== YOUR ENTRIES MODE ===', exportMode(F0), '', '=== CONTEST MAX MODE ===', exportMode(M)].join('\n');
+}
+/* Short copy (person, Dec 19: the full copy was too long for one chat message on iPhone): verdicts, head-to-head, top
+   rules winning both modes, and DK vs FD / contest size checks cut to the current, head-to-head and flagged rules.
+   Leaves out the per-mode rule lists, one-change tables and per-slate lists. Kept under SHORT_MAX characters: if it
+   runs over, the both-modes list and then the split checks are cut further. */
+const SHORT_MAX = 8000;
+function shortText(){
+  SV.setSport(SVF.sport, SVF.fmt); const F0 = SVF.F, M = SV.modeView(F0, 'max'), fmt = SVF.fmt, rt = r => SV.ruleText(r, fmt);
+  const ln = (name, a, b) => `${name}: E ${p0(a.roi)}, w/o best ${p0(a.trim)}, ${a.slatesBeat}/${a.slatesOf}, top1 ${a.top1} | M ${p0(b.roi)}, w/o best ${p0(b.trim)}, ${b.slatesBeat}/${b.slatesOf}, top1 ${b.top1}`;
+  const hot = H => H ? ` | holdout E ${p0(H.entries.roi)} vs ${p0(H.entries.def)}, M ${p0(H.max.roi)} vs ${p0(H.max.def)}` : '';
+  const head = [`SAVANT BACKTEST SHORT: ${SVF.sport} ${fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates, ${contestsOf(F0)} contests (your entries) / ${contestsOf(M)} (contest max), ${F0.cands.length} rules`,
+    'E = your entries mode, M = contest max mode. Numbers: ROI per slate, without best slate, slates beating current, top 1% finishes.'];
+  if(SVF.notes.length) head.push(`LEFT OUT (${SVF.notes.length}): ${SVF.notes.join(' | ')}`.slice(0, 600));
+  head.push(ln('Current rules', SV.stats(F0.cur, F0.cur.agg), SV.stats(M.cur, M.cur.agg)));
+  head.push(ln('No diversification', SV.stats(F0.plain, F0.cur.agg), SV.stats(M.plain, M.cur.agg)));
+  { const a = SV.stats(F0.you, F0.cur.agg); head.push(`Your entries (what you played): ${p0(a.roi)}, w/o best ${p0(a.trim)}, top1 ${a.top1}`); }
+  head.push('', 'VERDICTS');
+  for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : SV.isCurrent(v.top.c.rule) ? 'KEEP (current first)' : `${v.change ? 'CHANGE' : 'KEEP'} (${rt(v.top.c.rule)} ${p0(v.top.st.roi)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`;
+    head.push(`${name.replace('contest','slate').replace('defaults','current rules')}: E ${t(a)} | M ${t(b)}`); }
+  const HH = fmt==='showdown' || SV.h2h().length ? SV.headToHead(F0) : null;
+  if(HH){ head.push('', 'HEAD-TO-HEAD (current vs '+SV.h2hLabel()+')');
+    HH.rules.forEach(x=>head.push(`${ln(rt(x.c.rule), x.a, x.b)}${hot(x.H)} => ${x.change ? 'CHANGE' : 'KEEP'} (${x.why})`)); }
+  const B = SV.bothModes(F0), BL = SV.bothListHoldout(F0);
+  const both = n => { const L = ['', `WINS >HALF OF SLATES IN BOTH MODES: ${B.length} rules${B.length > n ? ', top '+n : ''}`];
+    if(BL) L.push(`List holdout: E ${p0(BL.entries.roi)} vs ${p0(BL.entries.def)}, M ${p0(BL.max.roi)} vs ${p0(BL.max.def)}, chosen on ${BL.adopted}/${BL.slates} => ${BL.wins ? 'BEATS current in both' : 'does NOT beat current in both'}`);
+    B.slice(0, n).forEach((x, i)=>L.push(`${i+1}. ${ln(rt(x.c.rule), x.a, x.b)}${hot(SV.pairHoldout(F0, x.c))}`)); return L; };
+  // split checks: current + head-to-head + flagged rules only (flagged first if it has to be cut)
+  let lean = 0; // 1: split checks drop "without best"; 2: split checks also drop the head-to-head rules (current + flagged only)
+  const one = (s, cur) => `${p0(s.roi)}${lean ? '' : ' w/o '+p0(s.trim)}${!cur && s.slatesOf ? ' '+s.slatesBeat+'/'+s.slatesOf : ''}`;
+  const split = (S, keys, nameOf, title, maxFlag) => { if(!S) return []; const fl = x => ` FLAG (${x.flags.map(f=>'wins '+nameOf(f.wins)+', loses '+nameOf(f.loses)+' '+(f.mode==='max' ? 'M' : 'E')).join('; ')})`;
+    const pickR = S.rules.filter(x=>x.cur || (x.h2h && lean < 2)), flagged = S.rules.filter(x=>!x.cur && !x.h2h && x.flags.length);
+    const L = ['', title];
+    for(const x of [...pickR, ...flagged.slice(0, maxFlag)]){
+      L.push(`${x.cur ? 'Current' : rt(x.c.rule)}${x.flags.length ? fl(x) : ''}: ${['entries','max'].map(mode=>(mode==='max' ? 'M ' : 'E ')+keys.map(k=>nameOf(k)+' '+one(x[mode][k], x.cur)).join(', ')).join(' | ')}`); }
+    const nf = S.rules.filter(x=>x.flags.length).length;
+    if(lean > 1 && S.rules.some(x=>x.h2h)) L.push('(head-to-head rules left out here to fit; see Copy full results)');
+    L.push(nf ? `${nf} of ${S.rules.length} checked rules flagged${flagged.length > maxFlag ? ` (${flagged.length - maxFlag} not shown)` : ''}` : 'No rule flagged');
+    return L; };
+  const Si = SV.siteSplit(F0, 3), Sz = SV.sizeSplit(F0, 3);
+  const sizeAb = g => g==='single' ? 'SE' : g==='small' ? 'Small' : 'Large';
+  const siteL = mf => split(Si, Si ? Si.sites : [], st=>st, Si ? `DK vs FD (${Si.sites.map(st=>st+' '+Si.slates[st]+' sl').join(', ')}; flag = wins one site, clearly loses other)` : '', mf);
+  const sizeL = mf => !Sz || Sz.groups.length < 2 ? [] : split(Sz, Sz.groups, sizeAb, `BY CONTEST SIZE (SE / Small <5,000 / Large 5,000+; E ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.entries[g].slates+' sl'+(Sz.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.max[g].slates+' sl'+(Sz.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
+  let t = '';
+  for(const [n, mf, ln2] of [[10, 5, 0], [10, 2, 0], [10, 2, 1], [7, 1, 1], [5, 0, 1], [3, 0, 1], [5, 1, 2], [3, 0, 2]]){ lean = ln2;
+    t = [...head, ...both(n), ...siteL(mf), ...sizeL(mf)].join('\n'); if(t.length <= SHORT_MAX) return t; }
+  return t.length > SHORT_MAX ? t.slice(0, SHORT_MAX - 40) + '\n[cut to fit; use Copy full results]' : t;
 }
 function exportMode(F){
   const {items, fmt, src, site, sport} = SVF, cur = SV.stats(F.cur, F.cur.agg), L = [];
