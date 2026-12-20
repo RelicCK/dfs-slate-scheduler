@@ -22,6 +22,7 @@ NTFY_BASE (default https://ntfy.sh). Run with --dry-run to print what would be s
 import base64
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -88,7 +89,15 @@ def gh(path, method='GET', body=None):
 
 
 def read(repo, path):
-    j = gh(f'/repos/{repo}/contents/{path}')
+    for i in range(4):
+        try:
+            j = gh(f'/repos/{repo}/contents/{path}')
+            break
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and i < 3:
+                time.sleep(3 * (i + 1))
+                continue
+            raise
     if not j:
         return None, None
     return json.loads(base64.b64decode(j.get('content') or '').decode() or 'null'), j.get('sha')
@@ -175,13 +184,23 @@ def main():
             'content': base64.b64encode(json.dumps(new_state, separators=(',', ':')).encode()).decode()}
     if sha:
         body['sha'] = sha
-    for i in range(3):
+    # The page commits entries files and settings to this repo several times a second while you upload, and
+    # GitHub then refuses a contents write with 409 "is at <sha> but expected <sha>" (the branch moved). So keep
+    # retrying with a growing pause, reading the file's sha again each time.
+    for i in range(8):
         try:
             gh(f'/repos/{repo}/contents/{STATE_PATH}', method='PUT', body=body)
             break
         except urllib.error.HTTPError as e:
-            if e.code in (409, 422) and i < 2:  # written in between: take the new sha and write again
-                _, body['sha'] = read(repo, STATE_PATH)
+            print(f'saving {STATE_PATH} failed (GitHub {e.code}), try {i + 1} of 8', file=sys.stderr)
+            if e.code in (409, 422, 500, 502, 503, 504) and i < 7:
+                time.sleep(2 + 3 * i + random.random() * 2)
+                try:
+                    _, cur = read(repo, STATE_PATH)
+                    if cur:
+                        body['sha'] = cur
+                except Exception:
+                    pass
                 continue
             raise
     return 1 if errors else 0

@@ -1164,15 +1164,27 @@ async function scheduleAlerts(auto, test){
   for(const [k,v] of Object.entries(sched)) if(v.sendAt < now - 86400e3) delete sched[k];
   for(const [k,v] of Object.entries(sent)) if(v < now - 4*86400e3) delete sent[k];
   LS.set('sched', sched); LS.set('sent3', sent);
-  // hand the whole plan to the relay (skipped when nothing changed; refreshed every 6 hours)
+  // Hand the whole plan to the relay. It's merged with the plan already in the repo first: another device may
+  // know slates this one doesn't have yet, and its alerts for locks unknown here are kept (unless this device
+  // changed its slates after that plan was written, e.g. removed one: then those alerts are cancelled).
+  // Skipped when the repo already holds exactly this plan, unless you pressed Schedule alerts or Send test.
+  let remote = null; try{ remote = await SettingsSync.pull(GH_ALERTS); }catch(e){}
+  const rv = remote && remote.value && remote.value.topic===topic ? remote.value : null;
+  const mine = new Set(alerts.map(a=>a.lock));
+  for(const a of (rv && rv.alerts || [])){
+    if(mine.has(a.lock) || !(a.lock > now)) continue;
+    mine.add(a.lock);
+    if(remote.at >= LS.get('changedAt',0) || a.cancel) alerts.push(a);
+    else alerts.push({lock:a.lock, seq:a.seq, sig:'cancel', cancel:true});
+  }
   const plan = {topic, alerts: alerts.sort((a,b)=>a.lock-b.lock)};
   if(test) plan.test = test;
-  const psig = hkey(JSON.stringify(plan));
-  if(test || psig !== LS.get('relaySig','') || now - LS.get('relayAt',0) > 6*3600e3){
+  const same = rv && hkey(JSON.stringify(rv.alerts||[])) === hkey(JSON.stringify(plan.alerts));
+  if(test || !auto || !same){
     let ok = false; try{ ok = await SettingsSync.push(GH_ALERTS, plan, Date.now()); }catch(e){}
     if(!ok){ relayStatus('saving alerts to your History repo failed (check the token on Dupe Checker > History); will try again.', true);
-      LS.set('relaySig',''); log('Alerts: saving to the History repo failed.'); return false; }
-    LS.set('relaySig', psig); LS.set('relayAt', now); checkRelay(now);
+      log('Alerts: saving to the History repo failed.'); return false; }
+    checkRelay(now);
   }
   if(n || moved || cancelled) pushSync(); // tell your other devices what's scheduled
   if(auto && !n && !moved && !cancelled) return true;
