@@ -78,6 +78,30 @@ function prepareContest(stdText, fileName, rec){
   return {id: rec.id, name: rec.name, fee, free, entries: (rec.entries||[]).length, std, A, my, descEx, mine, maxN: maxEntries(std), format: std.format};
 }
 
+/* A prepared contest cut down to what scoring lineups needs: field size, payout table, sorted points, player results and
+   each distinct field lineup's points + copies. The full one keeps every field entry with its whole lineup (a 100k-entry
+   GPP is hundreds of MB of objects); holding dozens of those ran iPhone Safari out of memory and it reloaded the page
+   mid-load (Savant backtest, Dec 20). Works with lineupPoints / slotsPoints / playedOf / sizeOf / scoreRows, not with the
+   SaberSim dupe study (it reads every field lineup). */
+// 53-bit string hash (cyrb53): two different field lineups sharing one is about a 1 in 10^8 chance in a 100k-entry contest
+function hash53(str){ let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for(let i=0;i<str.length;i++){ const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1>>>16), 2246822507) ^ Math.imul(h2 ^ (h2>>>13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2>>>16), 2246822507) ^ Math.imul(h1 ^ (h1>>>13), 3266489909);
+  return 4294967296*(2097151 & h2) + (h1>>>0); }
+function slimContest(C){
+  const mine = C.mine && C.mine.size ? C.mine : null, n = C.A.groups.size, at = new Map();
+  const pts = new Float64Array(n), cnt = new Int32Array(n), oth = new Int32Array(n); let i = 0;
+  for(const [k, g] of C.A.groups){ let other = g.count;
+    if(mine){ other = 0; for(const e of g.entries) if(!mine.has(String(e.id))) other++; }
+    at.set(hash53(k), i); pts[i] = g.points===null ? NaN : g.points; cnt[i] = g.count; oth[i] = other; i++; }
+  // lineup key -> {points, count, other}; keys stored as 53-bit hashes (the key strings were most of what was left)
+  const groups = {size: n, get(k){ const j = at.get(hash53(k)); return j===undefined ? undefined : {points: isNaN(pts[j]) ? null : pts[j], count: cnt[j], other: oth[j]}; }};
+  return {id: C.id, name: C.name, fee: C.fee, free: C.free, entries: C.entries, maxN: C.maxN, format: C.format, mine: C.mine, descEx: C.descEx,
+    my: C.my.map(e=>({id: e.id, key: e.key, points: e.points})),
+    std: {signature: C.std.signature, format: C.std.format, players: (C.std.players||[]).map(p=>({name: p.name})), entries: {length: C.std.entries.length}},
+    A: {groups, results: C.A.results, table: C.A.table, desc: C.A.desc}, slim: true};
+}
 // points of a pool lineup in a contest, from the standings' player results
 function lineupPoints(row, slate, C){
   const pool = slate.pool, names = slate.ent.idName; let pts = 0, missing = 0;
@@ -102,7 +126,7 @@ function slotsPoints(slots, C){
 }
 // other entries in the field with exactly this lineup (your own entries in the contest don't count: Picker and set
 // lineups take their place)
-function fieldCopies(g, C){ if(!C.mine || !C.mine.size) return g.count; let k = 0; for(const e of g.entries) if(!C.mine.has(String(e.id))) k++; return k; }
+function fieldCopies(g, C){ if(g.other!=null) return g.other; if(!C.mine || !C.mine.size) return g.count; let k = 0; for(const e of g.entries) if(!C.mine.has(String(e.id))) k++; return k; }
 
 /* A Sim Savant set (DraftKings upload file filled by Sim Savant): its lineups for this contest, scored like
    Picker lineups (each takes the place of one of your entries). Player names from the set's own player list,
@@ -580,6 +604,6 @@ const sbComboOf = id => { const p = id.split('|'), s = p.pop(), lim = p.pop(), p
 
 /* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
 const DUPE_CAPS = [20, 10, 5, 3, 2, 1];
-const api = {SB_PER_K, SB_BREAK_K, SB_BETAS, SB_PRED_BASE, sbPoolPairs, sbFieldPreds, sbPairAcc, sbPairCheck, sbColumns, SB_SAL_TOP, sbContestCols, sbPatterns, sbLineupRows, sbPctl, SB_LOW, SB_GROUPS, sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {SB_PER_K, SB_BREAK_K, SB_BETAS, SB_PRED_BASE, sbPoolPairs, sbFieldPreds, sbPairAcc, sbPairCheck, sbColumns, SB_SAL_TOP, sbContestCols, sbPatterns, sbLineupRows, sbPctl, SB_LOW, SB_GROUPS, sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, slimContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

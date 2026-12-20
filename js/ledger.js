@@ -933,12 +933,23 @@ function skipContest(key, cid, on=true){ const L = load(), r = L.slates[key]; if
   r.contests[cid] = {...r.contests[cid], skip: on ? Date.now() : 0}; r.updatedAt = Date.now(); save(L); }
 function removeSlate(key){ const L = load(); delete L.slates[key]; L.deleted[key] = Date.now(); save(L); }
 
+/* Files downloaded from the sync repo stay in this browser's Cache Storage, so a backtest reads saved slates locally
+   instead of downloading every pool and standings file again each visit. Files are named by their content hash, so a
+   cached copy is never out of date. Best effort: no Cache Storage, full storage or a bad copy = download as before. */
+const FILE_CACHE = 'dfsLedgerFiles', fileUrl = h => '/ledger-file-cache/'+h;
+async function cacheGet(h){ try{ if(!root.caches) return null; const r = await (await root.caches.open(FILE_CACHE)).match(fileUrl(h)); return r ? new Uint8Array(await r.arrayBuffer()) : null; }catch(e){ return null; } }
+async function cachePut(h, gzBytes){ try{ if(root.caches) await (await root.caches.open(FILE_CACHE)).put(fileUrl(h), new Response(gzBytes)); }catch(e){} }
+async function cacheDel(h){ try{ if(root.caches) await (await root.caches.open(FILE_CACHE)).delete(fileUrl(h)); }catch(e){} }
 async function fileBytes(f){
   const local = await idbGet(f.hash).catch(()=>null);
   if(local) return ungz(local.gz);
+  const hit = await cacheGet(f.hash);
+  if(hit){ try{ return await ungz(hit); }catch(e){ await cacheDel(f.hash); } }
   const c = syncCfg(); if(!c) throw new Error('That file is on your other device. Turn on sync to fetch it.');
   const r = await gh(contentsPath(c.repo, `ledger/files/${f.hash}.gz`), {raw:true});
-  return ungz(new Uint8Array(await r.arrayBuffer()));
+  const gzBytes = new Uint8Array(await r.arrayBuffer()), bytes = await ungz(gzBytes);
+  cachePut(f.hash, gzBytes); // not awaited: the backtest doesn't wait on the write
+  return bytes;
 }
 async function download(f){
   const bytes = await fileBytes(f);
