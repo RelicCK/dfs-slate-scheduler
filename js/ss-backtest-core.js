@@ -54,14 +54,20 @@ const H2H = [{...CURRENT, cap:'none', cpt:'share+10'}, {...CURRENT, cpt:'share+1
 let SPORT = '', SPORT_RAW = '', CL = '', FMT = '';
 function setSport(sp, fmt){
   SPORT = SS.sdSet(sp); SPORT_RAW = String(sp||'').toUpperCase(); FMT = fmt==='classic' ? 'classic' : fmt==='showdown' ? 'showdown' : ''; CL = FMT==='classic' ? SS.clSet(sp) : '';
-  const d = SS.clDefaults(CL); delete CURRENT.g5; delete CURRENT.g24;
+  const d = SS.clDefaults(CL); delete CURRENT.g5; delete CURRENT.g24; delete CURRENT.per; delete CURRENT.g5p;
   Object.assign(CURRENT, BASE, CL ? {uniques: d.uniques, order: d.repick > 0 ? 'p90 '+d.repick : 'savant'} : {});
+  // NFL classic (Dec 20, person chose): each player also held to his pool share x clPer on every slate (5+ games too)
+  if(CL && d.clPer > 0) CURRENT.per = d.clPer;
   // classic (Dec 19, person chose): 5+ game slates use the friend's flat cap = 2x the top player's pool share (the page's
   // bigMult rule), Savant order, 1 different; under 5 games the sport's own rule
   if(FMT==='classic' && SS.DEFAULTS.bigMult > 0) CURRENT.g5 = 'top1*'+SS.DEFAULTS.bigMult;
+  // + every sport (Dec 20, person said yes): 5+ game slates also cap each player at his pool share x bigPer (g5p)
+  if(CURRENT.g5 && SS.DEFAULTS.bigPer > 0) CURRENT.g5p = SS.DEFAULTS.bigPer;
 }
 // the classic rule before Dec 19 (the sport's own rule on every slate, no 5+ game rule): the current rule without g5
-const OLD = () => { const r = {...CURRENT}; delete r.g5; delete r.g24; return r; };
+const OLD = () => { const r = {...CURRENT}; delete r.g5; delete r.g24; delete r.g5p; return r; };
+/* rule r without the per-player pool share limits (classic before Dec 20: flat caps only; NFL also on 1-4 games) */
+const noPer = r => { const x = {...r}; delete x.per; delete x.g5p; return x; };
 /* Head-to-head rules: showdown = H2H (NBA: the old share x1.5); classic = H2H_CL (hard 30% cap; NHL also the old
    top 3 avg flat cap rule). */
 /* NFL showdown (Dec 17, 20-slate run): current x1.5 vs per-player cushion caps (pool share +10 / +20), captain cap as current. */
@@ -88,7 +94,11 @@ const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2,
    hard 50% cap for every player on every slate (no 5+ game rule), the grid's "hard 50%" that beat current on 17/23
    (entries) and 15/23 (max) slates but had only run in the big list, so it gets the per-rule holdout here. (PR 189 had
    it on Savant order + 1 different by mistake.) Defaults unchanged. */
-const H2H_CL = () => CL==='NBA' ? [{...BASE, cap:'hard 30'}, {...CURRENT, cap:'top3'}]
+/* NFL classic (Dec 20, person chose pool share x2 per player on top of the flat caps): head-to-head = hard 30% and the
+   flat caps alone (the rule before, no per-player limit). */
+/* + every sport (Dec 20): the 5+ game rule without the per-player x2 limit (flat cap only), for its holdout. */
+const H2H_CL = () => [...H2H_CL0(), ...(CURRENT.g5p || CURRENT.per ? [noPer(CURRENT)] : [])];
+const H2H_CL0 = () => CURRENT.per ? [{...BASE, cap:'hard 30'}] : CL==='NBA' ? [{...BASE, cap:'hard 30'}, {...CURRENT, cap:'top3'}]
   : CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}, ...(CL==='NHL' ? [{...CURRENT, cap:'none'}] : [])] : [{...BASE, cap:'hard 30'}];
 /* Friend's 250-slate study (Dec 19, person asked): showdown = a hard 30% cap as captain AND a separate hard 30% cap in
    flex (not 30% of the combined total), every sport; classic = on slates with 5+ games a flat cap of 2x the pool
@@ -99,7 +109,7 @@ const BUDDY_SD = [{...BASE, cap:'flex 30', cpt:'hard 30'}];
    1.5x the top player's pool share, hard 40% and hard 50% on 2-4 game slates (g24; Savant order, 1 different). */
 /* Since Dec 19 the 5+ game rule IS the current classic rule, so the head-to-head keeps the old rule (no 5+ game rule) and
    the per-player share x2 version against it. */
-const BUDDY_CL = () => [OLD(), {...OLD(), g5:'share*2'}, ...['top1*1.5', 'hard 40', 'hard 50'].map(c=>({...OLD(), g5:'top1*2', g24:c}))];
+const BUDDY_CL = () => [OLD(), {...OLD(), g5:'share*2'}, ...['top1*1.5', 'hard 40', 'hard 50'].map(c=>({...OLD(), g5:'top1*2', ...(CURRENT.g5p ? {g5p: CURRENT.g5p} : {}), g24:c}))];
 const h2h = () => FMT==='classic' ? [...H2H_CL(), ...BUDDY_CL()] : [...(SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H), ...BUDDY_SD];
 // What the head-to-head compares against (heading + copied text)
 const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', the old rule (no 5+ game rule: the sport\'s own classic rule on every slate), 5+ game slates at each player\'s share x2, and 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
@@ -147,7 +157,7 @@ function grid(lists, fmt){
   return out;
 }
 const gridCount = (lists, fmt) => KNOBS.reduce((n,k)=>n*((fmt==='classic' && k==='cpt') ? 1 : (lists[k]||[1]).length), 1);
-const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen', r.pool||'default'].join('/') + (r.g5 ? '/g5:'+r.g5 : '') + (r.g24 ? '/g24:'+r.g24 : '');
+const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen', r.pool||'default'].join('/') + (r.g5 ? '/g5:'+r.g5 : '') + (r.g24 ? '/g24:'+r.g24 : '') + (r.per ? '/per:'+r.per : '') + (r.g5 && r.g5p ? '/g5p:'+r.g5p : '');
 const isCurrent = r => ruleId(r)===ruleId(CURRENT);
 /* plain words: "hard 40, captain hard 25, 2 different, top 10%, pair 50%, chalk 10%" (only what differs from current
    except the cap, which is always named) */
@@ -163,8 +173,10 @@ function ruleText(r, fmt){
   else if((r.order||'savant')==='savant' && CURRENT.order!=='savant') p.push('Savant Score order (no P90 re-pick)');
   if(r.fill==='stop') p.push('caps never loosen (may fill fewer)');
   if(r.pool==='zero') p.push('MIN SALARY 0 pool');
+  if(fmt==='classic' && r.cap==='current' && (r.per||0)!==(CURRENT.per||0)) p.push(r.per ? 'each player also max pool share x'+r.per : 'no per-player pool share limit (flat cap only)');
+  if(r.g5 && r.g5===CURRENT.g5 && (r.g5p||0)!==(CURRENT.g5p||0) && !r.g5p) p.push('5+ games: flat cap only (no per-player pool share x'+CURRENT.g5p+')');
   if(r.g24) return 'on 5+ game slates '+capText(r.g5, fmt)+', on 2-4 game slates '+capText(r.g24, fmt)+' (both Savant order, 1 different); 1 game '+p.join(', ');
-  if(r.g5) return 'on 5+ game slates '+capText(r.g5, fmt)+' (Savant order, 1 different); under 5 games '+p.join(', ');
+  if(r.g5) return 'on 5+ game slates '+capText(r.g5, fmt)+(r.g5p ? ' + each player max pool share x'+r.g5p : '')+' (Savant order, 1 different); under 5 games '+p.join(', ');
   if(fmt==='classic' && CURRENT.g5 && r.cap==='current') return p.join(', ')+' on every slate (no 5+ game rule)';
   return p.join(', ');
 }
@@ -173,7 +185,7 @@ function capText(s, fmt){ const c = parseCap(s)||{k:s};
     : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? (c.flex ? 'hard '+c.a+'% in flex' : 'hard '+c.a+'%') : c.k==='top' ? (c.n===1 ? 'flat cap = top player\'s pool share' : 'flat cap = top '+c.n+' avg')+(c.a!==1 ? ' x'+c.a : '')+(c.b ? ' +'+c.b : '') : c.k==='none' ? 'no player cap' : s; }
 
 function curClText(){ if(!CL) return 'flat cap = top 3 avg'; const d = SS.clDefaults(CL);
-  return (d.noPlayerCap ? 'no player cap' : d.clShare ? 'each player\'s pool share +'+d.clTol : d.clHard > 0 ? 'hard '+d.clHard+'%' : 'flat cap = top 3 avg')+(d.uniques!==1 ? ', '+d.uniques+' players different' : '')+(d.repick > 0 ? ', top '+d.repick+' re-picked by P90' : '')+' ('+CL+' rule)'; }
+  return (d.noPlayerCap ? 'no player cap' : d.clShare ? 'each player\'s pool share +'+d.clTol : d.clHard > 0 ? 'hard '+d.clHard+'%' : 'flat cap = top 3 avg')+(d.clPer > 0 && !d.noPlayerCap && !d.clShare ? ' + each player max pool share x'+d.clPer : '')+(d.uniques!==1 ? ', '+d.uniques+' players different' : '')+(d.repick > 0 ? ', top '+d.repick+' re-picked by P90' : '')+' ('+CL+' rule)'; }
 function curSdText(){ const d = SS.sdDefaults(SPORT);
   return (d.noPlayerCap ? 'no player cap' : 'pool share x'+d.mult+(d.tol ? ' +'+d.tol : ''))+(d.cptCap==='share' ? ', each captain\'s captain share +'+d.cptTol : '')+' (current'+(SPORT ? ' '+SPORT : '')+')'; }
 
@@ -280,12 +292,15 @@ function limitFn(S, c, N, forCpt, mcPct){
 /* Pick N lineups under rule r. Returns {picks:[pool rows], short, maxRank} */
 function pick(S0, r, N){
   // classic "5+ games" rule: slates with 5+ games use the g5 cap (Savant order, 1 different), others the rest of the rule
-  if(r.g5 && (S0.games||0) >= 5) r = {...BASE, cap: r.g5};
+  // per-player pool share x per (NFL classic, Dec 20): only with the current cap, kept on the 5+ / 2-4 game caps too
+  let per = r.cap==='current' && r.per > 0 ? r.per : 0;
+  if(r.g5 && (S0.games||0) >= 5){ per = r.g5p > 0 ? r.g5p : 0; r = {...BASE, cap: r.g5}; }
   else if(r.g24 && (S0.games||0) >= 2 && S0.games <= 4) r = {...BASE, cap: r.g24};
   N = Math.max(0, Math.floor(N||0)); const S = view(S0, r.order) || S0;
   const capC = parseCap(r.cap) || {k:'current'}, cptC = r.cpt==='same' ? capC : (parseCap(r.cpt) || {k:'none'});
   const flexOnly = !!capC.flex && S.sd; // count flex slots only (the captain has its own cap)
-  const lim = limitFn(S, capC, N, false, r.minCap), clim = S.sd ? limitFn(S, cptC, N, true, r.minCap) : null;
+  const lim0 = limitFn(S, capC, N, false, r.minCap), clim = S.sd ? limitFn(S, cptC, N, true, r.minCap) : null;
+  const lim = per && !S.sd ? (i, x) => Math.min(lim0(i, x), SS.capCount(N, S.share[i], x, false, SS.DEFAULTS.minCap/100, per)) : lim0;
   const D = r.depth > 0 && r.depth < 100 ? r.depth : 100;
   const sched = SS.schedule(D, !S.sd); // showdown: loosen before digging; classic: dig to 2.5 x depth first
   // "stop": the caps never loosen; the walk goes through the whole pool once and may end short (friend's study)
@@ -475,7 +490,9 @@ function rank(F, method){
   return F.cands.map(c=>{ const st = stats(c, curAgg); return {c, st, score: BC.scoreOf(st, method)}; }).sort((a,b)=>b.score-a.score || simpler(a.c.rule)-simpler(b.c.rule));
 }
 // ties go to the rule closest to the current one
-const simpler = r => KNOBS.filter(k=>r[k]!==CURRENT[k]).length + ((r.g5||'')!==(CURRENT.g5||'') ? 1 : 0) + ((r.g24||'')!==(CURRENT.g24||'') ? 1 : 0);
+/* per-player pool share limit differs from current (g5p only counts when both rules have a 5+ game rule) */
+const perDiff = r => (r.per||0)!==(CURRENT.per||0) || (!!r.g5 && !!CURRENT.g5 && (r.g5p||0)!==(CURRENT.g5p||0));
+const simpler = r => KNOBS.filter(k=>r[k]!==CURRENT[k]).length + ((r.g5||'')!==(CURRENT.g5||'') ? 1 : 0) + (perDiff(r) ? 1 : 0) + ((r.g24||'')!==(CURRENT.g24||'') ? 1 : 0);
 /* Holdout (leave one slate out) of choosing the top rule by a method: per-slate ROI of those choices vs the current rule. */
 function holdout(F, method){ return F.cur ? BC.holdout(F.cands, F.cur.agg, method, c=>simpler(c.rule), true) : null; }
 /* Verdict for one method: switch only if the top rule beats the current rule on more than half of slates AND its holdout
@@ -492,6 +509,7 @@ function oneAtATime(F){
   const curAgg = F.cur ? F.cur.agg : null, out = [];
   for(const c of F.cands){ const diff = KNOBS.filter(k=>c.rule[k]!==CURRENT[k]);
     if((c.rule.g5||'')!==(CURRENT.g5||'') || (c.rule.g24||'')!==(CURRENT.g24||'')) diff.push('games'); // classic rule by game count
+    if(perDiff(c.rule)) diff.push('per'); // NFL classic per-player pool share x2 on/off
     if(diff.length > 1) continue;
     out.push({knob: diff[0] || '', c, st: stats(c, curAgg)}); }
   return out.sort((a,b)=>KNOBS.indexOf(a.knob)-KNOBS.indexOf(b.knob) || (b.st.roi||0)-(a.st.roi||0));
