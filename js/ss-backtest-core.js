@@ -80,8 +80,10 @@ const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2,
    gets its current rule (no cap, 2 different, P90 500) with the hard 30% cap on top. */
 /* NBA classic (Dec 18, 36-slate run, person said sure): also each player's own pool share +5 (per-player cap), which beat
    current on 19/36 (entries) and 20/36 (max) slates and won the holdout. Tracked to recheck at ~50 slates. */
-const H2H_CL = () => CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}]
-  : SPORT_RAW==='NBA' ? [{...BASE, cap:'hard 30'}, {...BASE, cap:'share+5'}] : [{...BASE, cap:'hard 30'}];
+/* NBA classic (Dec 20, 43-slate run, person said yes): share +5 IS the current rule now (1-4 game slates + unknown), so
+   the head-to-head has the old rule instead: top 3 avg flat cap under 5 games (5+ game slates still 2x the top share). */
+const H2H_CL = () => CL==='NBA' ? [{...BASE, cap:'hard 30'}, {...CURRENT, cap:'top3'}]
+  : CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}] : [{...BASE, cap:'hard 30'}];
 /* Friend's 250-slate study (Dec 19, person asked): showdown = a hard 30% cap as captain AND a separate hard 30% cap in
    flex (not 30% of the combined total), every sport; classic = on slates with 5+ games a flat cap of 2x the pool
    (friend's "2x pool exposure" = 2 x the most-exposed player's pool share; the per-player share x2 version runs too),
@@ -95,7 +97,7 @@ const BUDDY_CL = () => [OLD(), {...OLD(), g5:'share*2'}, ...['top1*1.5', 'hard 4
 const h2h = () => FMT==='classic' ? [...H2H_CL(), ...BUDDY_CL()] : [...(SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H), ...BUDDY_SD];
 // What the head-to-head compares against (heading + copied text)
 const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', the old rule (no 5+ game rule: the sport\'s own classic rule on every slate), 5+ game slates at each player\'s share x2, and 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
-const h2hLabel0 = () => FMT==='classic' ? (CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, and the '+CL+' rule + hard 30% cap' : SPORT_RAW==='NBA' ? "hard 30% cap for every player and each player's pool share +5" : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5), the old rule + top 500 by P90, and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both), and current + top 500 by P90' : 'captain share +10';
+const h2hLabel0 = () => FMT==='classic' ? (CL==='NBA' ? 'hard 30% cap for every player and the old rule (top 3 avg flat cap under 5 games)' : CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, and the '+CL+' rule + hard 30% cap' : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5), the old rule + top 500 by P90, and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both), and current + top 500 by P90' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
@@ -165,7 +167,7 @@ function capText(s, fmt){ const c = parseCap(s)||{k:s};
     : c.k==='field' ? 'field own x'+c.a : c.k==='hard' ? (c.flex ? 'hard '+c.a+'% in flex' : 'hard '+c.a+'%') : c.k==='top' ? (c.n===1 ? 'flat cap = top player\'s pool share' : 'flat cap = top '+c.n+' avg')+(c.a!==1 ? ' x'+c.a : '')+(c.b ? ' +'+c.b : '') : c.k==='none' ? 'no player cap' : s; }
 
 function curClText(){ if(!CL) return 'flat cap = top 3 avg'; const d = SS.clDefaults(CL);
-  return (d.noPlayerCap ? 'no player cap' : 'flat cap = top 3 avg')+(d.uniques!==1 ? ', '+d.uniques+' players different' : '')+(d.repick > 0 ? ', top '+d.repick+' re-picked by P90' : '')+' ('+CL+' rule)'; }
+  return (d.noPlayerCap ? 'no player cap' : d.clShare ? 'each player\'s pool share +'+d.clTol : 'flat cap = top 3 avg')+(d.uniques!==1 ? ', '+d.uniques+' players different' : '')+(d.repick > 0 ? ', top '+d.repick+' re-picked by P90' : '')+' ('+CL+' rule)'; }
 function curSdText(){ const d = SS.sdDefaults(SPORT);
   return (d.noPlayerCap ? 'no player cap' : 'pool share x'+d.mult+(d.tol ? ' +'+d.tol : ''))+(d.cptCap==='share' ? ', each captain\'s captain share +'+d.cptTol : '')+' (current'+(SPORT ? ' '+SPORT : '')+')'; }
 
@@ -247,7 +249,10 @@ function limitFn(S, c, N, forCpt, mcPct){
   const flat = pct => Math.max(1, Math.round(N*pct/100 - 1e-9));
   if(c.k==='none') return () => Infinity;
   if(c.k==='hard') return (i, x) => flat(c.a + x);
-  if(c.k==='current' && S.classic) return SS.clDefaults(CL).noPlayerCap ? () => Infinity : (i, x) => flat(S.top3 + x);
+  if(c.k==='current' && S.classic){ const d = SS.clDefaults(CL);
+    if(d.noPlayerCap) return () => Infinity;
+    if(d.clShare) return (i, x) => SS.capCount(N, sh[i], d.clTol + x, false, SS.DEFAULTS.minCap/100); // NBA (Dec 20): share +5
+    return (i, x) => flat(S.top3 + x); }
   if(c.k==='top'){ const v = S.topAvg(c.n)*c.a + (c.b||0); return (i, x) => flat(v + x); }
   if(c.k==='current'){ const d = SS.sdDefaults(SPORT); // the page's showdown rule for this sport
     if(forCpt && d.cptCap==='share') return (i, x) => SS.capCount(N, sh[i], d.cptTol + x, false, mc);
