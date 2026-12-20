@@ -93,7 +93,34 @@ function setKind(name){
 
 // ---------- pure helpers (also used by tests) ----------
 const empty = () => ({slates:{}, deleted:{}, files:{}});
-function norm(L){ L = L || {}; return {slates: L.slates||{}, deleted: L.deleted||{}, files: L.files||{}}; }
+const norm0 = L => { L = L || {}; return {slates: L.slates||{}, deleted: L.deleted||{}, files: L.files||{}}; };
+function norm(L){ return repair(norm0(L)); }
+/* One-off data fixes, applied whenever the ledger is read or merged, so a device or synced copy that still has the bad
+   data is fixed too (deterministic: the same input always gives the same output, and fixed data passes unchanged).
+   2026-12-04: the KC@LAR showdown files (post-lock entries export, Sim Savant pool, projections, Coverage, rec dupes and
+   Weighted sets) and 7 KC@LAR contests were saved onto the 2026-11-26 KC@BUF slate. KC@LAR has its own slate with
+   those 6 paid contests and newer copies of the files, so they leave KC@BUF; the free contest that only came with that
+   entries file moves to KC@LAR. Files are matched by hash, so a KC@BUF file added later is never touched. */
+const FIXES = [{from:'2026-11-26|DK|NFL|KC@BUF', to:'2026-12-03|DK|NFL|KC@LAR',
+  contests:['198415826','198416483','198416491','198416501','198416510','198416511','198416512'],
+  files:{entries:'33544f92b1b5ff292c533dd30e70d4b7', proj:'68b6a6314a5f1664779ff12255039240', pool:'299ce4f71ad7d44938cae5e37a10245c',
+    ss_rec:'b914797d56177254965cef2fe23e4bc2', ss_cov:'a419630645b86710277b0f55f43b9c1b', ss_w1c:'bcf1403964ebeb1e3bde24db68a9b280',
+    ss_w1m:'a0b878216a35af6ad39ac287d48eb469', ss_w1s:'cd4a737e931c82728c132ddd0af92a48'}}];
+function repair(L){
+  let slates = L.slates;
+  const edit = k => { if(slates===L.slates) slates = {...slates}; const r = slates[k]; return slates[k] = {...r, files: {...(r.files||{})}, contests: {...(r.contests||{})}}; };
+  for(const f of FIXES){
+    const a = slates[f.from]; if(!a) continue;
+    const bad = f.contests.filter(id=>(a.contests||{})[id]), badF = Object.keys(f.files).filter(k=>((a.files||{})[k]||{}).hash===f.files[k]);
+    if(!bad.length && !badF.length) continue;
+    const src = edit(f.from), to = slates[f.to] && !L.deleted[f.to] ? slates[f.to] : null;
+    const move = to ? bad.filter(id=>!(to.contests||{})[id]) : [];
+    if(move.length){ const dst = edit(f.to); for(const id of move) dst.contests[id] = src.contests[id]; }
+    for(const id of bad) delete src.contests[id];
+    for(const k of badF) delete src.files[k];
+  }
+  return slates===L.slates ? L : {...L, slates};
+}
 const newer = (a, b) => !a ? b : !b ? a : ((b.at||0) > (a.at||0) ? b : a);
 function mergeContest(a, b){
   if(!a) return b; if(!b) return a;
@@ -123,7 +150,7 @@ function merge(x, y){
 }
 // a result added after a delete brings the slate back
 function lastTouch(r, t){ return Object.values(r.contests||{}).some(c=>(c.result && c.result.at > t) || (c.skip||0) > t); }
-const canon = L => { L = norm(L); const sort = o => o && typeof o==='object' && !Array.isArray(o) ? Object.keys(o).sort().reduce((m,k)=>(m[k]=sort(o[k]),m),{}) : Array.isArray(o) ? o.map(sort) : o; return JSON.stringify(sort(L)); };
+const canon = L => { L = norm0(L); const sort = o => o && typeof o==='object' && !Array.isArray(o) ? Object.keys(o).sort().reduce((m,k)=>(m[k]=sort(o[k]),m),{}) : Array.isArray(o) ? o.map(sort) : o; return JSON.stringify(sort(L)); };
 
 /* Slate facts from the entries file text (DraftKings "Game Info" like "CAR@TB 11/30/2026 01:00PM ET"),
    the FanDuel file name date, and the pool file name. */
@@ -1207,6 +1234,6 @@ if(hasDOM){
 }
 
 const api = {isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
-  slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load};
+  slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load, repair: L=>repair(norm0(L)), FIXES};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
