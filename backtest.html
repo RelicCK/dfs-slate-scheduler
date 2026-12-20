@@ -211,11 +211,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=31"></script>
+<script src="js/ledger.js?v=32"></script>
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=35"></script>
 <script src="js/ss-score-core.js?v=14"></script>
-<script src="js/ss-backtest-core.js?v=26"></script>
+<script src="js/ss-backtest-core.js?v=27"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1128,7 +1128,7 @@ function svSlates(){
     const f = r.files||{}, pool = src==='sv' || src==='both' ? f.sv_pool : src==='sv0' ? f.sv_pool0 : f.pool, res = Object.values(r.contests||{}).filter(c=>c.result);
     // "both": a 3+ game slate only needs the default pool (min salary 0 is only exported on 1-2 game slates), so it still
     // counts, with its default pool standing in for min salary 0 (left out of the min salary 0 vs default comparison)
-    if(!pool || !f.entries || !res.length || (src==='both' && !f.sv_pool0 && Ledger.needsZeroPool(r))) continue;
+    if(!pool || !(f.entries || f.sb_proj) || !res.length || (src==='both' && !f.sv_pool0 && Ledger.needsZeroPool(r))) continue;
     if(src!=='old' && r.svPre) continue; // classic: only the end-of-slate pool counts, not the pre-slate one
     if(r.sport && r.sport!==sport) continue;
     if(fmtOfRec(r)!==fmt) continue;
@@ -1156,12 +1156,12 @@ async function run(){
     for(let i=0;i<list.length;i++){ const {key, r, res, pool, pool0} = list[i];
       say(`Loading slate ${i+1} of ${list.length}: ${esc(r.date+' '+(r.site||'')+' '+r.label)}…`, i/list.length*0.15); await tick();
       try{
-        const ck = 'sv'+(src==='old' ? 'o' : '')+'|'+pool.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '')+'|'+(r.files.sb_proj ? r.files.sb_proj.hash : '');
+        const ck = 'sv'+(src==='old' ? 'o' : '')+'|'+pool.hash+'|'+(r.files.entries ? r.files.entries.hash : '')+'|'+(r.files.proj ? r.files.proj.hash : '')+'|'+(r.files.sb_proj ? r.files.sb_proj.hash : '');
         // namesText: if the saved entries file is from another game, the SaberSim projections file names the players
-        used.add(ck); if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: src!=='old', namesText: r.files.sb_proj ? await text(r.files.sb_proj) : '', games: gamesN(r)}));
+        used.add(ck); if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.proj ? await text(r.files.proj) : '', savant: src!=='old', namesText: r.files.sb_proj ? await text(r.files.sb_proj) : '', games: gamesN(r)}));
         const it = prepCache.get(ck); if(it.skip){ notes.push(`${r.date} ${r.label}: ${it.skip}`); continue; }
-        let Z = null; if(pool0){ const k0 = 'sv|'+pool0.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : ''); used.add(k0);
-          if(!prepCache.has(k0)) prepCache.set(k0, SV.prepareItem({poolText: await text(pool0), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: true, games: gamesN(r)}));
+        let Z = null; if(pool0){ const k0 = 'sv|'+pool0.hash+'|'+(r.files.entries ? r.files.entries.hash : '')+'|'+(r.files.proj ? r.files.proj.hash : '')+'|'+(r.files.sb_proj ? r.files.sb_proj.hash : ''); used.add(k0);
+          if(!prepCache.has(k0)) prepCache.set(k0, SV.prepareItem({poolText: await text(pool0), entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.proj ? await text(r.files.proj) : '', savant: true, namesText: r.files.sb_proj ? await text(r.files.sb_proj) : '', games: gamesN(r)}));
           Z = prepCache.get(k0); if(Z.skip){ notes.push(`${r.date} ${r.label} (min salary 0 pool): ${Z.skip}`); continue; } }
         if((it.S.sd ? 'showdown' : 'classic')!==fmt){ notes.push(`${r.date} ${r.label}: its saved Savant pool is a ${it.S.sd ? 'showdown' : 'classic'} pool, but the slate is saved as ${fmt} (wrong pool file on this slate? re-add its Savant pool)`); continue; }
         const cs = []; for(const c of res){ try{ const C = await contestOf(c, used);
@@ -1482,7 +1482,7 @@ const runsMerge = (a, b) => { const o = Object.assign({}, a); for(const [k, v] o
 function svReady(){
   const by = {};
   for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{};
-    if(!f.entries || !f.sv_pool || r.svPre || (!f.sv_pool0 && Ledger.needsZeroPool(r)) || !Object.values(r.contests||{}).some(c=>c.result)) continue;
+    if(!(f.entries || f.sb_proj) || !f.sv_pool || r.svPre || (!f.sv_pool0 && Ledger.needsZeroPool(r)) || !Object.values(r.contests||{}).some(c=>c.result)) continue;
     const k = (r.sport||'?')+'|'+fmtOfRec(r); (by[k] = by[k] || []).push(key); }
   return by;
 }

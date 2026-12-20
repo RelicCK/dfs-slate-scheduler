@@ -218,8 +218,11 @@ function contestFits(C, slate){
 function prepareItem({poolText, entText, projText, savant, namesText, games}){
   if(savant && SS.isTop1Pool(poolText)) return {skip:'its saved Savant pool is an older Top 1% pool (Top 1% column filled, no Savant Score column), so it is left out'};
   const pool = SS.parsePool(poolText);
-  if(!entText) return {skip:'no entries file saved, so the pool IDs have no player names'};
-  let ent = PC.parseEntries(entText), id = PC.identity(pool, ent);
+  // no entries file (KC@BUF 2026-11-26: the one saved there was another game's and was removed): the slate's SaberSim
+  // projections can still name the players
+  const names0 = entText ? null : idNamesFrom(namesText);
+  if(!entText && !names0) return {skip:'no entries file saved, so the pool IDs have no player names'};
+  let ent = entText ? PC.parseEntries(entText) : {idName: names0}, id = PC.identity(pool, ent);
   // the entries file belongs to another game (saved on the wrong slate): name the players from the slate's
   // SaberSim projections file instead, when it covers the pool
   if(id.how!=='names'){ const m = idNamesFrom(namesText); if(m){ const e2 = {...ent, idName: m}, id2 = PC.identity(pool, e2); if(id2.how==='names'){ ent = e2; id = id2; } } }
