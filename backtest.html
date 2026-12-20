@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/ss-score-core.js?v=13"></script>
-<script src="js/ss-backtest-core.js?v=22"></script>
+<script src="js/ss-backtest-core.js?v=23"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1259,20 +1259,25 @@ function siteHtml(F0, fmt){
 /* By contest size check (verdicts above pool every size together): the same rules as DK vs FD, split into single
    entry, small multi-entry and large GPP. */
 const sizeShort = g => g==='single' ? 'Single entry' : g==='small' ? 'Small (<5,000)' : 'Large GPP (5,000+)';
+const countShort = g => g==='n1' ? '1 lineup' : g==='n20' ? '2-20 lineups' : '21-150 lineups';
 function sizeHtml(F0, fmt){
-  const S = SV.sizeSplit(F0, 3); if(!S || S.groups.length < 2) return '';
-  const rt = r => esc(SV.ruleText(r, fmt)), cnt = mode => S.groups.map(g=>`${esc(sizeShort(g))} ${S.count[mode][g].slates} slate${S.count[mode][g].slates===1?'':'s'} / ${S.count[mode][g].contests} contest${S.count[mode][g].contests===1?'':'s'}`).join(', ');
-  let h = `<h4 style="margin:12px 0 4px">By contest size <span class="muted tiny" style="font-weight:400">a check, not a verdict: the verdicts above pool every contest size</span></h4>`;
-  h += `<div class="small muted">Same rules as DK vs FD. Each group uses only its own contests on each slate, every slate counts once; "Beat" = slates beating the current rules on those contests. <b class="warn">Flag</b> = beats current in one size (more than half of slates and higher ROI per slate) but clearly loses in another (half or fewer and ROI per slate ${Math.round(S.gap*100)}+ points below current). Under ${S.thinN} slates = <i>thin</i>: a flag there is a reason to watch, not to split rules.</div>`;
+  return groupHtml(SV.sizeSplit(F0, 3), fmt, sizeShort, 'By contest size', 'the verdicts above pool every contest size', 'Each group uses only its own contests on each slate', 'size', 'by contest size')
+    + groupHtml(SV.countSplit(F0, 3), fmt, countShort, 'By lineup count', 'the verdicts above pool every contest', 'Contests grouped by their entry limit (the most entries anyone had in the standings): contest max gives each contest that many picks; your entries gives it your entries from the one pick handed out like the upload file. Each group uses only its own contests on each slate', 'lineup count', 'by lineup count');
+}
+function groupHtml(S, fmt, short, title, sub, intro, what, flagWhat){
+  if(!S || S.groups.length < 2) return '';
+  const rt = r => esc(SV.ruleText(r, fmt)), cnt = mode => S.groups.map(g=>`${esc(short(g))} ${S.count[mode][g].slates} slate${S.count[mode][g].slates===1?'':'s'} / ${S.count[mode][g].contests} contest${S.count[mode][g].contests===1?'':'s'}`).join(', ');
+  let h = `<h4 style="margin:12px 0 4px">${esc(title)} <span class="muted tiny" style="font-weight:400">a check, not a verdict: ${esc(sub)}</span></h4>`;
+  h += `<div class="small muted">Same rules as DK vs FD. ${esc(intro)}, every slate counts once; "Beat" = slates beating the current rules on those contests. <b class="warn">Flag</b> = beats current in one ${esc(what)} (more than half of slates and higher ROI per slate) but clearly loses in another (half or fewer and ROI per slate ${Math.round(S.gap*100)}+ points below current). Under ${S.thinN} slates = <i>thin</i>: a flag there is a reason to watch, not to split rules.</div>`;
   for(const [mode, name] of [['entries', 'Your entries'], ['max', 'Contest max']]){
     const thin = S.thin[mode];
-    h += `<div class="small" style="margin-top:6px"><b>${name}</b> <span class="muted">${cnt(mode)}${thin.length ? ' · thin: '+thin.map(sizeShort).map(esc).join(', ') : ''}</span></div><div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th>${S.groups.map(g=>`<th colspan="5">${esc(sizeShort(g))}${thin.includes(g) ? ' <span class="muted">(thin)</span>' : ''}</th>`).join('')}<th rowspan="2">Flag</th></tr><tr>${S.groups.map(()=>'<th>Slates</th><th>ROI per slate</th><th>Without best</th><th>Beat</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>').join('')}</tr>`;
+    h += `<div class="small" style="margin-top:6px"><b>${name}</b> <span class="muted">${cnt(mode)}${thin.length ? ' · thin: '+thin.map(short).map(esc).join(', ') : ''}</span></div><div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th>${S.groups.map(g=>`<th colspan="5">${esc(short(g))}${thin.includes(g) ? ' <span class="muted">(thin)</span>' : ''}</th>`).join('')}<th rowspan="2">Flag</th></tr><tr>${S.groups.map(()=>'<th>Slates</th><th>ROI per slate</th><th>Without best</th><th>Beat</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>').join('')}</tr>`;
     h += S.rules.map(x=>{ const fl = x.flags.filter(f=>f.mode===mode);
       return `<tr><td>${rt(x.c.rule)}${x.cur ? '' : x.h2h ? ' <span class="muted">(head-to-head)</span>' : ''}</td>${S.groups.map(g=>{ const s = x[mode][g];
-        return `<td class="nw">${s.slates}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${x.cur ? '–' : s.slatesBeat+' / '+s.slatesOf}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>`; }).join('')}<td>${fl.length ? '<b class="warn">'+esc(fl.map(f=>'wins '+sizeShort(f.wins)+', loses '+sizeShort(f.loses)+(S.thin[mode].includes(f.wins)||S.thin[mode].includes(f.loses) ? ' (thin)' : '')).join('; '))+'</b>' : ''}</td></tr>`; }).join('');
+        return `<td class="nw">${s.slates}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${x.cur ? '–' : s.slatesBeat+' / '+s.slatesOf}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>`; }).join('')}<td>${fl.length ? '<b class="warn">'+esc(fl.map(f=>'wins '+short(f.wins)+', loses '+short(f.loses)+(S.thin[mode].includes(f.wins)||S.thin[mode].includes(f.loses) ? ' (thin)' : '')).join('; '))+'</b>' : ''}</td></tr>`; }).join('');
     h += `</table></div>`; }
   const nf = S.rules.filter(x=>x.flags.length).length;
-  h += `<div class="small" style="margin-top:4px">${nf ? `<b class="warn">${nf} rule${nf===1?'':'s'} flagged</b>: may behave differently by contest size.` : 'No rule beats current in one contest size while clearly losing in another.'}</div>`;
+  h += `<div class="small" style="margin-top:4px">${nf ? `<b class="warn">${nf} rule${nf===1?'':'s'} flagged</b>: may behave differently ${esc(flagWhat)}.` : `No rule beats current in one ${esc(what)} while clearly losing in another.`}</div>`;
   return h;
 }
 /* How each slate's ROI weighs its contests (fees), and the verdicts again with every contest on a slate counting the same. */
@@ -1304,16 +1309,20 @@ function weighHtml(F0, fmt){
   h += `<div class="small" style="margin-top:4px">${changed.length ? `<b class="warn">Weighing changes the answer in: ${esc(changed.join('; '))}.</b> The fee-weighted verdict above still stands; treat this as a reason to look closer.` : 'Weighing contests equally gives the same verdicts.'}</div>`;
   return h;
 }
+function groupExport(S, fmt, short, title){
+  const L = []; if(!S || S.groups.length < 2) return L;
+  L.push('', `${title} (verdicts pool all contests; per-slate within each group; flag = beats current in one group, clearly loses (<=half of slates, ROI/slate ${Math.round(S.gap*100)}+ pts below) in another; thin = under ${S.thinN} slates)`);
+  for(const mode of ['entries','max']) L.push(`  ${mode}: ${S.groups.map(g=>short(g)+' '+S.count[mode][g].slates+' slates/'+S.count[mode][g].contests+' contests'+(S.thin[mode].includes(g) ? ' (thin)' : '')).join(', ')}`);
+  const one = (s, cur) => `${s.slates} sl, ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}${cur ? '' : ', beat '+s.slatesBeat+'/'+s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})`;
+  for(const x of S.rules){ L.push(`${SV.ruleText(x.c.rule, fmt)}${x.cur ? '' : x.h2h ? ' (head-to-head)' : ''}`);
+    for(const mode of ['entries','max']) L.push(`  ${mode}: ${S.groups.map(g=>short(g)+' '+one(x[mode][g], x.cur)).join(' | ')}`);
+    if(x.flags.length) L.push(`  FLAG: ${x.flags.map(f=>`beats current in ${short(f.wins)}, clearly loses in ${short(f.loses)} (${f.mode==='max' ? 'contest max' : 'your entries'})${S.thin[f.mode].includes(f.wins)||S.thin[f.mode].includes(f.loses) ? ' [thin]' : ''}`).join('; ')}`); }
+  const nf = S.rules.filter(x=>x.flags.length).length; L.push(nf ? `${nf} rule(s) flagged` : 'No rule flagged');
+  return L;
+}
 function sizeExport(F0, fmt){
-  const S = SV.sizeSplit(F0, 3), L = [];
-  if(S && S.groups.length >= 2){
-    L.push('', `BY CONTEST SIZE CHECK (verdicts pool all sizes; per-slate within each size; flag = beats current in one size, clearly loses (<=half of slates, ROI/slate ${Math.round(S.gap*100)}+ pts below) in another; thin = under ${S.thinN} slates)`);
-    for(const mode of ['entries','max']) L.push(`  ${mode}: ${S.groups.map(g=>sizeShort(g)+' '+S.count[mode][g].slates+' slates/'+S.count[mode][g].contests+' contests'+(S.thin[mode].includes(g) ? ' (thin)' : '')).join(', ')}`);
-    const one = (s, cur) => `${s.slates} sl, ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}${cur ? '' : ', beat '+s.slatesBeat+'/'+s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})`;
-    for(const x of S.rules){ L.push(`${SV.ruleText(x.c.rule, fmt)}${x.cur ? '' : x.h2h ? ' (head-to-head)' : ''}`);
-      for(const mode of ['entries','max']) L.push(`  ${mode}: ${S.groups.map(g=>sizeShort(g)+' '+one(x[mode][g], x.cur)).join(' | ')}`);
-      if(x.flags.length) L.push(`  FLAG: ${x.flags.map(f=>`beats current in ${sizeShort(f.wins)}, clearly loses in ${sizeShort(f.loses)} (${f.mode==='max' ? 'contest max' : 'your entries'})${S.thin[f.mode].includes(f.wins)||S.thin[f.mode].includes(f.loses) ? ' [thin]' : ''}`).join('; ')}`); }
-    const nf = S.rules.filter(x=>x.flags.length).length; L.push(nf ? `${nf} rule(s) flagged` : 'No rule flagged'); }
+  const L = [...groupExport(SV.sizeSplit(F0, 3), fmt, sizeShort, 'BY CONTEST SIZE CHECK'),
+    ...groupExport(SV.countSplit(F0, 3), fmt, countShort, 'BY LINEUP COUNT CHECK (contests by entry limit: 1 / 2-20 / 21-150; contest max = that many picks)')];
   const D = weighData(F0); if(!D) return L;
   const wl = w => !w.multi ? 'every slate has one contest' : `${w.multi}/${w.slates} slates have 2+ contests; biggest contest = ${pc(w.avgTop)} of fees on avg, >50% on ${w.over50}, >75% on ${w.over75}; fee-weighted vs contest-average gap ${Math.round(w.avgGap*100)} pts/slate, opposite sign on ${w.flip}; fees by size ${Object.entries(w.costShare).map(([g, v])=>sizeShort(g)+' '+pc(v)).join(', ')}`;
   L.push('', 'CONTEST WEIGHING CHECK (slate ROI = payout/fees, so contests count by fees; alternative = mean of contest ROIs within slate)');
@@ -1393,13 +1402,15 @@ function shortText(){
     if(lean > 1 && S.rules.some(x=>x.h2h)) L.push('(head-to-head rules left out here to fit; see Copy full results)');
     L.push(nf ? `${nf} of ${S.rules.length} checked rules flagged${flagged.length > maxFlag ? ` (${flagged.length - maxFlag} not shown)` : ''}` : 'No rule flagged');
     return L; };
-  const Si = SV.siteSplit(F0, 3), Sz = SV.sizeSplit(F0, 3);
+  const Si = SV.siteSplit(F0, 3), Sz = SV.sizeSplit(F0, 3), Sn = SV.countSplit(F0, 3);
   const sizeAb = g => g==='single' ? 'SE' : g==='small' ? 'Small' : 'Large';
   const siteL = mf => split(Si, Si ? Si.sites : [], st=>st, Si ? `DK vs FD (${Si.sites.map(st=>st+' '+Si.slates[st]+' sl').join(', ')}; flag = wins one site, clearly loses other)` : '', mf);
   const sizeL = mf => !Sz || Sz.groups.length < 2 ? [] : split(Sz, Sz.groups, sizeAb, `BY CONTEST SIZE (SE / Small <5,000 / Large 5,000+; E ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.entries[g].slates+' sl'+(Sz.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.max[g].slates+' sl'+(Sz.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
+  const cntAb = g => g==='n1' ? '1' : g==='n20' ? '2-20' : '21-150';
+  const countL = mf => !Sn || Sn.groups.length < 2 ? [] : split(Sn, Sn.groups, cntAb, `BY LINEUP COUNT (contest entry limit 1 / 2-20 / 21-150; E ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.entries[g].slates+' sl'+(Sn.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.max[g].slates+' sl'+(Sn.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
   let t = '';
   for(const [n, mf, ln2] of [[10, 5, 0], [10, 2, 0], [10, 2, 1], [7, 1, 1], [5, 0, 1], [3, 0, 1], [5, 1, 2], [3, 0, 2]]){ lean = ln2;
-    t = [...head, ...both(n), ...siteL(mf), ...sizeL(mf)].join('\n'); if(t.length <= SHORT_MAX) return t; }
+    t = [...head, ...both(n), ...siteL(mf), ...sizeL(mf), ...countL(mf)].join('\n'); if(t.length <= SHORT_MAX) return t; }
   return t.length > SHORT_MAX ? t.slice(0, SHORT_MAX - 40) + '\n[cut to fit; use Copy full results]' : t;
 }
 function exportMode(F){
