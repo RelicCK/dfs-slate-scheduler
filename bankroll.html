@@ -47,10 +47,11 @@ th,td{padding:6px 6px;border-top:1px solid var(--line);text-align:right;white-sp
 th{font-size:12px;color:var(--muted);font-weight:600;border-top:none}
 th:first-child,td:first-child{text-align:left}
 td.x{width:1%}
+table.own tfoot td{font-weight:700}
 td.x button{border:none;background:none;color:var(--muted);padding:2px 6px}
 .tbl{overflow-x:auto}
 #msg{min-height:18px;margin-top:8px}
-@media (max-width:560px){th:nth-child(2),td:nth-child(2),th:nth-child(3),td:nth-child(3){display:none}.tiles{grid-template-columns:1fr 1fr}.tile .val{font-size:18px}}
+@media (max-width:560px){#histCard th:nth-child(2),#histCard td:nth-child(2),#histCard th:nth-child(3),#histCard td:nth-child(3){display:none}.tiles{grid-template-columns:1fr 1fr}.tile .val{font-size:18px}}
 @media (min-width:1000px){main{max-width:none;padding:14px 24px 60px}.hdr{margin:-14px -24px 12px;padding:12px 24px 8px}.wrap{max-width:980px}}
 /* profit chart */
 .chHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
@@ -118,6 +119,16 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="tiles" id="tiles"></div>
   </section>
 
+  <section class="card" id="ownCard" hidden>
+    <h3 id="ownTitle">Ownership</h3>
+    <div class="tbl"><table class="own"><thead><tr><th>Person</th><th>Share</th><th>Bankroll share</th></tr></thead><tbody id="ownRows"></tbody></table></div>
+    <details id="ownEdit" style="margin-top:6px"><summary class="small muted" style="cursor:pointer">Edit shares</summary>
+      <div id="ownInputs" class="form" style="margin-top:8px"></div>
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button id="ownAdd">Add person</button><button class="primary" id="ownSave">Save shares</button></div>
+      <p class="small muted" style="margin:6px 0 0">Leave a name blank to remove that person. Shares should add up to 100%.</p>
+    </details>
+  </section>
+
   <section class="card" id="chartCard" hidden>
     <div class="chHead"><h3>Profit over time</h3><div class="seg" id="range"><button data-r="30">30 days</button><button data-r="90">90 days</button><button data-r="0">All</button></div></div>
     <div class="legendRow"><span><i style="background:var(--ink)"></i>Total</span><span><i style="background:var(--dk)"></i>DraftKings</span><span><i style="background:var(--fd)"></i>FanDuel</span></div>
@@ -161,6 +172,22 @@ document.getElementById('depSave').onclick = ()=>{
   dep = {dk, fd, at:Date.now()}; LS.set('deposits', dep); fillDep(); render(); pushSoon();
   document.getElementById('msg').textContent = 'Saved deposits.';
 };
+// ownership: who owns what share of the combined DK + FD bankroll
+let own = LS.get('owners', {list:[{name:'John', pct:42.72}, {name:'You', pct:33.59}, {name:'Nick', pct:20.17}, {name:'Dan', pct:3.52}], at:1}); // at:1 so any edit wins
+function fillOwn(){
+  document.getElementById('ownInputs').innerHTML = own.list.map((o,i)=>`<label><b>Name</b><input data-on="${i}" value="${String(o.name).replace(/"/g,'&quot;')}"></label><label><b>Share %</b><input data-op="${i}" type="number" inputmode="decimal" step="0.01" min="0" value="${o.pct}"></label>`).join('');
+}
+document.getElementById('ownAdd').onclick = ()=>{
+  const c = document.getElementById('ownInputs'), i = c.querySelectorAll('[data-on]').length;
+  c.insertAdjacentHTML('beforeend', `<label><b>Name</b><input data-on="${i}"></label><label><b>Share %</b><input data-op="${i}" type="number" inputmode="decimal" step="0.01" min="0"></label>`);
+};
+document.getElementById('ownSave').onclick = ()=>{
+  const c = document.getElementById('ownInputs'), list = [];
+  c.querySelectorAll('[data-on]').forEach(n=>{ const name = n.value.trim(), pct = +c.querySelector(`[data-op="${n.dataset.on}"]`).value || 0; if(name) list.push({name, pct}); });
+  own = {list, at:Date.now()}; LS.set('owners', own); fillOwn(); render(); pushSoon();
+  const sum = list.reduce((a,o)=>a+o.pct, 0);
+  document.getElementById('msg').textContent = Math.abs(sum-100) > 0.005 ? `Saved shares. They add up to ${sum.toFixed(2)}%, not 100%.` : 'Saved shares.';
+};
 const live = () => Object.entries(bank).filter(([,v])=>!v.del).sort((a,b)=>a[0]<b[0]?-1:1);
 const inPlay = k => (LS.get('inplayByDay', {})[k]) || 0; // saved by the Slate Locks tab
 // Each entry is dated the day whose games it reflects (entered the next morning), so it pairs with what was
@@ -170,6 +197,7 @@ const dayMsK = k => { const [y,m,d] = k.split('-').map(Number); return Date.UTC(
 const playedDays = (k, prevK) => { const out = [], end = dayMsK(k), start = prevK ? dayMsK(prevK) + 86400e3 : end;
   for(let t = start; t <= end; t += 86400e3) out.push([keyOf(t), inPlay(keyOf(t))]); return out; };
 const playedBefore = (k, prevK) => playedDays(k, prevK).reduce((n,[,v])=>n+v, 0);
+const esc = t => String(t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const rowDay = k => dayLabel(k).replace(' (yesterday)','');
 // a row that covers more than one day (a day was skipped) says so, with each day's fees
 function playedCell(k, prevK){
@@ -203,7 +231,7 @@ document.getElementById('hist').addEventListener('click', e=>{
 
 function render(){
   const rows = live();
-  document.getElementById('sumCard').hidden = document.getElementById('histCard').hidden = !rows.length;
+  document.getElementById('sumCard').hidden = document.getElementById('histCard').hidden = document.getElementById('ownCard').hidden = !rows.length;
   if(!rows.length) return;
   const tot = v => (v.dk||0) + (v.fd||0);
   // summary: latest day entered vs the one before it
@@ -219,6 +247,12 @@ function render(){
     tile('<span class="pill FD">FD</span> FanDuel', lv.fd==null?'—':fmt(lv.fd), pl(lv.fd, dep.fd) + (prev && lv.fd!=null && prev.fd!=null ? ch(lv.fd, prev.fd) : '')) +
     tile(rows.length>1 && dayMsK(lk)-dayMsK(rows[rows.length-2][0]) > 86400e3 ? 'Played since last entry' : lk==yesterdayKey() ? 'Played yesterday' : `Played ${dayLabel(lk).split(',')[0]}`, ip ? fmt0(ip) : '—',
       ip && dTot!=null ? `<span class="${cls(dTot)}">${signed(dTot)}</span> <span class="muted">result, ${(dTot/ip*100).toFixed(0)}% ROI</span>` : '<span class="muted">entry fees from Slate Locks</span>');
+  // ownership: each person's share of the latest total, in dollars
+  document.getElementById('ownCard').hidden = !own.list.length;
+  document.getElementById('ownTitle').textContent = `Ownership · ${fmt(tot(lv))} on ${rowDay(lk)}`;
+  const pctSum = own.list.reduce((a,o)=>a+o.pct, 0);
+  document.getElementById('ownRows').innerHTML = own.list.slice().sort((a,b)=>b.pct-a.pct).map(o=>`<tr><td>${esc(o.name)}</td><td>${o.pct.toFixed(2)}%</td><td><b>${fmt(tot(lv)*o.pct/100)}</b></td></tr>`).join('') +
+    `<tr><td class="muted">Total</td><td class="${Math.abs(pctSum-100)>0.005?'down':'muted'}">${pctSum.toFixed(2)}%</td><td class="muted">${fmt(tot(lv)*pctSum/100)}</td></tr>`;
   // history, newest first
   document.getElementById('hist').innerHTML = rows.map(([k,v],i)=>{
     const p = i ? rows[i-1][1] : null, d = p ? tot(v)-tot(p) : null;
@@ -241,6 +275,7 @@ document.addEventListener('visibilitychange', ()=>{ if(document.hidden && pushTi
 // (settings/bankroll.json, never expires). Older copies still on ntfy are read once more and merged in.
 const GH_BANK = 'bankroll', gh = () => !!(window.SettingsSync && SettingsSync.configured());
 function mergeOne(d, acc){
+  if(d.own && (d.own.at||0) > (own.at||0)){ own = d.own; LS.set('owners', own); acc.changed = true; } else if(d.own && (own.at||0) > (d.own.at||0) && own.at > 1) acc.behind = true;
   if(d.dep && (d.dep.at||0) > (dep.at||0)){ dep = d.dep; LS.set('deposits', dep); acc.changed = true; } else if(d.dep && (dep.at||0) > (d.dep.at||0)) acc.behind = true;
   for(const [k,v] of Object.entries(d.bank||{})){ acc.seen[k] = true; if(!bank[k] || (v.at||0) > (bank[k].at||0)){ bank[k] = v; acc.changed = true; } else if((bank[k].at||0) > (v.at||0)) acc.behind = true; }
 }
@@ -259,7 +294,7 @@ async function merge(t){
     }catch(e){ if(!gh()) throw e; }
   }
   if(gh() && !acc.ghHad) acc.behind = true; else if(acc.ghHad) for(const k of Object.keys(bank)) if(!acc.seen[k]) acc.behind = true;
-  if(acc.changed){ LS.set('bankroll', bank); render(); fill(); fillDep(); }
+  if(acc.changed){ LS.set('bankroll', bank); render(); fill(); fillDep(); fillOwn(); }
   return acc;
 }
 const syncedMsg = () => `Synced with your other devices at ${new Date().toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'})}.`;
@@ -272,7 +307,7 @@ async function push(){
     try{
       try{ await merge(t); }catch(e){} // pick up another device's latest first, so posting never drops its days
       if(!gh()){ status(NO_GH); return; }
-      const ok = await SettingsSync.push(GH_BANK, {v:2, bank, dep}, Date.now());
+      const ok = await SettingsSync.push(GH_BANK, {v:2, bank, dep, own}, Date.now());
       if(ok){ LS.set('bankPushedAt', Date.now()); status(syncedMsg()); }
       else status('Sync failed: could not save to your History repo (check the token on Dupe Checker > History).');
     }catch(e){ status('Sync failed: '+e.message); }
@@ -359,7 +394,7 @@ document.getElementById('range').addEventListener('click', e=>{ const b = e.targ
 let rsz; window.addEventListener('resize', ()=>{ clearTimeout(rsz); rsz = setTimeout(drawChart, 150); });
 const _render = render; render = function(){ _render(); drawChart(); markBankDue(); };
 
-fill(); fillDep(); render(); pull();
+fill(); fillDep(); fillOwn(); render(); pull();
 </script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/picker-core.js?v=37"></script>
