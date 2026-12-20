@@ -28,6 +28,8 @@
    under the 2x top share flat cap, because a flat cap treats a rare player like the chalk and Savant Score loves cheap
    leverage. On top of the flat cap (every slate, 5+ games too) each player is also held to his own pool share x clPer
    (2; min cap 5%, a player may always reach his pool share; loosening adds points to both).
+   Every sport, 5+ game classic slates (Dec 20, person said yes): the same per-player pool share x bigPer (2) on top of the
+   2x top share flat cap. 1-4 game slates keep each sport's rule (NBA share +5, NHL hard 50, NFL flat + x2, others flat).
    Identity, entries file parsing and the upload file come from picker-core.js. */
 (function(root){
 'use strict';
@@ -42,7 +44,8 @@ const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, dep
   clShare: false, clTol: 5, clHard: 0, clPer: 0, // clPer > 0: classic per-player cap = pool share x clPer, alongside the flat/hard cap (NFL 2)
   // clHard > 0: classic hard cap % for every player (NHL 50), 1-4 game slates
   // classic: true = each player capped at his own pool share + clTol points (NBA), else the flat cap
-  games: 0, bigGames: 5, bigMult: 2, // classic: slates with bigGames+ games use a flat cap = top player's pool share x bigMult (0 = off)
+  games: 0, bigGames: 5, bigMult: 2, bigPer: 2, // bigPer > 0: 5+ game slates also cap each player at pool share x bigPer
+  // classic: slates with bigGames+ games use a flat cap = top player's pool share x bigMult (0 = off)
   repick: 0, // > 0: the pool's top repick lineups (Savant Score order) re-sorted by P90, the rest after them unchanged
   /* contest-size split (showdown, with an entries file): small multi-entry contests (under 5,000 estimated entries,
      PickerCore.contestGroup) get their own picks with these player / captain rules; large GPPs and single entry keep the
@@ -199,7 +202,7 @@ function pick(pool, ent, opt){
   /* classic per-player cap (NBA, Dec 20): pool share + clTol points, min cap 5% (the backtest's share+5), not on 5+ games */
   const clSh = classic && !big && !noPl && !!o.clShare, clTol = Math.max(0, Number(o.clTol)||0), clMc = DEFAULTS.minCap/100;
   /* classic per-player x clPer (NFL, Dec 20) on top of the flat / hard cap, every slate; the step's loosening points too */
-  const clPer = classic && !noPl && !clSh && Number(o.clPer) > 0 ? Number(o.clPer) : 0;
+  const perM = big ? Number(o.bigPer) : Number(o.clPer), clPer = classic && !noPl && !clSh && perM > 0 ? perM : 0;
   const limit = (share, t) => clSh ? capCount(N, share, t, false, clMc, 1)
     : clPer ? Math.min(capCount(N, share, t, true, mc, mult), capCount(N, share, t - base, false, clMc, clPer)) : capCount(N, share, t, classic, mc, mult);
   const cptShare = !classic && o.cptCap==='share', cptTol = Math.max(0, Number(o.cptTol)||0);

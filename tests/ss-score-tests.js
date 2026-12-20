@@ -132,5 +132,8 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
   t('capPct shows the lower of the two', S.capPct(nfl, 0.1)===20 && S.capPct(nfl, 0.5)===50, [S.capPct(nfl, 0.1), S.capPct(nfl, 0.5)]);
   const big = S.pick(kp, null, {...S.clDefaults('NFL'), n:20, depth:100, games:12});
   t('NFL classic 5+ games: x2 per player also applies', big.big && cnt(big, '9')===4, cnt(big, '9'));
+  const nba = S.pick(kp, null, {...S.clDefaults('NBA'), n:20, depth:100, games:12}), oth = S.pick(kp, null, {...S.clDefaults('MLB'), n:20, depth:100, games:12}), small = S.pick(kp, null, {...S.clDefaults('MLB'), n:20, depth:100, games:3, classicCap:50});
+  t('every sport, 5+ games: per-player x2 on top of the flat cap; 1-4 games other sports flat only', nba.big && cnt(nba, '9')===4 && cnt(oth, '9')===4 && cnt(small, '9')===10, [cnt(nba, '9'), cnt(oth, '9'), cnt(small, '9')]);
+  t('bigPer 0 = 5+ games flat cap only', cnt(S.pick(kp, null, {...S.clDefaults('MLB'), n:20, depth:100, games:12, bigPer:0}), '9')===10);
   t('NBA / NHL / other classic sets have no per-player x2', !S.clDefaults('NBA').clPer && !S.clDefaults('NHL').clPer && !S.clDefaults('').clPer); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
