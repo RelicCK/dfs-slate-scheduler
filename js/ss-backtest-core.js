@@ -82,11 +82,12 @@ const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2,
    current on 19/36 (entries) and 20/36 (max) slates and won the holdout. Tracked to recheck at ~50 slates. */
 /* NBA classic (Dec 20, 43-slate run, person said yes): share +5 IS the current rule now (1-4 game slates + unknown), so
    the head-to-head has the old rule instead: top 3 avg flat cap under 5 games (5+ game slates still 2x the top share). */
-/* NHL classic (Dec 20, 23-slate run, person said yes): also a hard 50% cap for every player on every slate (Savant order,
-   1 different, loosen as usual; no 5+ game rule). It beat current on 17/23 (entries) and 15/23 (max) slates but had
-   only run in the big list, so it gets the per-rule holdout here. Defaults unchanged. */
+/* NHL classic (Dec 20, 23-slate run, person said yes): also the NHL rule (2 different, top 500 re-picked by P90) with a
+   hard 50% cap for every player on every slate (no 5+ game rule), the grid's "hard 50%" that beat current on 17/23
+   (entries) and 15/23 (max) slates but had only run in the big list, so it gets the per-rule holdout here. (PR 189 had
+   it on Savant order + 1 different by mistake.) Defaults unchanged. */
 const H2H_CL = () => CL==='NBA' ? [{...BASE, cap:'hard 30'}, {...CURRENT, cap:'top3'}]
-  : CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}, ...(CL==='NHL' ? [{...BASE, cap:'hard 50'}] : [])] : [{...BASE, cap:'hard 30'}];
+  : CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}, ...(CL==='NHL' ? [{...OLD(), cap:'hard 50'}] : [])] : [{...BASE, cap:'hard 30'}];
 /* Friend's 250-slate study (Dec 19, person asked): showdown = a hard 30% cap as captain AND a separate hard 30% cap in
    flex (not 30% of the combined total), every sport; classic = on slates with 5+ games a flat cap of 2x the pool
    (friend's "2x pool exposure" = 2 x the most-exposed player's pool share; the per-player share x2 version runs too),
@@ -100,7 +101,7 @@ const BUDDY_CL = () => [OLD(), {...OLD(), g5:'share*2'}, ...['top1*1.5', 'hard 4
 const h2h = () => FMT==='classic' ? [...H2H_CL(), ...BUDDY_CL()] : [...(SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H), ...BUDDY_SD];
 // What the head-to-head compares against (heading + copied text)
 const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', the old rule (no 5+ game rule: the sport\'s own classic rule on every slate), 5+ game slates at each player\'s share x2, and 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
-const h2hLabel0 = () => FMT==='classic' ? (CL==='NBA' ? 'hard 30% cap for every player and the old rule (top 3 avg flat cap under 5 games)' : CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, the '+CL+' rule + hard 30% cap'+(CL==='NHL' ? ', hard 50% cap for every player' : '') : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5), the old rule + top 500 by P90, and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both), and current + top 500 by P90' : 'captain share +10';
+const h2hLabel0 = () => FMT==='classic' ? (CL==='NBA' ? 'hard 30% cap for every player and the old rule (top 3 avg flat cap under 5 games)' : CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, the '+CL+' rule + hard 30% cap'+(CL==='NHL' ? ', the '+CL+' rule + hard 50% cap' : '') : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5), the old rule + top 500 by P90, and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both), and current + top 500 by P90' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
