@@ -68,10 +68,13 @@ const OLD = () => { const r = {...CURRENT}; delete r.g5; delete r.g24; return r;
 /* + (42-slate run, person said yes): no player cap + captain share +10, and captain share +10 + 2 players different on the
    MIN SALARY 0 pool (no player cap: the list's top1*2 flat cap = no cap in showdown). The min salary 0 rule only runs
    when Pools = both (grid skips it otherwise). */
-const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}, {...BASE, cap:'none', cpt:'share+10'}, {...BASE, cap:'none', cpt:'share+10', uniques:2, pool:'zero'}];
+/* + (Dec 20, person said sure after a 3-slate CFB run where it won every slate in both modes): pool share x1.5 (current)
+   with the top 500 re-picked by P90. */
+const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}, {...BASE, cap:'none', cpt:'share+10'}, {...BASE, cap:'none', cpt:'share+10', uniques:2, pool:'zero'}, {...BASE, order:'p90 500'}];
 /* NBA showdown (Dec 17, 67-slate run): the old rule (share x1.5) and pool share x2 per player + 2 players different +
    top 500 re-picked by P90 (captain cap = the same x2 rule, caps loosen as usual). */
-const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2, order:'p90 500'}];
+/* + (Dec 20, same CFB run): the old rule (share x1.5) with the top 500 re-picked by P90. */
+const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2, order:'p90 500'}, {...BASE, cap:'share*1.5', order:'p90 500'}];
 /* Classic (Dec 18, person asked "what if I capped classic slates at 30%"; friend's study: flat 30% best, +9.4%):
    a hard 30% cap for every player, Savant Score order, 1 different. NHL classic also keeps the old top 3 flat rule and
    gets its current rule (no cap, 2 different, P90 500) with the hard 30% cap on top. */
@@ -92,7 +95,7 @@ const BUDDY_CL = () => [OLD(), {...OLD(), g5:'share*2'}, ...['top1*1.5', 'hard 4
 const h2h = () => FMT==='classic' ? [...H2H_CL(), ...BUDDY_CL()] : [...(SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : H2H), ...BUDDY_SD];
 // What the head-to-head compares against (heading + copied text)
 const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', the old rule (no 5+ game rule: the sport\'s own classic rule on every slate), 5+ game slates at each player\'s share x2, and 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
-const h2hLabel0 = () => FMT==='classic' ? (CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, and the '+CL+' rule + hard 30% cap' : SPORT_RAW==='NBA' ? "hard 30% cap for every player and each player's pool share +5" : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5) and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, and captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both)' : 'captain share +10';
+const h2hLabel0 = () => FMT==='classic' ? (CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, and the '+CL+' rule + hard 30% cap' : SPORT_RAW==='NBA' ? "hard 30% cap for every player and each player's pool share +5" : 'hard 30% cap for every player') : SPORT==='NBA' ? 'the old rule (share x1.5), the old rule + top 500 by P90, and pool share x2 + 2 different + top 500 by P90' : SPORT_RAW==='NFL' ? 'pool share +10 / +20 per player, no player cap + captain share +10, captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both), and current + top 500 by P90' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
