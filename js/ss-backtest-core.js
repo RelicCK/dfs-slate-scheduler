@@ -527,14 +527,22 @@ function checkIdx(F, n){
    the same contests). Flag = beats current in one group (more than half of slates and higher ROI per slate) but clearly
    loses in another (half or fewer and ROI per slate SPLIT_GAP+ below current). Groups under SIZE_THIN slates are thin. */
 const SIZE_THIN = 20;
-function sizeSplit(F, n){
+function sizeSplit(F, n){ return groupSplit(F, n, '_sz', x=>x.size, BC.SIZES.map(([g])=>g), Object.fromEntries(BC.SIZES)); }
+/* By lineup count (person, Dec 20: do rules do differently entering 20 lineups vs 150?). Contests grouped by their
+   entry limit as seen in the standings (C.maxN, the most entries anyone had): 1, 2-20, 21-150. In contest max mode each
+   contest gets that many picks; in your entries mode it gets your entries (one pick handed out like the upload file).
+   Same rules, stats and flags as sizeSplit. */
+const COUNT_GROUPS = [['n1','1 lineup (single entry)'], ['n20','2-20 lineups'], ['n150','21-150 lineups']];
+const countGroup = N => (N||1) <= 1 ? 'n1' : N <= 20 ? 'n20' : 'n150';
+function countSplit(F, n){ return groupSplit(F, n, '_nc', x=>countGroup(x.C && x.C.maxN), COUNT_GROUPS.map(([g])=>g), Object.fromEntries(COUNT_GROUPS)); }
+function groupSplit(F, n, tag, groupOf, order, names){
   const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
-  const by = (c, g) => { const k = '_sz'+g; return c[k] || (c[k] = BC.slateAgg(c.rows.filter(x=>x.size===g))); };
-  const groups = BC.SIZES.map(([g])=>g).filter(g=>[F.cur, M.cur].some(c=>by(c, g).size));
+  const by = (c, g) => { const k = tag+g; return c[k] || (c[k] = BC.slateAgg(c.rows.filter(x=>groupOf(x)===g))); };
+  const groups = order.filter(g=>[F.cur, M.cur].some(c=>by(c, g).size));
   const {idx, hid} = checkIdx(F, n), curS = {}, count = {};
   for(const [mode, V] of [['entries', F], ['max', M]]){ curS[mode] = {}; count[mode] = {};
     for(const g of groups){ const a = by(V.cur, g); curS[mode][g] = BC.aggStats(a, a, null, true);
-      count[mode][g] = {slates: curS[mode][g].slates, contests: V.cur.rows.filter(x=>x.size===g && x.picker && x.picker.n).length}; } }
+      count[mode][g] = {slates: curS[mode][g].slates, contests: V.cur.rows.filter(x=>groupOf(x)===g && x.picker && x.picker.n).length}; } }
   const beats = (s, c) => !!s.slatesOf && s.slatesBeat > s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi > c.roi + 1e-9;
   const loses = (s, c) => !!s.slatesOf && s.slatesBeat <= s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi < c.roi - SPLIT_GAP;
   const rules = idx.map(i=>{ const c = F.cands[i], cur = isCurrent(c.rule), out = {c, cur, h2h: hid.has(ruleId(c.rule)), flags: []};
@@ -543,7 +551,7 @@ function sizeSplit(F, n){
       if(!cur) for(const a of groups) for(const b of groups) if(a!==b && beats(out[mode][a], curS[mode][a]) && loses(out[mode][b], curS[mode][b])) out.flags.push({mode, wins: a, loses: b}); }
     return out; });
   const thin = {}; for(const mode of ['entries','max']) thin[mode] = groups.filter(g=>count[mode][g].slates < SIZE_THIN);
-  return {groups, names: Object.fromEntries(BC.SIZES), count, cur: curS, rules, gap: SPLIT_GAP, thin, thinN: SIZE_THIN};
+  return {groups, names, count, cur: curS, rules, gap: SPLIT_GAP, thin, thinN: SIZE_THIN};
 }
 /* How a slate's ROI weighs its contests. Slate ROI = slate payout / slate fees, so each contest counts by its fees
    (entries x fee): one big contest can carry the slate. weighCheck reports, for the current rules in each mode, how
@@ -569,6 +577,6 @@ function contestMean(F){
   const cands = F.cands.map(re), cur = F.cur ? cands[F.cands.indexOf(F.cur)] : null;
   return F._cm = {...F, cands, cur, plain: re(F.plain), plain0: re(F.plain0), you: re(F.you), _views: {}, _blh: null, weighting: 'contest mean'};
 }
-const api = {BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

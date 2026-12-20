@@ -102,6 +102,20 @@ t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')=
   t('contest mean: max view and current mapped', V.modeView(Cm, 'max').cur===Cm.cur.max && Cm.cur===Cm.cands[0] && V.contestMean(F)===Cm);
   t('size split: null when no current', V.sizeSplit({cands: [], cur: null}, 3)===null);
   V.setSport(''); }
+{ // by lineup count (contest entry limit): each slate has a 20-max and a 150-max contest. "deep" wins the 150s on 4/4
+  // slates but clearly loses the 20s: flagged; groups come from C.maxN, not the size label.
+  V.setSport('NHL', 'showdown');
+  const BC = require('../js/backtest-core.js'), C = [[20, 20], [150, 20], [1, 5]];
+  const mk = (rule, roi) => { const rows = []; for(let s = 0; s < 4; s++) C.forEach(([n, fee], k)=>{ const cost = fee*n, r = roi[k][s];
+      rows.push({slate: 's'+s, key: 's'+s+'|'+n, size: 'small', C: {maxN: n}, site: 'DK', picker: {n, cost, pay: cost*(1+r), top1: 0, top01: 0, copies: 0, heavy: 0, known: 0}}); });
+    const c = {rule, rows, agg: BC.slateAgg(rows)}; c.max = {rule, rows, agg: BC.slateAgg(rows)}; return c; };
+  const z = [0,0,0,0], cur = mk({...V.CURRENT}, [z, z, z]), deep = mk({...V.CURRENT, uniques: 3}, [[-.5,-.5,-.5,-.5], [.4,.4,.4,.4], z]);
+  const S = V.countSplit({cands: [cur, deep], cur}, 3), x = S.rules.find(r=>r.c===deep);
+  t('count groups: 1 / 2-20 / 21-150', V.countGroup(1)==='n1' && V.countGroup(undefined)==='n1' && V.countGroup(3)==='n20' && V.countGroup(20)==='n20' && V.countGroup(21)==='n150' && V.countGroup(150)==='n150');
+  t('count split: 3 groups by entry limit, 4 slates each', S.groups.join()==='n1,n20,n150' && S.count.max.n150.slates===4 && S.count.entries.n20.contests===4, S.count);
+  t('count split: per-group stats + flag wins 150 loses 20', Math.abs(x.max.n150.roi-.4) < 1e-9 && x.max.n20.slatesBeat===0 && x.flags.some(f=>f.wins==='n150' && f.loses==='n20' && f.mode==='max'), x.flags);
+  t('count split: null when no current', V.countSplit({cands: [], cur: null}, 3)===null);
+  V.setSport(''); }
 { // min salary 0 vs default: 3+ game slates with one pool (default stands in) are left out of the comparison
   const agg = rois => new Map(rois.map((r, i)=>['s'+i, {pay: 100*(1+r), cost: 100, top1:0, top01:0, contests:1, best:{pay:100*(1+r), cost:100}}]));
   const d = {rule: {...V.CURRENT}, agg: agg([0, 0, .5, .5])}, z = {rule: {...V.CURRENT, pool:'zero'}, agg: agg([.2, .2, .5, .5])};
