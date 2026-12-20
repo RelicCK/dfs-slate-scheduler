@@ -211,11 +211,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=30"></script>
+<script src="js/ledger.js?v=31"></script>
 <script src="js/entry-sync.js?v=2"></script>
-<script src="js/backtest-core.js?v=34"></script>
+<script src="js/backtest-core.js?v=35"></script>
 <script src="js/ss-score-core.js?v=14"></script>
-<script src="js/ss-backtest-core.js?v=25"></script>
+<script src="js/ss-backtest-core.js?v=26"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -278,16 +278,21 @@ async function text(f){
   if(textCache.has(f.hash)) return textCache.get(f.hash);
   const bytes = await Ledger.fileBytes(f);
   const t = bytes[0]===0x50 && bytes[1]===0x4b ? (await Ledger.unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
-  textCache.set(f.hash, t); return t;
+  // only small files (entries, projections) stay cached: pools and standings are read once and prepared, and keeping
+  // their raw text too ran iPhone Safari out of memory on long runs (it reloads the page)
+  if(t.length < 300000) textCache.set(f.hash, t); return t;
 }
 async function slateOf(r){
   const k = 's|'+r.files.pool.hash+'|'+(r.files.entries?r.files.entries.hash:'')+'|'+(r.files.proj?r.files.proj.hash:'')+'|'+r.sport;
   if(!prepCache.has(k)) prepCache.set(k, BC.prepareSlate({poolText: await text(r.files.pool), poolName: r.files.pool.name, entText: r.files.entries ? await text(r.files.entries) : '', projText: r.files.proj ? await text(r.files.proj) : '', sport: r.sport}));
   return prepCache.get(k);
 }
-async function contestOf(c){
-  const k = 'c|'+c.result.hash+'|'+c.id+'|'+c.fee+'|'+c.entries.join(',');
-  if(!prepCache.has(k)) prepCache.set(k, BC.prepareContest(await text(c.result), c.result.name, c));
+// a contest prepared from its standings, then cut down to what scoring needs (BC.slimContest): the full standings (every
+// field entry and lineup) are dropped right away. Keeping dozens of full ones ran iPhone Safari out of memory and it
+// reloaded the page mid-load. used: a run's set of cache keys (the Savant backtest drops the rest afterwards)
+async function contestOf(c, used){
+  const k = 'c|'+c.result.hash+'|'+c.id+'|'+c.fee+'|'+c.entries.join(','); if(used) used.add(k);
+  if(!prepCache.has(k)) prepCache.set(k, BC.slimContest(BC.prepareContest(await text(c.result), c.result.name, c)));
   return prepCache.get(k);
 }
 const tick = () => new Promise(r=>setTimeout(r, 0));
@@ -1147,19 +1152,19 @@ async function run(){
   if(!list.length){ say(`<span class="warn">No ${esc(sport)} ${fmt} slates with ${src==='both' ? 'both Savant Score pools (min salary 0 and default)' : src==='old' ? 'an older pool' : 'that Savant Score pool'}, your entries file and standings yet.</span>`); return; }
   $('svRun').disabled = true; $('svOut').innerHTML = ''; SVF = null;
   try{
-    const items = [], notes = [];
+    const items = [], notes = [], used = new Set();
     for(let i=0;i<list.length;i++){ const {key, r, res, pool, pool0} = list[i];
       say(`Loading slate ${i+1} of ${list.length}: ${esc(r.date+' '+(r.site||'')+' '+r.label)}…`, i/list.length*0.15); await tick();
       try{
         const ck = 'sv'+(src==='old' ? 'o' : '')+'|'+pool.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '')+'|'+(r.files.sb_proj ? r.files.sb_proj.hash : '');
         // namesText: if the saved entries file is from another game, the SaberSim projections file names the players
-        if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: src!=='old', namesText: r.files.sb_proj ? await text(r.files.sb_proj) : '', games: gamesN(r)}));
+        used.add(ck); if(!prepCache.has(ck)) prepCache.set(ck, SV.prepareItem({poolText: await text(pool), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: src!=='old', namesText: r.files.sb_proj ? await text(r.files.sb_proj) : '', games: gamesN(r)}));
         const it = prepCache.get(ck); if(it.skip){ notes.push(`${r.date} ${r.label}: ${it.skip}`); continue; }
-        let Z = null; if(pool0){ const k0 = 'sv|'+pool0.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : '');
+        let Z = null; if(pool0){ const k0 = 'sv|'+pool0.hash+'|'+r.files.entries.hash+'|'+(r.files.proj ? r.files.proj.hash : ''); used.add(k0);
           if(!prepCache.has(k0)) prepCache.set(k0, SV.prepareItem({poolText: await text(pool0), entText: await text(r.files.entries), projText: r.files.proj ? await text(r.files.proj) : '', savant: true, games: gamesN(r)}));
           Z = prepCache.get(k0); if(Z.skip){ notes.push(`${r.date} ${r.label} (min salary 0 pool): ${Z.skip}`); continue; } }
         if((it.S.sd ? 'showdown' : 'classic')!==fmt){ notes.push(`${r.date} ${r.label}: its saved Savant pool is a ${it.S.sd ? 'showdown' : 'classic'} pool, but the slate is saved as ${fmt} (wrong pool file on this slate? re-add its Savant pool)`); continue; }
-        const cs = []; for(const c of res){ try{ const C = await contestOf(c);
+        const cs = []; for(const c of res){ try{ const C = await contestOf(c, used);
             // a contest from another game saved on this slate by mistake: its standings' players aren't in this pool
             const fit = SV.contestFits(C, it.slate); if(fit!=null && fit < 0.8){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: from another game (its players aren't in this slate's pool)`); continue; }
             cs.push(C); }catch(err){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: ${err.message}`); } }
@@ -1167,6 +1172,8 @@ async function run(){
         if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, Z: Z ? {S: Z.S, slate: Z.slate} : src==='both' ? {S: it.S, slate: it.slate, same: true} : null, cs, recs: Object.values(r.contests||{})});
       }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
     }
+    // slates and contests from earlier runs (another sport / format, or the Picker search) go, so memory doesn't grow run after run
+    for(const k of [...prepCache.keys()]) if(!used.has(k)) prepCache.delete(k);
     if(!items.length){ say('<span class="warn">None of those slates could be read.</span> '+esc(notes.join(' · '))); return; }
     const F = SV.start(items); let t = Date.now();
     for(let i=0;i<rules.length;i++){ SV.addRule(F, items, rules[i]);

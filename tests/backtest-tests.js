@@ -106,4 +106,14 @@ t('ownership caps in ruleId and game groups', B.ruleId({...B.defaults('NBA'), ow
   const H = B.holdout([{agg}], ref, 'robust', null, true);
   t('per-slate holdout: mean of held-out slate ROIs', Math.abs(H.roi - ((3+0+1)/3-1)) < 1e-9 && Math.abs(H.def.roi) < 1e-9, H);
 }
+{ // slimContest (memory): scores the same as the full contest
+  const S = B.slimContest(Cn), strip = o => JSON.stringify(o, (k, v)=>k==='_played' ? undefined : v);
+  const same = slate.pool.rows.every(r=>{ const a = B.lineupPoints(r, slate, Cn), b = B.lineupPoints(r, slate, S); return a.points===b.points && a.copies===b.copies && a.missing===b.missing; });
+  t('slim contest: every pool lineup scores the same (points, copies, missing)', same);
+  t('slim contest: your entries score the same', strip(B.playedOf(S))===strip(B.playedOf(Cn)), [B.playedOf(S), B.playedOf(Cn)]);
+  const o1 = B.runSlate(slate, [Cn, CSE], [rec, recSE], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'max');
+  const o2 = B.runSlate(slate, [B.slimContest(Cn), B.slimContest(CSE)], [rec, recSE], {cap:100, player:100, uniques:0, floor:0, fieldMult:null}, 'max');
+  t('slim contest: runSlate results match', JSON.stringify(o1.map(x=>[x.picker, x.played, x.missing]))===JSON.stringify(o2.map(x=>[x.picker, x.played, x.missing])));
+  t('slim contest keeps no field entries', !S.std.entries.length===false && !Array.isArray(S.std.entries) && S.std.entries.length===Cn.std.entries.length && B.sizeOf(S)===B.sizeOf(Cn));
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

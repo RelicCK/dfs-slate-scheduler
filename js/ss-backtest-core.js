@@ -226,6 +226,9 @@ function prepareItem({poolText, entText, projText, savant, namesText, games}){
   if(id.how!=='names') return {skip:'the entries file\'s player list doesn\'t cover the pool'};
   let own = null; if(projText){ try{ own = PC.parseProjections(projText, id.key); }catch(e){} }
   const S = prep(pool, id.key, own); S.games = games||0; // games on the slate (classic "5+ games" rules)
+  // each pool row's raw CSV cells are only read by prep (P90 / Top 1% columns); dropping them keeps memory down when many
+  // slates are loaded at once (iPhone Safari reloads the page when the tab runs out)
+  for(const r of pool.rows) r.raw = null;
   return {S, slate: {pool, ent}, pool, ent};
 }
 // the slate's rows in this rule's order: the top K by pool order re-sorted by P90 / Top 1%, then the rest
@@ -340,7 +343,12 @@ function runItem(it0, r, plain, mode){
   return out;
 }
 // lineup points cached per pool row per contest
-function ptsOf(it, C, row){ const m = C._svPts || (C._svPts = new WeakMap()); let c = m.get(it.S); if(!c) m.set(it.S, c = new Map()); if(!c.has(row.i)) c.set(row.i, BC.lineupPoints(row, it.slate, C)); return c.get(row.i); }
+// each pool lineup's points + field copies in this contest, worked out once; kept in typed arrays (a Map of objects per
+// contest x pool grew to millions of objects on long runs, part of what ran iPhone Safari out of memory)
+function ptsOf(it, C, row){ const m = C._svPts || (C._svPts = new WeakMap()); let c = m.get(it.S);
+  if(!c){ const n = it.S.pool.rows.length; c = {pts: new Float64Array(n).fill(NaN), cp: new Int32Array(n), done: new Uint8Array(n)}; m.set(it.S, c); }
+  const i = row.i; if(!c.done[i]){ const p = BC.lineupPoints(row, it.slate, C); c.pts[i] = p.points==null ? NaN : p.points; c.cp[i] = p.copies; c.done[i] = 1; }
+  return {points: c.pts[i], copies: c.cp[i]}; }
 // scoreRows isn't exported by backtest-core; slotsPoints + summarize are, so score here the same way (payout of each pick
 // inserted into the field without your entries)
 const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
