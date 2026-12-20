@@ -122,4 +122,15 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
   t('single entry gets the main group\'s first pick', rows.find(r=>r[2]==='33').slice(4,10).join()===g('main').res.picks[0].ids.join());
   t('no split: off, no entries, or classic -> null', S.pickBySize(bp, ent, {...d, sizeSplit:false})===null && S.pickBySize(bp, null, d)===null);
   t('NBA set has no split', !S.sdDefaults('NBA').sizeSplit); }
+/* NFL classic (Dec 20): a player rare in the pool (10%) but in every top lineup climbed to the flat cap; pool share x2 on top */
+{ const rows = [['QB','RB','WR','TE','DST','Savant Score']]; let sc = 1000;
+  for(let i=0;i<100;i++) rows.push((i<10 ? ['9'] : [String(1000+i)]).concat(i%2 ? ['1','2'] : ['3','4'], [String(500+i), String(700+i)], [sc--]));
+  const kp = S.parsePool(csv(rows)), flat = S.pick(kp, null, {n:20, depth:100, classicCap:50}), cnt = (r, k) => r.picks.filter(x=>x.ids.includes(k)).length;
+  const nfl = S.pick(kp, null, {...S.clDefaults('NFL'), n:20, depth:100, classicCap:50});
+  t('flat cap alone: 10% player reaches 50% (10 of 20)', cnt(flat, '9')===10, cnt(flat, '9'));
+  t('NFL classic: pool share x2 holds him to 20% (4 of 20), chalk still at the flat cap', nfl.clPer===2 && cnt(nfl, '9')===4 && cnt(nfl, '1')===10 && nfl.picks.length===20, [cnt(nfl, '9'), cnt(nfl, '1'), nfl.steps]);
+  t('capPct shows the lower of the two', S.capPct(nfl, 0.1)===20 && S.capPct(nfl, 0.5)===50, [S.capPct(nfl, 0.1), S.capPct(nfl, 0.5)]);
+  const big = S.pick(kp, null, {...S.clDefaults('NFL'), n:20, depth:100, games:12});
+  t('NFL classic 5+ games: x2 per player also applies', big.big && cnt(big, '9')===4, cnt(big, '9'));
+  t('NBA / NHL / other classic sets have no per-player x2', !S.clDefaults('NBA').clPer && !S.clDefaults('NHL').clPer && !S.clDefaults('').clPer); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

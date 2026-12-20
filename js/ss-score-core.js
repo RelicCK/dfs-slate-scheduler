@@ -24,6 +24,10 @@
    his own pool share +5 points (clShare, clTol; min cap 5%, loosening adds points as usual), Savant order, 1 different.
    NHL classic (Dec 20, 23-slate head-to-head passed in both modes; person said yes): the NHL rule (2 different, top 500
    re-picked by P90) plus a hard 50% cap for every player (clHard) on 1-4 game and unknown slates; loosening adds points.
+   NFL classic (Dec 20, person chose): Zachariah Branch (9.4% pool share, 0.7% projected own) reached 48% of the picks
+   under the 2x top share flat cap, because a flat cap treats a rare player like the chalk and Savant Score loves cheap
+   leverage. On top of the flat cap (every slate, 5+ games too) each player is also held to his own pool share x clPer
+   (2; min cap 5%, a player may always reach his pool share; loosening adds points to both).
    Identity, entries file parsing and the upload file come from picker-core.js. */
 (function(root){
 'use strict';
@@ -35,7 +39,8 @@ const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return
 /* (a pool without the column is ranked by file order, see parsePool) */
 const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, depth: 10, classicCap: 0, // classicCap 0 = auto (avg of the top 3 pool shares)
   noPlayerCap: false, cptCap: 'same', cptTol: 10, // showdown captains: 'same' = the player rule, 'share' = captain pool share + cptTol points
-  clShare: false, clTol: 5, clHard: 0, // clHard > 0: classic hard cap % for every player (NHL 50), 1-4 game slates
+  clShare: false, clTol: 5, clHard: 0, clPer: 0, // clPer > 0: classic per-player cap = pool share x clPer, alongside the flat/hard cap (NFL 2)
+  // clHard > 0: classic hard cap % for every player (NHL 50), 1-4 game slates
   // classic: true = each player capped at his own pool share + clTol points (NBA), else the flat cap
   games: 0, bigGames: 5, bigMult: 2, // classic: slates with bigGames+ games use a flat cap = top player's pool share x bigMult (0 = off)
   repick: 0, // > 0: the pool's top repick lineups (Savant Score order) re-sorted by P90, the rest after them unchanged
@@ -60,7 +65,7 @@ const sdDefaults = sport => Object.assign({}, DEFAULTS, SD_SETS[sdSet(sport)] ||
 /* NBA (Dec 20 backtest, 43 NBA classic slates, DK+FD): each player's own pool share +5 points beat the top 3 flat cap on
    24/43 slates with your entries and 23/43 at contest max, and won the holdout in both (+73% vs +26%, +79% vs +32%).
    Applies on 1-4 game slates and unknown game counts; 5+ game slates keep the 2x top share flat cap. */
-const CL_SETS = {NHL: {noPlayerCap: false, clHard: 50, uniques: 2, repick: 500}, NBA: {clShare: true, clTol: 5}};
+const CL_SETS = {NHL: {noPlayerCap: false, clHard: 50, uniques: 2, repick: 500}, NBA: {clShare: true, clTol: 5}, NFL: {clPer: 2}};
 const clSet = sport => CL_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
 const clDefaults = sport => Object.assign({}, DEFAULTS, CL_SETS[clSet(sport)] || {});
 const LOOSEN = [5, 10, 20, 40, Infinity]; // extra points added to the tolerance, step by step
@@ -193,7 +198,10 @@ function pick(pool, ent, opt){
   const cap = classic ? (Number(o.classicCap) > 0 ? Math.min(100, Number(o.classicCap)) : clHard || autoCap) : NaN;
   /* classic per-player cap (NBA, Dec 20): pool share + clTol points, min cap 5% (the backtest's share+5), not on 5+ games */
   const clSh = classic && !big && !noPl && !!o.clShare, clTol = Math.max(0, Number(o.clTol)||0), clMc = DEFAULTS.minCap/100;
-  const limit = (share, t) => clSh ? capCount(N, share, t, false, clMc, 1) : capCount(N, share, t, classic, mc, mult);
+  /* classic per-player x clPer (NFL, Dec 20) on top of the flat / hard cap, every slate; the step's loosening points too */
+  const clPer = classic && !noPl && !clSh && Number(o.clPer) > 0 ? Number(o.clPer) : 0;
+  const limit = (share, t) => clSh ? capCount(N, share, t, false, clMc, 1)
+    : clPer ? Math.min(capCount(N, share, t, true, mc, mult), capCount(N, share, t - base, false, clMc, clPer)) : capCount(N, share, t, classic, mc, mult);
   const cptShare = !classic && o.cptCap==='share', cptTol = Math.max(0, Number(o.cptTol)||0);
   const plLimit = (share, t) => noPl ? Infinity : limit(share, t);
   const cpLimit = (share, t) => t===Infinity ? Infinity : cptShare ? capCount(N, share, cptTol + (t - base), false, mc, 1) : noPl ? Infinity : limit(share, t);
@@ -229,7 +237,7 @@ function pick(pool, ent, opt){
   return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100, mult,
     base, noPlayerCap: noPl, cptCap: cptShare ? 'share' : 'same', cptTol, uniques: Math.max(1, Math.floor(o.uniques||1)), repick: repickUsed ? Math.floor(o.repick) : 0,
     repickMissed: o.repick > 0 && !pool.hasP90, big, games: Number(o.games)||0, bigGames: Number(o.bigGames)||5, bigMult: Number(o.bigMult)||0,
-    clShare: clSh, clTol, clHard};
+    clShare: clSh, clTol, clHard, clPer};
 }
 
 /* Cap in % of the picks for a player (or captain) with this pool share (0..1), at the last tolerance the walk used
@@ -239,6 +247,7 @@ function capPct(res, share, forCpt){
   if(!res.classic && forCpt && res.cptCap==='share') return Math.min(100, capCount(N, share||0, (res.cptTol||0) + (t - (res.base||0)), false, (res.minCap||0)/100, 1)/N*100);
   if(res.noPlayerCap) return null;
   if(res.clShare) return Math.min(100, capCount(N, share||0, t, false, DEFAULTS.minCap/100, 1)/N*100);
+  if(res.clPer) return Math.min(100, Math.min(capCount(N, share||0, t, true, 0, 1), capCount(N, share||0, t - (res.base||0), false, DEFAULTS.minCap/100, res.clPer))/N*100);
   return Math.min(100, capCount(N, share||0, t, res.classic, (res.minCap||0)/100, res.mult)/N*100);
 }
 
