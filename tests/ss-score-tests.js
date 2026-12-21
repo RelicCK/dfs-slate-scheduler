@@ -121,7 +121,14 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
   t('upload: each contest filled from its own group', up.filled===181 && okRows, {filled: up.filled});
   t('single entry gets the main group\'s first pick', rows.find(r=>r[2]==='33').slice(4,10).join()===g('main').res.picks[0].ids.join());
   t('no split: off, no entries, or classic -> null', S.pickBySize(bp, ent, {...d, sizeSplit:false})===null && S.pickBySize(bp, null, d)===null);
-  t('NBA set has no split', !S.sdDefaults('NBA').sizeSplit); }
+  // Dec 21 NBA showdown: small multi-entry = pool share x2 (captains same rule) + 2 different + top 500 P90; large + SE = old NBA rule
+  const nd = S.sdDefaults('NBA'); t('NBA set: split on, small = x2 / 2 different / P90 500', nd.sizeSplit && !nd.sNoPl && nd.sMult===2 && nd.sCptCap==='same' && nd.sUniq===2 && nd.sRepick===500 && nd.noPlayerCap && nd.cptCap==='share');
+  const so = S.smallOpt(nd); t('NBA smallOpt: player cap x2 +0, captains same, 2 different, repick 500', !so.noPlayerCap && so.mult===2 && so.tol===0 && so.cptCap==='same' && so.uniques===2 && so.repick===500);
+  const nb = S.pickBySize(bp, ent, {...nd, minCap: 5}), ng = k => nb.groups.find(x=>x.key===k).res;
+  t('NBA split: main = no player cap + captain share +10, small = x2 + 2 different', ng('main').noPlayerCap && ng('main').cptCap==='share' && ng('main').uniques===1 && !ng('small').noPlayerCap && ng('small').mult===2 && ng('small').uniques===2 && ng('small').cptCap==='same');
+  const sp = ng('small').picks, sets = sp.map(r=>new Set(r.ids));
+  t('NBA small picks differ by 2+ players', sp.length===30 && sets.every((a, i)=>sets.every((b, j)=>i===j || [...a].filter(x=>b.has(x)).length <= a.size-2)));
+  t('NFL smallOpt unchanged: no player cap, x1.5 mult kept, 1 different', (o=>o.noPlayerCap && o.mult===1.5 && o.uniques===1 && o.repick===0)(S.smallOpt(d))); }
 /* NFL classic (Dec 20): a player rare in the pool (10%) but in every top lineup climbed to the flat cap; pool share x2 on top */
 { const rows = [['QB','RB','WR','TE','DST','Savant Score']]; let sc = 1000;
   for(let i=0;i<100;i++) rows.push((i<10 ? ['9'] : [String(1000+i)]).concat(i%2 ? ['1','2'] : ['3','4'], [String(500+i), String(700+i)], [sc--]));
