@@ -236,5 +236,18 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
   V.setSport('NBA', 'showdown'); const p2 = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join();
   t('all sports: an NBA showdown slate picks exactly as an NBA-only run', p1===p2);
   t('setSport NBA turns all sports off', !V.isAllRun()); }
+{ // dollars (Dec 21): totals of fees, payout, net; w/o best slate; split by sport and site
+  const row = (slate, sport, site, cost, pay) => ({slate, sport, site, picker: {n: 1, cost, pay}});
+  const rows = [row('a','NBA','DK',100,0), row('a','NBA','DK',50,400), row('b','NFL','FD',200,150), row('c','NBA','FD',20,0), {slate:'d', sport:'NBA', site:'DK', picker:{n:0, cost:0, pay:0}}];
+  const o = V.moneyOf({rows});
+  t('money: fees 370, payout 550, net +180, 4 contests, 3 slates', o.fees===370 && o.pay===550 && o.net===180 && o.contests===4 && o.slates===3, o);
+  t('money: best slate a (+250), net without it -70, 1 slate in profit', o.best===250 && o.trimNet===-70 && o.up===1, o);
+  const n = V.moneyOf({rows}, x=>x.sport==='NBA'); t('money: NBA only fees 170 net +230', n.fees===170 && n.net===230, n);
+  V.setSport('NBA', 'showdown');
+  const mk = rule => ({rule, rows, agg: new Map()}), cur = mk({...V.CURRENT}), F = {cands: [cur], cur, plain: mk({cap:'plain'}), you: mk({cap:'you'}), _views: {}};
+  cur.max = cur; F.plain.max = F.plain; F.you.max = F.you;
+  const D = V.money(F, 3);
+  t('money(F): current, no diversification, you rows; sports NBA+NFL, sites DK+FD', D.rows.map(r=>r.kind).join()==='current,plain,you' && D.sports.join()==='NBA,NFL' && D.sites.join()==='DK,FD', D.rows.map(r=>r.kind));
+  t('money(F): by sport/site sums', D.rows[0].e$.sport.NFL.net===-50 && D.rows[0].m$.site.FD.fees===220 && D.rows[2].m$===null); }
 V.setSport('');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

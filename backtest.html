@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=35"></script>
 <script src="js/ss-score-core.js?v=17"></script>
-<script src="js/ss-backtest-core.js?v=32"></script>
+<script src="js/ss-backtest-core.js?v=33"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1196,7 +1196,8 @@ function render(){
   const head = (first, extra) => `<tr><th>${first}</th><th title="Slates where the rule couldn't fill all your entries (caps that never loosen)">Slates short</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
   const mr = c => { const m = c.rows.map(x=>x.maxRank).filter(Boolean); if(!m.length) return '–'; const u = [...new Set(c.rows.map(x=>x.slate+'|'+x.maxRank))].map(x=>+x.split('|').pop()).sort((a,b)=>a-b); return u[Math.floor((u.length-1)/2)].toLocaleString(); };
   let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(spName(SVF.sport))} ${fmt} slate${items.length===1?'':'s'}${SVF.sport==='ALL' ? ' ('+esc(sportCounts(items))+')' : ''}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does.${SVF.sport==='ALL' ? ' <b>All sports:</b> "current rules" = each slate\'s own sport\'s current rule, and a rule that changes one thing (say a hard 30% cap) keeps the rest of each sport\'s current rule (NHL classic keeps 2 different + P90 500); rules that set everything run the same on every sport.' : ''} ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).${notes.length ? ` <span class="warn">${notes.length} left out: ${esc(notes.join(' · '))}</span>` : ''}</div>`;
-  h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
+  h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = dollars, verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
+  h += moneyHtml(SVF.F, fmt);
   h += bothHtml(SVF.F, fmt, meth);
   h += `<h4 style="margin:12px 0 4px">Details: ${mode==='max' ? 'contest max entries' : 'your entries'}</h4><div class="small muted">${mode==='max' ? 'Every contest with standings gets its own pick at the most entries anyone had in it (single entry = 1), including extra contests you didn\'t enter.' : 'One pick for all your entries on the slate, handed out like the upload file.'} Switch with “Details for” above.</div>`;
   h += `<h4 style="margin:12px 0 4px">Verdict</h4>`;
@@ -1216,6 +1217,47 @@ function render(){
   $('svOut').innerHTML = h;
   $('svOut').querySelectorAll('[data-svcopy]').forEach(b=>b.onclick = async ()=>{ const short = b.dataset.svcopy==='short', t = short ? shortText() : exportText(), ok = await copyText(t), msg = b.parentNode.querySelector('[data-svcopymsg]');
     msg.innerHTML = ok ? `<span class="good"> Copied ${short ? 'short' : 'full'} results (${t.length.toLocaleString()} characters). Paste it into the chat.</span>` : '<textarea class="exptxt" readonly>'+esc(t)+'</textarea>'; });
+}
+/* Dollars (person, Dec 21): totals across the run in $, both modes, overall + by sport (all-sports runs) + by site. */
+const usd = v => v==null || !isFinite(v) ? '–' : (v < -0.5 ? '-' : '')+'$'+Math.abs(Math.round(v)).toLocaleString();
+const usdS = v => v==null || !isFinite(v) ? '–' : (v > 0.5 ? '+' : v < -0.5 ? '-' : '')+'$'+Math.abs(Math.round(v)).toLocaleString();
+const moneyName = (r, fmt) => r.kind==='current' ? 'Current rules' : r.kind==='plain' ? 'No diversification (Savant top X)' : r.kind==='you' ? 'Your entries (what you played)' : SV.ruleText(r.c.rule, fmt)+(r.kind==='h2h' ? ' (head-to-head)' : '');
+const moneyShortName = (r, fmt) => r.kind==='current' ? 'Current' : r.kind==='plain' ? 'No diversification' : r.kind==='you' ? 'You (played)' : SV.ruleText(r.c.rule, fmt)+(r.kind==='h2h' ? ' (H2H)' : '');
+function moneyHtml(F0, fmt){
+  const D = SV.money(F0, 3); if(!D) return '';
+  const cells = o => !o ? '<td>–</td>'.repeat(5) : `<td class="nw">${usd(o.fees)}</td><td class="nw">${usd(o.pay)}</td><td class="nw ${o.net > 0.5 ? 'pos' : ''}"><b>${usdS(o.net)}</b></td><td class="nw">${usdS(o.trimNet)}</td><td class="nw">${o.up} / ${o.slates}</td>`;
+  const sub = '<th>Fees</th><th>Payout</th><th>Net</th><th title="Net minus the one slate that made the most">Net without best slate</th><th>Slates in profit</th>';
+  let h = `<h4 style="margin:12px 0 4px">Dollars <span class="muted tiny" style="font-weight:400">totals across every slate in this run</span></h4>`;
+  h += `<div class="small muted">Your entries = the rule's pick played in your real entries (your fees). Contest max = every contest with standings entered at its max (most entries anyone had), extra contests included. Payouts are estimates (each pick dropped into the real field, Dupe Checker model). Net = payout - fees. These are totals, so big-fee slates count more here than in the ROI-per-slate tables.</div>`;
+  h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="5">Your entries</th><th colspan="5">Contest max</th></tr><tr>${sub}${sub}</tr>`;
+  h += D.rows.map(r=>`<tr><td>${esc(moneyName(r, fmt))}</td>${cells(r.e$ && r.e$.all)}${r.kind==='you' ? '<td colspan="5" class="muted">same as your entries</td>' : cells(r.m$ && r.m$.all)}</tr>`).join('') + `</table></div>`;
+  const split = (key, groups, nameOf, title) => { if(groups.length < 2) return '';
+    let t = `<div class="small" style="margin-top:6px"><b>${title}</b> <span class="muted">net (fees)</span></div><div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="${groups.length}">Your entries</th><th colspan="${groups.length}">Contest max</th></tr><tr>${groups.map(g=>'<th>'+esc(nameOf(g))+'</th>').join('').repeat(2)}</tr>`;
+    const g1 = (o) => !o || !o.contests ? '<td class="muted">–</td>' : `<td class="nw ${o.net > 0.5 ? 'pos' : ''}">${usdS(o.net)} <span class="muted">(${usd(o.fees)})</span></td>`;
+    t += D.rows.map(r=>`<tr><td>${esc(moneyName(r, fmt))}</td>${groups.map(g=>g1(r.e$ && r.e$[key][g])).join('')}${groups.map(g=>r.kind==='you' ? '<td class="muted">same</td>' : g1(r.m$ && r.m$[key][g])).join('')}</tr>`).join('');
+    return t + `</table></div>`; };
+  h += split('sport', D.sports, sportShort, 'By sport') + split('site', D.sites, st=>st, 'By site');
+  return h;
+}
+// full copy: every rule, both modes, overall + by sport + by site
+function moneyExport(F0, fmt){
+  const D = SV.money(F0, 3); if(!D) return [];
+  const one = o => !o || !o.contests ? '-' : `fees ${usd(o.fees)}, payout ${usd(o.pay)}, net ${usdS(o.net)} (w/o best slate ${usdS(o.trimNet)}), ROI ${p0(o.roi)}, in profit ${o.up}/${o.slates} slates`;
+  const grp = (r, mode, key, groups) => groups.length < 2 ? '' : ' || '+groups.map(g=>{ const o = r[mode] && r[mode][key][g]; return `${key==='sport' ? sportShort(g) : g} ${!o || !o.contests ? '-' : usdS(o.net)+' on '+usd(o.fees)}`; }).join(', ');
+  const L = ['', 'DOLLARS (totals across all slates; payout = model estimate; E = your entries, M = every contest at max entries)'];
+  for(const r of D.rows){ L.push(moneyName(r, fmt));
+    L.push(`  E: ${one(r.e$ && r.e$.all)}${grp(r, 'e$', 'sport', D.sports)}${grp(r, 'e$', 'site', D.sites)}`);
+    if(r.kind!=='you') L.push(`  M: ${one(r.m$ && r.m$.all)}${grp(r, 'm$', 'sport', D.sports)}${grp(r, 'm$', 'site', D.sites)}`); }
+  return L;
+}
+// short copy: same rules, one line each
+function moneyShort(F0, fmt){
+  const D = SV.money(F0, 1); // top 1 both-modes rule only, to leave room in one chat message if(!D) return [];
+  const one = o => !o || !o.contests ? '-' : `fees ${usd(o.fees)}, pay ${usd(o.pay)}, net ${usdS(o.net)} (w/o best ${usdS(o.trimNet)})`;
+  const grp = (r, mode, key, groups) => groups.length < 2 ? '' : '; '+groups.map(g=>{ const o = r[mode] && r[mode][key][g]; return `${key==='sport' ? sportShort(g) : g} ${!o || !o.contests ? '-' : usdS(o.net)+'/'+usd(o.fees)}`; }).join(', ');
+  const L = ['', 'DOLLARS (totals; E = your entries, M = all contests at max; splits = net/fees)'];
+  for(const r of D.rows) L.push(`${moneyShortName(r, fmt)}: E ${one(r.e$ && r.e$.all)}${grp(r, 'e$', 'sport', D.sports)}${grp(r, 'e$', 'site', D.sites)}${r.kind==='you' ? '' : ` | M ${one(r.m$ && r.m$.all)}${grp(r, 'm$', 'sport', D.sports)}${grp(r, 'm$', 'site', D.sites)}`}`);
+  return L;
 }
 /* Both modes side by side: each method's verdict in each mode, and rules that beat the current rules on more than half
    of slates in both (the person's bar: a change has to win both ways). */
@@ -1366,6 +1408,7 @@ function exportText(){
   L0.push(`SAVANT SCORE BACKTEST BOTH MODES (your entries | contest max, ${contestsOf(M)} contests at max)`);
   if(SVF.notes.length) L0.push(`LEFT OUT: ${SVF.notes.join(' | ')}`);
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : `${v.change ? 'CHANGE' : 'KEEP'} (${SV.ruleText(v.top.c.rule, SVF.fmt)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`; L0.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: entries ${t(a)} | max ${t(b)}`); }
+  L0.push(...moneyExport(F0, SVF.fmt));
   const hot = H => H ? ` | holdout entries ${p0(H.entries.roi)} vs ${p0(H.entries.def)}, max ${p0(H.max.roi)} vs ${p0(H.max.def)}` : '';
   const HH = SVF.fmt==='showdown' || SV.h2h().length ? SV.headToHead(F0) : null;
   if(HH){ L0.push(''); L0.push('HEAD-TO-HEAD (current vs '+SV.h2hLabel()+'; holdout = switch only if >half of other slates in both modes)');
@@ -1396,6 +1439,7 @@ function shortText(){
   head.push(ln('Current rules', SV.stats(F0.cur, F0.cur.agg), SV.stats(M.cur, M.cur.agg)));
   head.push(ln('No diversification', SV.stats(F0.plain, F0.cur.agg), SV.stats(M.plain, M.cur.agg)));
   { const a = SV.stats(F0.you, F0.cur.agg); head.push(`Your entries (what you played): ${p0(a.roi)}, w/o best ${p0(a.trim)}, top1 ${a.top1}`); }
+  head.push(...moneyShort(F0, fmt));
   head.push('', 'VERDICTS');
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : SV.isCurrent(v.top.c.rule) ? 'KEEP (current first)' : `${v.change ? 'CHANGE' : 'KEEP'} (${rt(v.top.c.rule)} ${p0(v.top.st.roi)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`;
     head.push(`${name.replace('contest','slate').replace('defaults','current rules')}: E ${t(a)} | M ${t(b)}`); }
