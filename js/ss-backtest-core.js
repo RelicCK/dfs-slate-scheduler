@@ -80,6 +80,9 @@ const H2H_NFL = [{...BASE, cap:'share+10'}, {...BASE, cap:'share+20'}, {...BASE,
 /* NBA showdown (Dec 17, 67-slate run): the old rule (share x1.5) and pool share x2 per player + 2 players different +
    top 500 re-picked by P90 (captain cap = the same x2 rule, caps loosen as usual). */
 /* + (Dec 20, same CFB run): the old rule (share x1.5) with the top 500 re-picked by P90. */
+/* (Dec 21, 78 slates, person said yes) share x2 + 2 different + P90 500 is now the Savant page's rule for SMALL NBA showdown
+   contests (size split, like NFL). The backtest doesn't model the split: 'current' stays the large GPP + SE rule (no player
+   cap + captain share +10), so this head-to-head keeps comparing the two. */
 const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2, order:'p90 500'}, {...BASE, cap:'share*1.5', order:'p90 500'}];
 /* Classic (Dec 18, person asked "what if I capped classic slates at 30%"; friend's study: flat 30% best, +9.4%):
    a hard 30% cap for every player, Savant Score order, 1 different. NHL classic also keeps the old top 3 flat rule and

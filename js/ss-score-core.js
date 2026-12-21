@@ -49,8 +49,10 @@ const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, dep
   repick: 0, // > 0: the pool's top repick lineups (Savant Score order) re-sorted by P90, the rest after them unchanged
   /* contest-size split (showdown, with an entries file): small multi-entry contests (under 5,000 estimated entries,
      PickerCore.contestGroup) get their own picks with these player / captain rules; large GPPs and single entry keep the
-     rules above. sizeSplit false = one set of picks for every contest (as before). */
-  sizeSplit: false, sNoPl: false, sCptCap: 'same', sCptTol: 10};
+     rules above. sizeSplit false = one set of picks for every contest (as before).
+     sMult > 0: small contests cap each player at pool share x sMult (+ sTol points) instead of the main rule's player cap;
+     sUniq > 0: players different in small contests (0 = same as main); sRepick: small contests' P90 re-pick (0 = off). */
+  sizeSplit: false, sNoPl: false, sCptCap: 'same', sCptTol: 10, sMult: 0, sTol: 0, sUniq: 0, sRepick: 0};
 /* Showdown cap rules per sport ("sets"); a sport not listed uses DEFAULTS. NBA (Dec 17 backtest, 67 NBA showdown slates:
    beat share x1.5 on 39/67 slates with your entries and 37/67 at contest max, holdout passed in both): no player cap,
    each captain capped at his captain pool share +10 points (same min cap and loosening). */
@@ -58,7 +60,11 @@ const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, dep
    both holdouts, but all of its gain came from small contests (under 5,000); in large GPPs it lost (-26% vs +30% with your
    entries, 7 of 19 slates). Person chose the split: small multi-entry contests use no player cap + captain share +10,
    large GPPs and single entry keep x1.5. */
-const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10}, NFL: {sizeSplit: true, sNoPl: true, sCptCap: 'share', sCptTol: 10}};
+/* NBA small contests (Dec 21, 78 NBA showdown slates; person said yes): the head-to-head rule pool share x2 per player
+   (captains by the same x2 rule on their captain share) + 2 players different + the pool's top 500 re-picked by P90 won
+   39 of 70 slates in small contests (+30% vs +4%). Overall it beat the current rule on ROI in both modes but only 35/78
+   slates at contest max and lost in large GPPs, so large GPPs and single entry keep no player cap + captain share +10. */
+const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10, sizeSplit: true, sNoPl: false, sMult: 2, sTol: 0, sCptCap: 'same', sUniq: 2, sRepick: 500}, NFL: {sizeSplit: true, sNoPl: true, sCptCap: 'share', sCptTol: 10}};
 const sdSet = sport => SD_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
 const sdDefaults = sport => Object.assign({}, DEFAULTS, SD_SETS[sdSet(sport)] || {});
 /* Classic rules per sport. NHL (Dec 17 backtest, 7 NHL classic slates, the first classic run where a change passed every
@@ -270,7 +276,10 @@ function exposure(pool, ent, res){
 }
 
 /* Rules for small contests under the size split: the main rules with the small player / captain cap settings. */
-function smallOpt(o){ return Object.assign({}, o, {noPlayerCap: !!o.sNoPl, cptCap: o.sCptCap==='share' ? 'share' : 'same', cptTol: Math.max(0, Number(o.sCptTol)||0)}); }
+function smallOpt(o){ const s = {noPlayerCap: !!o.sNoPl, cptCap: o.sCptCap==='share' ? 'share' : 'same', cptTol: Math.max(0, Number(o.sCptTol)||0), repick: Math.max(0, Math.floor(Number(o.sRepick)||0))};
+  if(Number(o.sMult) > 0){ s.mult = Number(o.sMult); s.tol = Math.max(0, Number(o.sTol)||0); } // own player cap: pool share x sMult
+  if(Number(o.sUniq) > 0) s.uniques = Math.floor(Number(o.sUniq));
+  return Object.assign({}, o, s); }
 /* Contest-size split. Needs a showdown pool, an entries file and opt.sizeSplit; else null (one pick for everything).
    Returns {groups: [{key: 'main'|'small', only(entry), n, res}], contests: [{contestId, name, fee, entries, size, group, rule}]}.
    'main' = large GPPs (5,000+ or no size in the name) + single entry, with the main rules; 'small' = multi-entry
