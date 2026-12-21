@@ -201,6 +201,7 @@ async function add(name, text){
   // an entries file you already added counts
   if(!st.ent){ try{ const f = (JSON.parse(localStorage.getItem('entryFiles')||'[]')).find(f=>entriesMatch(st, f.name, f.text)); if(f) st.ent = f.name; }catch(e){} }
   a.unshift(st); store(a); onChange();
+  if(!st.ent) syncedEntries();
   const what = st.site==='FD' ? 'FanDuel slate '+st.fdSlate : st.state==='found' ? 'DraftKings '+st.sport+' '+st.type+' '+label(st) : 'a DraftKings slate (not found yet)';
   return {ok: st.state==='found', msg: 'Sim Savant file '+name+': '+what};
 }
@@ -219,6 +220,15 @@ function entriesAdded(name, text){
   for(const st of a) if(!st.ent && st.state==='found' && entriesMatch(st, name, text)){ st.ent = name; st.entAt = Date.now(); hit++; }
   if(hit){ store(a); onChange(); }
   return hit;
+}
+
+/* Start cards still waiting for entries: look through the files added on your other machines (sync repo) */
+let looking = false;
+async function syncedEntries(){
+  if(looking || !root.EntrySync || !root.EntrySync.configured() || !load().some(s=>!s.ent && s.state==='found')) return;
+  looking = true;
+  try{ for(const f of await root.EntrySync.remoteFiles([])) entriesAdded(f.name, f.text); }catch(e){ console.warn('Synced entries lookup failed:', e.message); }
+  finally{ looking = false; }
 }
 
 function remove(key){ store(load().filter(x=>x.key!==key)); delFiles(key); onChange(); }
@@ -246,7 +256,7 @@ function render(el, pickFile){
 }
 
 const api = {sniff, readIds, sportHint, findGroup, dkNames, entriesMatch, entriesIds, slateGroup, label, DK_ENTRIES, DK_EDIT, FD_UPCOMING,
-  add, entriesAdded, render, remove, getFile, list: load, setOnChange: f=>{ onChange = f; }};
+  add, entriesAdded, syncedEntries, render, remove, getFile, list: load, setOnChange: f=>{ onChange = f; }};
 if(typeof module!=='undefined' && module.exports) module.exports = api;
 root.SSStart = api;
 })(typeof window!=='undefined' ? window : globalThis);

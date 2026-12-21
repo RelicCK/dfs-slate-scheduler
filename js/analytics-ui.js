@@ -22,7 +22,7 @@ function slotDefault(i){ const d = LS.get('aSlot'+i, {}); return {name: d.name |
 const S = {stdText:null, stdFile:'', std:null, projText:null, projFile:'', proj:null, sets: Array.from({length:10}, (_,i)=>slotDefault(i)),
   overrides:{}, winnings:{}, meta:{site:'DK', sport:'', date:'', name:'', contestId:'', fee:null, prizePool:null, rakePct:null},
   A:null, setRes:[], historyId:null, legacy:false, theo:{text:null, fileName:'', parsed:null, contest:null, error:''}, theoRes:null};
-let view = LS.get('aView','overview');
+let view = location.hash==='#history' ? 'history' : LS.get('aView','overview'); // #history: linked from the pickers when sync isn't set up
 const sortState = {};
 let tracked = LS.get('aTracked', null) || ['relicck','','','','',''];
 const trackedList = () => tracked.map(x=>x.trim()).filter(Boolean);
