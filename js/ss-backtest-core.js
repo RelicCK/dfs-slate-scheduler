@@ -658,6 +658,33 @@ function contestMean(F){
   const cands = F.cands.map(re), cur = F.cur ? cands[F.cands.indexOf(F.cur)] : null;
   return F._cm = {...F, cands, cur, plain: re(F.plain), plain0: re(F.plain0), you: re(F.you), _views: {}, _blh: null, weighting: 'contest mean'};
 }
-const api = {sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+/* Dollars (person, Dec 21: "I want dollar figure"). Totals across the run, not per-slate averages: fees, estimated
+   payout (Dupe Checker model) and net $, in each mode, overall and by sport and by site. Net without best slate = net
+   minus the single slate that made the most. Rules: current, no diversification, your entries (what you played; the
+   same in both modes), the head-to-head rules and the top n rules that win both modes. */
+function moneyOf(c, keep){
+  const o = {fees: 0, pay: 0, contests: 0}, bySlate = new Map(); if(!c) return null;
+  for(const x of c.rows){ const p = x.picker; if(!p || !p.n || (keep && !keep(x))) continue;
+    o.fees += p.cost; o.pay += p.pay; o.contests++; bySlate.set(x.slate, (bySlate.get(x.slate)||0) + p.pay - p.cost); }
+  const nets = [...bySlate.values()]; o.slates = nets.length; o.net = o.pay - o.fees; o.roi = o.fees ? o.pay/o.fees - 1 : null;
+  o.best = nets.length ? Math.max(...nets) : 0; o.trimNet = nets.length > 1 ? o.net - o.best : o.net; o.up = nets.filter(v=>v > 1e-9).length;
+  return o;
+}
+function money(F, n){
+  const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
+  const rows = [], seen = new Set();
+  const add = (i, kind) => { if(i < 0 || seen.has(i)) return; seen.add(i); rows.push({kind, c: F.cands[i], e: F.cands[i], m: M.cands[i]}); };
+  add(F.cands.indexOf(F.cur), 'current');
+  rows.push({kind: 'plain', e: F.plain, m: M.plain});
+  rows.push({kind: 'you', e: F.you, m: null});
+  const hid = new Set(h2h().map(ruleId)); F.cands.forEach((c, i)=>{ if(hid.has(ruleId(c.rule))) add(i, 'h2h'); });
+  bothModes(F).slice(0, n==null ? 3 : n).forEach(x=>add(F.cands.indexOf(x.c), 'both'));
+  const all = F.cur.rows.concat(M.cur.rows);
+  const sports = [...new Set(all.map(x=>x.sport||'?'))].sort(), sites = ['DK','FD'].filter(st=>all.some(x=>(x.site||'DK')===st));
+  for(const r of rows) for(const mode of ['e','m']){ const c = r[mode]; if(!c){ r[mode+'$'] = null; continue; }
+    r[mode+'$'] = {all: moneyOf(c), sport: Object.fromEntries(sports.map(s=>[s, moneyOf(c, x=>(x.sport||'?')===s)])), site: Object.fromEntries(sites.map(st=>[st, moneyOf(c, x=>(x.site||'DK')===st)]))}; }
+  return {rows, sports, sites};
+}
+const api = {money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
