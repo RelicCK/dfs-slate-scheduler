@@ -218,5 +218,23 @@ for(const sp of ['NBA','NFL','NHL']){ V.setSport(sp, 'showdown'); const b = V.h2
   t('flex 30 / captain 30 (never loosen): flex <= 12 and captain <= 12 of 40 each', Math.max(...P18.map(fx)) <= 12 && Math.max(...P18.map(cp)) <= 12, [P18.map(fx), P18.map(cp)]);
   t('flex 30 counts flex apart from captain: some player above 30% combined', Math.max(...P18.map(all)) > 12, P18.map(all)); }
 t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'flex 30, hard 30'}).cap.join()==='flex 30' && V.parseLists({cap:'flex30', cpt:'flex 30, hard 30'}).bad.join()==='cpt flex 30');
+{ // all sports (Dec 21): each slate runs under its own sport; parts a rule leaves as current follow the slate's sport
+  V.setSport('NHL', 'classic'); const nhl = V.ruleId(V.CURRENT), nhlHard = V.ruleId({...V.CURRENT, cap:'hard 30'});
+  V.setSport('NBA', 'classic'); const nba = V.ruleId(V.CURRENT);
+  V.setSport('ALL', 'classic'); const allId = V.ruleId(V.CURRENT);
+  t('all sports: flag on, current = plain base rule', V.isAllRun() && V.CURRENT.uniques===1 && V.CURRENT.order==='savant' && /each sport/.test(V.capText('current', 'classic')));
+  const a = V.inSport('NHL', c => V.ruleId(V.forSport({...c}, c))), b = V.inSport('NHL', c => V.ruleId(V.forSport({...c, cap:'hard 30'}, c))), d = V.inSport('NBA', c => V.ruleId(V.forSport({...c}, c)));
+  t('all sports: current on an NHL slate = NHL current, on NBA = NBA current', a===nhl && d===nba, [a, nhl, d, nba]);
+  t('all sports: hard 30 on an NHL slate keeps NHL\'s 2 different + P90', b===nhlHard, [b, nhlHard]);
+  t('all sports: state put back after each slate', V.isAllRun() && V.ruleId(V.CURRENT)===allId);
+  const x = V.inSport('NHL', c => V.ruleId(V.forSport({...c, uniques: 3}, c)));
+  t('all sports: a changed knob stays changed', /\/3\//.test(x), x);
+  const SPn = V.prep(pool, key, null), itm = {key:'k', site:'DK', sport:'NHL', S: SPn, slate:{pool}, cs: [], recs: []};
+  t('all sports: runItem with no contests is empty and leaves state alone', V.runItem(itm, {...V.CURRENT}).length===0 && V.isAllRun() && V.ruleId(V.CURRENT)===allId);
+  V.setSport('ALL', 'showdown');
+  const p1 = V.inSport('NBA', c => V.pick(SP, V.forSport({...c}, c), 40).picks.map(r=>r.i).join());
+  V.setSport('NBA', 'showdown'); const p2 = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join();
+  t('all sports: an NBA showdown slate picks exactly as an NBA-only run', p1===p2);
+  t('setSport NBA turns all sports off', !V.isAllRun()); }
 V.setSport('');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

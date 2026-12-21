@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=2"></script>
 <script src="js/backtest-core.js?v=35"></script>
 <script src="js/ss-score-core.js?v=17"></script>
-<script src="js/ss-backtest-core.js?v=31"></script>
+<script src="js/ss-backtest-core.js?v=32"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1107,6 +1107,8 @@ const lsKey = fmt => 'svLists:'+fmt;
 const listsTyped = fmt => { try{ return Object.assign({}, SV.LISTS[fmt], JSON.parse(localStorage.getItem(lsKey(fmt))||'{}')); }catch(e){ return {...SV.LISTS[fmt]}; } };
 const fmtNow = () => $('svFmt').value;
 let SVF = null; // last run
+// 'ALL' = every sport's slates of the chosen type together (each slate keeps its own sport's current rule)
+const spName = sp => sp==='ALL' ? 'all-sports' : sp;
 function renderOpts(){
   const fmt = fmtNow(), L = listsTyped(fmt); $('svFmtL').textContent = fmt==='classic' ? 'Classic' : 'Showdown';
   $('svOpts').innerHTML = SV.KNOBS.filter(k=>k!=='pool' && (fmt!=='classic' || k!=='cpt')).map(k=>`<label class="small"${k==='cap' || k==='cpt' ? ' style="grid-column:1/-1"' : ''}>${LBL[k]}<input type="text" data-sv="${k}" value="${esc(L[k])}" style="width:100%"></label>`).join('');
@@ -1130,7 +1132,7 @@ function svSlates(){
     // counts, with its default pool standing in for min salary 0 (left out of the min salary 0 vs default comparison)
     if(!pool || !(f.entries || f.sb_proj) || !res.length || (src==='both' && !f.sv_pool0 && Ledger.needsZeroPool(r))) continue;
     if(src!=='old' && r.svPre) continue; // classic: only the end-of-slate pool counts, not the pre-slate one
-    if(r.sport && r.sport!==sport) continue;
+    if(sport!=='ALL' && r.sport && r.sport!==sport) continue;
     if(fmtOfRec(r)!==fmt) continue;
     if(site!=='all' && (r.site||'DK')!==site) continue;
     out.push({key, r, res, pool, pool0: src==='both' ? f.sv_pool0 : null});
@@ -1149,7 +1151,7 @@ async function run(){
   SV.setSport($('svSport').value, fmtNow());
   const fmt = fmtNow(), sport = $('svSport').value, src = $('svSrc').value, list = svSlates(), P = listsFor(fmt), rules = SV.grid(P, fmt);
   const say = (t, f) => { $('svMsg').innerHTML = t; if(f!=null){ $('svProg').hidden = false; $('svProg').firstChild.style.width = Math.round(f*100)+'%'; } };
-  if(!list.length){ say(`<span class="warn">No ${esc(sport)} ${fmt} slates with ${src==='both' ? 'both Savant Score pools (min salary 0 and default)' : src==='old' ? 'an older pool' : 'that Savant Score pool'}, your entries file and standings yet.</span>`); return; }
+  if(!list.length){ say(`<span class="warn">No ${esc(spName(sport))} ${fmt} slates with ${src==='both' ? 'both Savant Score pools (min salary 0 and default)' : src==='old' ? 'an older pool' : 'that Savant Score pool'}, your entries file and standings yet.</span>`); return; }
   $('svRun').disabled = true; $('svOut').innerHTML = ''; SVF = null;
   try{
     const items = [], notes = [], used = new Set();
@@ -1169,7 +1171,7 @@ async function run(){
             const fit = SV.contestFits(C, it.slate); if(fit!=null && fit < 0.8){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: from another game (its players aren't in this slate's pool)`); continue; }
             cs.push(C); }catch(err){ notes.push(`${r.date} ${r.label} ${c.name||c.id}: ${err.message}`); } }
         if(!cs.length) notes.push(`${r.date} ${r.label}: none of its contests' standings could be read`);
-        if(cs.length) items.push({key, site: r.site||'DK', date: r.date, label: r.label, S: it.S, slate: it.slate, Z: Z ? {S: Z.S, slate: Z.slate} : src==='both' ? {S: it.S, slate: it.slate, same: true} : null, cs, recs: Object.values(r.contests||{})});
+        if(cs.length) items.push({key, site: r.site||'DK', sport: r.sport||'', date: r.date, label: r.label, S: it.S, slate: it.slate, Z: Z ? {S: Z.S, slate: Z.slate} : src==='both' ? {S: it.S, slate: it.slate, same: true} : null, cs, recs: Object.values(r.contests||{})});
       }catch(err){ notes.push(`${r.date} ${r.label}: ${err.message}`); }
     }
     // slates and contests from earlier runs (another sport / format, or the Picker search) go, so memory doesn't grow run after run
@@ -1181,7 +1183,7 @@ async function run(){
     SV.finish(F); SVF = {F, items, notes, fmt, sport, src, site: $('svSite').value, at: new Date()};
     // every slate the run looked at counts as seen, including ones left out (the results line names them and why),
     // so a slate that can't be used doesn't stay "new" forever
-    if(src!=='old') markRun(sport, fmt, list.map(x=>x.key));
+    if(src!=='old'){ if(sport==='ALL'){ const by = {}; for(const x of list) (by[x.r.sport||'?'] = by[x.r.sport||'?'] || []).push(x.key); markRuns(Object.entries(by), fmt); } else markRun(sport, fmt, list.map(x=>x.key)); }
     say(''); $('svProg').hidden = true; render();
   }catch(err){ console.error(err); say('<span class="warn">'+esc(err.message)+'</span>'); }
   finally{ $('svRun').disabled = false; }
@@ -1193,7 +1195,7 @@ function render(){
   const row = (name, s, extra, c) => `<tr><td>${name}</td><td class="nw">${c && c.short!=null ? c.short : '–'}</td><td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${s.slatesOf ? s.slatesBeat+' / '+s.slatesOf : '–'}</td><td class="nw">${s.top1}${s.top01 ? ' <span class="muted">('+s.top01+')</span>' : ''}</td>${extra==null ? '' : '<td class="nw">'+extra+'</td>'}</tr>`;
   const head = (first, extra) => `<tr><th>${first}</th><th title="Slates where the rule couldn't fill all your entries (caps that never loosen)">Slates short</th><th title="Average of the slates' ROI (every slate counts once)">ROI per slate</th><th>Without best slate</th><th>Slates beating current</th><th title="Top 1% finishes (top 0.1% in brackets)">Top 1%</th>${extra ? '<th>'+extra+'</th>' : ''}</tr>`;
   const mr = c => { const m = c.rows.map(x=>x.maxRank).filter(Boolean); if(!m.length) return '–'; const u = [...new Set(c.rows.map(x=>x.slate+'|'+x.maxRank))].map(x=>+x.split('|').pop()).sort((a,b)=>a-b); return u[Math.floor((u.length-1)/2)].toLocaleString(); };
-  let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(SVF.sport)} ${fmt} slate${items.length===1?'':'s'}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does. ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).${notes.length ? ` <span class="warn">${notes.length} left out: ${esc(notes.join(' · '))}</span>` : ''}</div>`;
+  let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(spName(SVF.sport))} ${fmt} slate${items.length===1?'':'s'}${SVF.sport==='ALL' ? ' ('+esc(sportCounts(items))+')' : ''}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does.${SVF.sport==='ALL' ? ' <b>All sports:</b> "current rules" = each slate\'s own sport\'s current rule, and a rule that changes one thing (say a hard 30% cap) keeps the rest of each sport\'s current rule (NHL classic keeps 2 different + P90 500); rules that set everything run the same on every sport.' : ''} ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).${notes.length ? ` <span class="warn">${notes.length} left out: ${esc(notes.join(' · '))}</span>` : ''}</div>`;
   h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
   h += bothHtml(SVF.F, fmt, meth);
   h += `<h4 style="margin:12px 0 4px">Details: ${mode==='max' ? 'contest max entries' : 'your entries'}</h4><div class="small muted">${mode==='max' ? 'Every contest with standings gets its own pick at the most entries anyone had in it (single entry = 1), including extra contests you didn\'t enter.' : 'One pick for all your entries on the slate, handed out like the upload file.'} Switch with “Details for” above.</div>`;
@@ -1243,7 +1245,7 @@ function bothHtml(F0, fmt, meth){
   h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th><th colspan="2">Holdout (rule vs current)</th></tr><tr><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>ROI per slate</th><th>Without best</th><th>Slates beating current</th><th>Your entries</th><th>Contest max</th></tr>`;
   h += `<tr><td>Current rules</td>${cell(ca)}${cell(cb)}<td>–</td><td>–</td></tr>`;
   h += B.length ? B.slice(0, 15).map(x=>`<tr><td>${rt(x.c.rule)}</td>${cell(x.a)}${cell(x.b)}${hoc(SV.pairHoldout(F0, x.c))}</tr>`).join('') : `<tr><td colspan="9" class="muted">None.</td></tr>`;
-  return h + `</table></div>` + siteHtml(F0, fmt) + sizeHtml(F0, fmt) + weighHtml(F0, fmt);
+  return h + `</table></div>` + sportHtml(F0, fmt) + siteHtml(F0, fmt) + sizeHtml(F0, fmt) + weighHtml(F0, fmt);
 }
 /* DK vs FD check (verdicts above stay on both sites together): the current rules, head-to-head rules and top 3 of each
    ranking in each mode, split by site. */
@@ -1267,6 +1269,12 @@ function siteHtml(F0, fmt){
    entry, small multi-entry and large GPP. */
 const sizeShort = g => g==='single' ? 'Single entry' : g==='small' ? 'Small (<5,000)' : 'Large GPP (5,000+)';
 const countShort = g => g==='n1' ? '1 lineup' : g==='n20' ? '2-20 lineups' : '21-150 lineups';
+/* By sport (all-sports runs only): the same rules as DK vs FD, each sport's slates apart. */
+const sportShort = g => g==='?' ? 'Sport unknown' : g;
+function sportHtml(F0, fmt){
+  if(!SVF || SVF.sport!=='ALL') return '';
+  return groupHtml(SV.sportSplit(F0, 3), fmt, sportShort, 'By sport', 'the verdicts above pool every sport', 'Each sport uses only its own slates', 'sport', 'by sport');
+}
 function sizeHtml(F0, fmt){
   return groupHtml(SV.sizeSplit(F0, 3), fmt, sizeShort, 'By contest size', 'the verdicts above pool every contest size', 'Each group uses only its own contests on each slate', 'size', 'by contest size')
     + groupHtml(SV.countSplit(F0, 3), fmt, countShort, 'By lineup count', 'the verdicts above pool every contest', 'Contests grouped by their entry limit (the most entries anyone had in the standings): contest max gives each contest that many picks; your entries gives it your entries from the one pick handed out like the upload file. Each group uses only its own contests on each slate', 'lineup count', 'by lineup count');
@@ -1328,7 +1336,8 @@ function groupExport(S, fmt, short, title){
   return L;
 }
 function sizeExport(F0, fmt){
-  const L = [...groupExport(SV.sizeSplit(F0, 3), fmt, sizeShort, 'BY CONTEST SIZE CHECK'),
+  const L = [...(SVF && SVF.sport==='ALL' ? groupExport(SV.sportSplit(F0, 3), fmt, sportShort, 'BY SPORT CHECK') : []),
+    ...groupExport(SV.sizeSplit(F0, 3), fmt, sizeShort, 'BY CONTEST SIZE CHECK'),
     ...groupExport(SV.countSplit(F0, 3), fmt, countShort, 'BY LINEUP COUNT CHECK (contests by entry limit: 1 / 2-20 / 21-150; contest max = that many picks)')];
   const D = weighData(F0); if(!D) return L;
   const wl = w => !w.multi ? 'every slate has one contest' : `${w.multi}/${w.slates} slates have 2+ contests; biggest contest = ${pc(w.avgTop)} of fees on avg, >50% on ${w.over50}, >75% on ${w.over75}; fee-weighted vs contest-average gap ${Math.round(w.avgGap*100)} pts/slate, opposite sign on ${w.flip}; fees by size ${Object.entries(w.costShare).map(([g, v])=>sizeShort(g)+' '+pc(v)).join(', ')}`;
@@ -1381,7 +1390,7 @@ function shortText(){
   SV.setSport(SVF.sport, SVF.fmt); const F0 = SVF.F, M = SV.modeView(F0, 'max'), fmt = SVF.fmt, rt = r => SV.ruleText(r, fmt);
   const ln = (name, a, b) => `${name}: E ${p0(a.roi)}, w/o best ${p0(a.trim)}, ${a.slatesBeat}/${a.slatesOf}, top1 ${a.top1} | M ${p0(b.roi)}, w/o best ${p0(b.trim)}, ${b.slatesBeat}/${b.slatesOf}, top1 ${b.top1}`;
   const hot = H => H ? ` | holdout E ${p0(H.entries.roi)} vs ${p0(H.entries.def)}, M ${p0(H.max.roi)} vs ${p0(H.max.def)}` : '';
-  const head = [`SAVANT BACKTEST SHORT: ${SVF.sport} ${fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates, ${contestsOf(F0)} contests (your entries) / ${contestsOf(M)} (contest max), ${F0.cands.length} rules`,
+  const head = [`SAVANT BACKTEST SHORT: ${spName(SVF.sport)}${SVF.sport==='ALL' ? ' ('+sportCounts(SVF.items)+')' : ''} ${fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates, ${contestsOf(F0)} contests (your entries) / ${contestsOf(M)} (contest max), ${F0.cands.length} rules`,
     'E = your entries mode, M = contest max mode. Numbers: ROI per slate, without best slate, slates beating current, top 1% finishes.'];
   if(SVF.notes.length) head.push(`LEFT OUT (${SVF.notes.length}): ${SVF.notes.join(' | ')}`.slice(0, 600));
   head.push(ln('Current rules', SV.stats(F0.cur, F0.cur.agg), SV.stats(M.cur, M.cur.agg)));
@@ -1409,7 +1418,8 @@ function shortText(){
     if(lean > 1 && S.rules.some(x=>x.h2h)) L.push('(head-to-head rules left out here to fit; see Copy full results)');
     L.push(nf ? `${nf} of ${S.rules.length} checked rules flagged${flagged.length > maxFlag ? ` (${flagged.length - maxFlag} not shown)` : ''}` : 'No rule flagged');
     return L; };
-  const Si = SV.siteSplit(F0, 3), Sz = SV.sizeSplit(F0, 3), Sn = SV.countSplit(F0, 3);
+  const Si = SV.siteSplit(F0, 3), Sz = SV.sizeSplit(F0, 3), Sn = SV.countSplit(F0, 3), Sp = SVF.sport==='ALL' ? SV.sportSplit(F0, 3) : null;
+  const sportL = mf => !Sp || Sp.groups.length < 2 ? [] : split(Sp, Sp.groups, sportShort, `BY SPORT (E ${Sp.groups.map(g=>sportShort(g)+' '+Sp.count.entries[g].slates+' sl'+(Sp.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sp.groups.map(g=>sportShort(g)+' '+Sp.count.max[g].slates+' sl'+(Sp.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
   const sizeAb = g => g==='single' ? 'SE' : g==='small' ? 'Small' : 'Large';
   const siteL = mf => split(Si, Si ? Si.sites : [], st=>st, Si ? `DK vs FD (${Si.sites.map(st=>st+' '+Si.slates[st]+' sl').join(', ')}; flag = wins one site, clearly loses other)` : '', mf);
   const sizeL = mf => !Sz || Sz.groups.length < 2 ? [] : split(Sz, Sz.groups, sizeAb, `BY CONTEST SIZE (SE / Small <5,000 / Large 5,000+; E ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.entries[g].slates+' sl'+(Sz.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.max[g].slates+' sl'+(Sz.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
@@ -1417,13 +1427,13 @@ function shortText(){
   const countL = mf => !Sn || Sn.groups.length < 2 ? [] : split(Sn, Sn.groups, cntAb, `BY LINEUP COUNT (contest entry limit 1 / 2-20 / 21-150; E ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.entries[g].slates+' sl'+(Sn.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.max[g].slates+' sl'+(Sn.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
   let t = '';
   for(const [n, mf, ln2] of [[10, 5, 0], [10, 2, 0], [10, 2, 1], [7, 1, 1], [5, 0, 1], [3, 0, 1], [5, 1, 2], [3, 0, 2]]){ lean = ln2;
-    t = [...head, ...both(n), ...siteL(mf), ...sizeL(mf), ...countL(mf)].join('\n'); if(t.length <= SHORT_MAX) return t; }
+    t = [...head, ...both(n), ...sportL(mf), ...siteL(mf), ...sizeL(mf), ...countL(mf)].join('\n'); if(t.length <= SHORT_MAX) return t; }
   return t.length > SHORT_MAX ? t.slice(0, SHORT_MAX - 40) + '\n[cut to fit; use Copy full results]' : t;
 }
 function exportMode(F){
   const {items, fmt, src, site, sport} = SVF, cur = SV.stats(F.cur, F.cur.agg), L = [];
   const line = (name, s, c) => `${name}: ROI/slate ${p0(s.roi)}, w/o best ${p0(s.trim)}, beat current ${s.slatesBeat}/${s.slatesOf}, top1 ${s.top1} (0.1%: ${s.top01})${c && c.short ? ', short on '+c.short+' slates' : ''}`;
-  L.push(`SAVANT SCORE BACKTEST ${sport} ${fmt} ${site==='all' ? 'DK+FD' : site}, ${items.length} slates, ${contestsOf(F)} contests, ${src==='old' ? 'OLDER POOLS (Top 1% order, stand-in)' : src==='both' ? 'Savant Score pools, BOTH min salary 0 and default' : src==='sv0' ? 'Savant Score pools, MIN SALARY 0' : 'Savant Score pools, default min salary'}, ${F.cands.length} rules`);
+  L.push(`SAVANT SCORE BACKTEST ${spName(sport)}${sport==='ALL' ? ' ('+sportCounts(items)+'; current = each sport\'s own rule)' : ''} ${fmt} ${site==='all' ? 'DK+FD' : site}, ${items.length} slates, ${contestsOf(F)} contests, ${src==='old' ? 'OLDER POOLS (Top 1% order, stand-in)' : src==='both' ? 'Savant Score pools, BOTH min salary 0 and default' : src==='sv0' ? 'Savant Score pools, MIN SALARY 0' : 'Savant Score pools, default min salary'}, ${F.cands.length} rules`);
   L.push('Slates: '+items.map(it=>it.date+' '+it.site+' '+it.label).join('; '));
   const PC2 = SV.poolCompare(F, 'robust');
   if(PC2){ L.push(`MIN SALARY 0 vs DEFAULT: min-0 higher ROI/slate in ${PC2.zeroWins}/${PC2.n} rules, beats default on >half of slates in ${PC2.zeroMajority}/${PC2.n}`+(PC2.cur ? `; current rules default ${p0(PC2.cur.sd.roi)} vs min-0 ${p0(PC2.cur.sz.roi)} (min-0 better ${PC2.cur.w}/${PC2.cur.of} slates)` : '')); if(F.plain0) L.push(line('No diversification, min salary 0', SV.stats(F.plain0, F.cur.agg), F.plain0)); }
@@ -1445,13 +1455,13 @@ function svMissing(){
   const sport = $('svSport').value, fmt = fmtNow(), out = [];
   for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
     const need0 = needsZero(r); // a min salary 0 pool is only expected on 1-2 game slates
-    if(!f.entries || r.svSkip || (f.sv_pool && !r.svPre && (f.sv_pool0 || !need0)) || !n) continue; out.push({key, r, n, need0, mine: (!r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
+    if(!f.entries || r.svSkip || (f.sv_pool && !r.svPre && (f.sv_pool0 || !need0)) || !n) continue; out.push({key, r, n, need0, mine: (sport==='ALL' || !r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
   return out.sort((a,b)=>(b.mine?1:0)-(a.mine?1:0) || b.n-a.n || (b.r.date > a.r.date ? 1 : -1));
 }
 function renderMiss(){
   const M = svMissing(), shown = svShowAll ? M : M.slice(0, 15);
   $('svMissN').textContent = M.length ? `(${M.length} slate${M.length===1?'':'s'} with standings still need one)` : '(none left to add)';
-  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc($('svSport').value)} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td class="${siteCls(x.r.site)}">${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny">${!x.need0 ? '<b class="warn">1 pool only</b> <span class="muted">(default; '+(Ledger.slateGames(x.r))+' games, skip min salary 0)</span>' : '<b>2 pools</b> <span class="muted">('+(x.r.files.sv_pool ? 'has default, needs min salary 0' : x.r.files.sv_pool0 ? 'has min salary 0, needs default' : 'default + min salary 0')+')</span>'}</td><td class="nw"><button class="sm" data-svadd="${i}">+ pool</button> <button class="sm" data-svskip="${i}" title="Take this slate off the list without adding pools">Skip</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
+  $('svMiss').innerHTML = M.length ? `<div class="tiny muted">Most useful first: ${esc(spName($('svSport').value))} ${fmtNow()} slates, then by contests with standings.</div><table class="small">${shown.map((x, i)=>`<tr><td class="nw">${esc(x.r.date)}</td><td class="${siteCls(x.r.site)}">${esc((x.r.site||'')+' '+(x.r.sport||'')+' '+x.r.label)}</td><td class="nw">${x.n} contest${x.n===1?'':'s'}</td><td class="tiny">${!x.need0 ? '<b class="warn">1 pool only</b> <span class="muted">(default; '+(Ledger.slateGames(x.r))+' games, skip min salary 0)</span>' : '<b>2 pools</b> <span class="muted">('+(x.r.files.sv_pool ? 'has default, needs min salary 0' : x.r.files.sv_pool0 ? 'has min salary 0, needs default' : 'default + min salary 0')+')</span>'}</td><td class="nw"><button class="sm" data-svadd="${i}">+ pool</button> <button class="sm" data-svskip="${i}" title="Take this slate off the list without adding pools">Skip</button></td></tr>`).join('')}</table>${M.length > 15 ? `<a href="#" id="svMore" class="small">${svShowAll ? 'Show fewer' : 'Show all '+M.length}</a>` : ''}` : '';
   $('svMiss').querySelectorAll('[data-svskip]').forEach(b=>b.onclick = ()=>{ const x = shown[+b.dataset.svskip]; Ledger.skipSavant(x.key); renderMiss();
     $('svAddMsg').innerHTML = `<span class="muted">Skipped ${esc(x.r.date+' '+x.r.label)}. </span><a href="#" id="svUnskip" class="small">Undo</a>`;
     $('svUnskip').onclick = e=>{ e.preventDefault(); Ledger.skipSavant(x.key, false); $('svAddMsg').textContent = ''; renderMiss(); }; });
@@ -1486,11 +1496,15 @@ function svReady(){
     const k = (r.sport||'?')+'|'+fmtOfRec(r); (by[k] = by[k] || []).push(key); }
   return by;
 }
-function markRun(sport, fmt, keys){
-  const k = sport+'|'+fmt, at = Date.now(), runs = runsGet();
-  // a DK-only or FD-only run keeps the other site's slates from the previous run of this sport + slate type
-  const prev = runs[k] && $('svSite').value!=='all' ? runs[k].keys.filter(x=>{ const r = Ledger.load().slates[x]; return r && (r.site||'DK')!==$('svSite').value; }) : [];
-  runs[k] = {at, keys: [...new Set([...prev, ...keys])]}; runsSet(runs); renderSince();
+function markRun(sport, fmt, keys){ markRuns([[sport, keys]], fmt); }
+// an all-sports run marks each sport's slates under that sport (one save + sync)
+function markRuns(list, fmt){
+  const at = Date.now(), runs = runsGet();
+  for(const [sport, keys] of list){ const k = sport+'|'+fmt;
+    // a DK-only or FD-only run keeps the other site's slates from the previous run of this sport + slate type
+    const prev = runs[k] && $('svSite').value!=='all' ? runs[k].keys.filter(x=>{ const r = Ledger.load().slates[x]; return r && (r.site||'DK')!==$('svSite').value; }) : [];
+    runs[k] = {at, keys: [...new Set([...prev, ...keys])]}; }
+  runsSet(runs); renderSince();
   if(SYNC && SYNC.configured()) (async ()=>{ let remote = null; try{ remote = await SYNC.pull(RUNS_SYNC); }catch(e){}
     const m = runsMerge(remote ? remote.value : {}, runsGet()); runsSet(m); await SYNC.push(RUNS_SYNC, m, Date.now()); renderSince(); })();
 }
@@ -1513,7 +1527,8 @@ function renderSince(){
     `<div style="overflow-x:auto"><table class="small since"><tr><th>Slates</th><th class="n">New</th><th>Last run</th><th class="n">Ready</th></tr>${rows.map(x=>
       `<tr><td class="nw">${esc(x.sport)} ${x.fmt==='classic' ? 'classic' : 'showdown'}</td><td class="n${x.fresh ? ' new' : ''}">${x.last ? x.fresh : x.now}</td><td class="nw">${x.last ? dayTxt(x.last.at)+' <span class="muted">('+x.last.keys.length+' slate'+(x.last.keys.length===1?'':'s')+')</span>' : '<span class="muted">never</span>'}</td><td class="n">${x.now}</td></tr>`).join('')}</table></div>`;
 }
-function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsPlain().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join(''); }
+function renderSports(){ const cur = $('svSport').value; $('svSport').innerHTML = sportsPlain().map(sp=>`<option${sp===cur?' selected':''}>${esc(sp)}</option>`).join('') + `<option value="ALL"${cur==='ALL'?' selected':''}>All sports</option>`; }
+const sportCounts = items => { const n = {}; for(const it of items) n[it.sport||'?'] = (n[it.sport||'?']||0) + 1; return Object.entries(n).sort((a,b)=>b[1]-a[1]).map(([s, k])=>(s==='?' ? 'unknown' : s)+' '+k).join(', '); };
 $('svRun').onclick = run; $('svRank').onchange = render; $('svMode').onchange = render;
 for(const id of ['svSport','svSrc','svSite']) $(id).onchange = ()=>{ svCount(); renderMiss(); };
 $('svFmt').onchange = ()=>{ renderOpts(); renderMiss(); };
