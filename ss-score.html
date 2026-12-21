@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SaberSim Picker · DFS</title>
+<title>Savant Score Picker · DFS</title>
 <style>
 /* same tokens and controls as the other pages */
 :root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540}
@@ -219,8 +219,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/ss-score-core.js?v=17"></script>
-<script src="js/entry-sync.js?v=2"></script>
-<script src="js/ss-start.js?v=3"></script>
+<script src="js/entry-sync.js?v=3"></script>
+<script src="js/ss-start.js?v=4"></script>
 <script src="js/ledger.js?v=32"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
@@ -291,33 +291,31 @@ async function addFiles(list){
   const msgs = [];
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
     if(isEntries(t)) F.ent = {name: f.name, text: t};
-    else if(SS.hasScore(t)){ F.pool = {name: f.name, text: t}; $('oCap').value = ''; $('oGames').value = ''; SET_MANUAL = false; if(F.ent && F.ent.auto) F.ent = null; entLook = ''; }
+    else if(SS.hasScore(t)){ F.pool = {name: f.name, text: t}; $('oCap').value = ''; $('oGames').value = ''; SET_MANUAL = false; if(F.ent && F.ent.auto) F.ent = null; stopLook(); }
     else if(projNames(t)){ PROJN = projNames(t); F.proj = {name: f.name, text: t}; msgs.push(f.name+': player names read ('+PROJN.size+').'); }
     else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
   prepare(msgs);
 }
 function savedEntries(){ try{ return JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){ return []; } }
-function autoEntries(){
-  if(!POOL || (F.ent && !F.ent.auto)) return;
-  const saved = savedEntries(); let m = null; try{ m = PC.matchSavedEntries(POOL, saved); }catch(e){}
-  if(m){ F.ent = {name: m.file.name, text: m.file.text, auto: true}; return; }
-  if(F.ent && F.ent.auto) F.ent = null;
-  remoteEntries(POOL, saved);
+/* An entries file you dropped for another slate (its player list doesn't have this pool's players) makes way for this slate's own. */
+const otherSlate = pool => { try{ return EntrySync.otherSlate(pool, PC.parseEntries(F.ent.text)); }catch(e){ return false; } };
+let entFor = null; // the pool file being looked for
+function autoEntries(m){
+  if(!POOL || !window.EntrySync){ return; }
+  if(F.ent && !F.ent.auto && !otherSlate(POOL)){ stopLook(); return; }
+  if(entFor===F.pool) return; // already found, or still looking
+  if(F.ent && !F.ent.auto) m.push(F.ent.name+' is for another slate, so it isn\'t used with this pool.');
+  F.ent = null;
+  stopLook(); const pool = POOL, want = entFor = F.pool; let first = true;
+  look = EntrySync.follow({match: files=>PC.matchSavedEntries(pool, files),
+    onFile: m=>{ if(F.pool!==want || (F.ent && F.ent.text===m.file.text)) return; F.ent = {name: m.file.name, text: m.file.text, auto: true}; entLook = ''; if(!first) prepare(); },
+    onStatus: h=>{ if(F.pool!==want) return; entLook = h; if(!first) showFiles(); }});
+  first = false; // a file on this device is found before follow() returns: prepare() goes on with it
 }
-async function remoteEntries(pool, saved){
-  if(!window.EntrySync || !EntrySync.configured()) return;
-  const want = F.pool; entLook = 'Looking for the entries file in your synced files…'; showFiles();
-  try{
-    const files = await EntrySync.remoteFiles(saved.map(x=>x.text));
-    if(F.pool!==want || F.ent) return;
-    const m = files.length ? PC.matchSavedEntries(pool, files) : null;
-    if(m){ F.ent = {name: m.file.name, text: m.file.text, auto: true}; entLook = ''; prepare(); return; }
-    entLook = 'No entries file for this slate on Slate Locks (optional: drop one here to get an upload file).';
-  }catch(e){ entLook = 'Synced entries lookup failed: '+e.message; }
-  if(F.pool===want) showFiles();
-}
+let look = null;
+function stopLook(){ if(look) look.stop(); look = null; entFor = null; entLook = ''; }
 function showFiles(){
-  const row = (lab, x, note) => `<div class="upl${x ? ' ok' : ''}"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+esc(note || 'missing')+'</span>'}</span></div>`;
+  const row = (lab, x, note) => `<div class="upl${x ? ' ok' : ''}"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+(note || 'missing')+'</span>'}</span></div>`;
   $('files').innerHTML = row('Pool', F.pool) + row('Entries', F.ent, entLook || 'optional: without it you get a plain list of picks');
 }
 /* Player names, first that knows the ID: the entries file in use, any other entries file you added on Slate Locks
@@ -350,7 +348,7 @@ async function lookupNames(){
   SAVEDN = new Map(); NAMESRC = '';
   if(named() < 0.98) namesFrom(savedEntries().map(x=>x.text), 'your Slate Locks entries files');
   if(named() < 0.98 && window.EntrySync && EntrySync.configured()){
-    try{ const files = await EntrySync.remoteFiles(savedEntries().map(x=>x.text), 15); if(POOL!==want) return; namesFrom(files.map(f=>f.text||''), 'your synced entries files'); }catch(e){}
+    try{ const files = await EntrySync.remoteFiles(savedEntries().map(x=>x.text)); if(POOL!==want) return; namesFrom(files.map(f=>f.text||''), 'your synced entries files'); }catch(e){}
   }
   const ids = poolIds();
   if(named() < 0.98 && window.SSStart && ids.every(id=>/^\d+$/.test(id))){
@@ -367,7 +365,7 @@ async function lookupNames(){
 function prepare(msgs){ PK.k = null; nameLook = null;
   const m = msgs || []; POOL = null; ENT = null; RES = null;
   if(F.pool){ try{ POOL = SS.parsePool(F.pool.text); }catch(e){ m.push(e.message); } }
-  autoEntries();
+  autoEntries(m);
   if(F.ent){ try{ ENT = PC.parseEntries(F.ent.text); if(POOL && ENT.slots.length!==POOL.slots.length){ m.push(`The entries file has ${ENT.slots.length} roster slots but the pool has ${POOL.slots.length}: are they the same slate and contest type?`); ENT = null; } }catch(e){ m.push(F.ent.name+': '+e.message); ENT = null; } }
   pickSet(); showFiles();
   $('fmsg').innerHTML = m.map(esc).join('<br>');

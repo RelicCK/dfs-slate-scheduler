@@ -691,9 +691,9 @@ const dlTitle = s => s.site=='DK' ? 'Download this slate\'s DK entries file (for
 const dlBtn = s => (s.site=='DK' && s.dg && window.SSStart)
   ? `<a class="dlb" href="${SSStart.DK_ENTRIES(s.dg)}" title="${dlTitle(s)}" aria-label="Download entries">${DL_SVG}</a>`
   : `<button class="dlb" data-dl="${encodeURIComponent(s.key)}" title="${dlTitle(s)}" aria-label="Download entries">${DL_SVG}</button>`;
-// the entries file on this device that made this slate (newest first)
-function savedEntries(s){
-  for(const f of LS.get('entryFiles', [])){
+// the entries file that made this slate (newest first): on this device, or in the given list
+function savedEntries(s, files){
+  for(const f of files || LS.get('entryFiles', [])){
     try{ const rows = parseCSV(f.text.replace(/^﻿/,''));
       const p = rows[0].includes('Entry ID') ? parseDK(rows, f.name) : rows[0].includes('entry_id') ? parseFD(rows, f.name) : null;
       if(p && p.key===s.key) return f; }catch(e){}
@@ -731,9 +731,10 @@ document.addEventListener('click', async ev=>{
   ev.preventDefault(); ev.stopPropagation();
   const s = slates[decodeURIComponent(b.dataset.dl)]; if(!s) return;
   if(s.site=='FD'){
-    const f = savedEntries(s);
-    if(f){ saveCopy(f); log(`Downloaded ${f.name} (the FD entries file you added here). Added contests since? Download a fresh one on FanDuel.`); }
-    else { window.open(SSStart.FD_UPCOMING, '_blank', 'noopener'); log(`No FD entries file for ${slateName(s)} on this device. Opened FanDuel: download it from the slate under Upcoming.`); }
+    let f = savedEntries(s);
+    if(!f && window.EntrySync && EntrySync.configured()){ b.classList.add('busy'); try{ f = savedEntries(s, await EntrySync.remoteFiles([])); }catch(e){ log(`Synced files lookup failed: ${e.message}`); } b.classList.remove('busy'); }
+    if(f){ saveCopy(f); log(`Downloaded ${f.name} (the FD entries file you added). Added contests since? Download a fresh one on FanDuel.`); }
+    else { window.open(SSStart.FD_UPCOMING, '_blank', 'noopener'); log(`No FD entries file for ${slateName(s)} on this device or in your synced files. Opened FanDuel: download it from the slate under Upcoming.`); }
     return;
   }
   b.classList.add('busy');
@@ -1334,10 +1335,11 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 <script src="js/picker-core.js?v=37"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=32"></script>
-<script src="js/entry-sync.js?v=2"></script>
-<script src="js/ss-start.js?v=3"></script>
+<script src="js/entry-sync.js?v=3"></script>
+<script src="js/ss-start.js?v=4"></script>
 <script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };
-  SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3); }</script>
+  SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3);
+  SSStart.syncedEntries(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) SSStart.syncedEntries(); }); }</script>
 <script>setTimeout(()=>{ try{ syncEntryFiles(); }catch(e){} }, 1500);</script>
 <script src="js/version.js?v=1"></script>
 </body>
