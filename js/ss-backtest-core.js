@@ -728,6 +728,69 @@ function money(F, n){
     r[mode+'$'] = {all: moneyOf(c), sport: Object.fromEntries(sports.map(s=>[s, moneyOf(c, x=>(x.sport||'?')===s)])), site: Object.fromEntries(sites.map(st=>[st, moneyOf(c, x=>(x.site||'DK')===st)]))}; }
   return {rows, sports, sites};
 }
-const api = {smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+/* Entries per tournament (person, Dec 22: "optimal entries per tournament"): the current rules at several entry counts in
+   every multi-entry contest with standings. Your-entries and contest-max modes only compare your count with the full max.
+   - Groups: sport x field size (under 5,000 / 5,000+, the real field) x entry limit (2-20 / 21-150, C.maxN). Each group
+     runs every count in all its contests, held to a contest's own limit, so the counts compare on the same contests.
+   - Each contest gets its own pick per count, by the rule the Picker plays there (contest-size split included).
+   - Payouts are worked out for all the picks together (jointPay), unlike the other sections, which drop each pick into
+     the field alone: alone, 3 picks that beat everybody would each win first prize, which flatters big counts most.
+   - Free contests are left out (no fee, so no ROI). */
+const ENTRY_COUNTS = {n20: [1, 3, 5, 10, 20], n150: [10, 20, 50, 100, 150]};
+const ENTRY_SIZES = [['small','Less than 5,000'], ['large','5,000 or more']], ENTRY_LIMITS = [['n20','2-20'], ['n150','21-150']];
+// prize money of the first x places (x may be a fraction: part of the next place)
+function prizeSum(table){ if(table._cum) return table._cum;
+  const cum = [0]; for(let r=1;r<=(table.paid||0);r++) cum.push(cum[r-1] + (table.pays[r]||0));
+  const f = x => { if(x <= 0) return 0; if(x >= cum.length-1) return cum[cum.length-1]; const i = Math.floor(x); return cum[i] + (cum[i+1]-cum[i])*(x-i); };
+  Object.defineProperty(table, '_cum', {value: f}); return f; }
+// how many of desc (sorted high to low) are above v
+const countOver = (desc, v) => { let lo = 0, hi = desc.length; while(lo < hi){ const m = (lo+hi)>>1; if(desc[m] > v) lo = m+1; else hi = m; } return lo; };
+/* Total payout of all the points in list entered together. The contest keeps its real size: your N entries take N of its
+   places and the other entries (without your real ones) are scaled to fill the rest. Ties share the tied places. */
+function jointPay(list, C){
+  const table = C.A.table; if(!table) return 0;
+  const mine = list.filter(v=>v!=null && Number.isFinite(v)).sort((a, b)=>b-a), opp = C.descEx, T = C.std.entries.length;
+  const scale = opp.length ? Math.max(0, T - list.length)/opp.length : 0, sum = prizeSum(table); let pay = 0;
+  for(let i=0;i<mine.length;){ let j = i+1; while(j < mine.length && mine[i]-mine[j] <= 1e-9) j++;
+    const gt = countOver(opp, mine[i]+1e-9), eq = countOver(opp, mine[i]-1e-9) - gt, k = j - i, from = i + gt*scale, size = k + eq*scale;
+    pay += (sum(from+size) - sum(from))/size*k; i = j; }
+  return pay;
+}
+/* One slate: [{slate, sport, size, lim, id, yours, at: Map count -> {n, cost, pay}}], one row per contest. */
+function entryItem(it0){
+  if(ALL) return inSport(it0.sport, allCur => entryItem1(it0, forSport({...allCur}, allCur)));
+  return entryItem1(it0, {...CURRENT});
+}
+function entryItem1(it, r){
+  if(!canRun(it.S, r)) return [];
+  const recOf = new Map((it.recs||[]).map(c=>[String(c.id), c])), sm = smallRule(r), byN = new Map(), out = [];
+  for(const C of it.cs){ const lim = countGroup(C.maxN); if(lim==='n1' || C.free) continue;
+    const small = !!sm && smallRec(recOf.get(String(C.id)), C), at = new Map();
+    for(const c of ENTRY_COUNTS[lim]){ const N = Math.min(c, C.maxN), k = (small ? 's' : '')+N; if(!byN.has(k)) byN.set(k, pick(it.S, small ? sm : r, N).picks);
+      const pts = byN.get(k).map(row=>ptsOf(it, C, row).points); at.set(c, {n: pts.length, cost: pts.length*C.fee, pay: jointPay(pts, C)}); }
+    out.push({slate: it.key, sport: it.sport||'', size: BC.sizeOf(C), lim, id: String(C.id), maxN: C.maxN, yours: C.entries||0, at}); }
+  return out;
+}
+const median = a => { if(!a.length) return null; const s = a.slice().sort((x, y)=>x-y), m = s.length>>1; return s.length%2 ? s[m] : (s[m-1]+s[m])/2; };
+/* rows (every slate's entryItem) -> groups [{sport, size, lim, slates, contests, yours (median of your entries where you
+   entered), thin, counts: [{count, avgN, st (per-slate stats; "beat" = vs the full max), net, trimNet, up, fees}],
+   bestRoi, bestNet (counts; by ROI and by net dollars, both without the best slate), hold}].
+   hold: choose the best-ROI count on the other slates, score it on the left-out one, vs the full max; same = on how many
+   of those the choice was bestRoi. */
+function entryCounts(rows){
+  const out = [];
+  for(const sport of [...new Set(rows.map(x=>x.sport||'?'))].sort()) for(const [size] of ENTRY_SIZES) for(const [lim] of ENTRY_LIMITS){
+    const R = rows.filter(x=>(x.sport||'?')===sport && x.size===size && x.lim===lim); if(!R.length) continue;
+    const top = Math.max(...R.map(x=>x.maxN)), list = ENTRY_COUNTS[lim].filter((c, i, a)=>i===0 || a[i-1] < top);
+    const cands = list.map(count=>{ const rs = R.map(x=>({slate: x.slate, picker: {...x.at.get(count), top1: 0}})); return {count, rows: rs, agg: BC.slateAgg(rs)}; });
+    const full = cands[cands.length-1];
+    const counts = cands.map(c=>{ const m = moneyOf(c); return {count: c.count, avgN: c.rows.reduce((s, x)=>s+x.picker.n, 0)/c.rows.length, st: BC.aggStats(c.agg, full.agg, null, true), net: m.net, trimNet: m.trimNet, up: m.up, fees: m.fees}; });
+    const best = f => counts.reduce((b, c)=>f(c) > f(b) + 1e-9 ? c : b).count, bestRoi = best(c=>c.st.trim==null ? -Infinity : c.st.trim), bestNet = best(c=>c.trimNet);
+    const H = BC.holdout(cands, full.agg, 'robust', c=>c.count, true), slates = full.agg.size;
+    out.push({sport, size, lim, top, slates, contests: R.length, thin: slates < SIZE_THIN, yours: median(R.map(x=>x.yours).filter(n=>n > 0)), counts, bestRoi, bestNet,
+      hold: H.roi==null ? null : {roi: H.roi, full: H.def.roi, beat: H.beat, of: H.of, same: H.picks.filter(x=>x.c.count===bestRoi).length}}); }
+  return out;
+}
+const api = {ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

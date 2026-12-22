@@ -54,6 +54,14 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file with an entries file, else a plain picks CSV. Not part of the contest ledger.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
+## Entries per tournament (Backtest tab, Savant Score backtest)
+
+Each run also plays the current rules at several entry counts in every multi-entry contest with a fee: 1, 3, 5, 10, 20 where the limit is 2-20, and 10, 20, 50, 100, 150 where it is 21-150.
+
+- Grouped by sport, field size (under 5,000 / 5,000+) and entry limit. A count above a contest's own limit stops at the limit, so all counts cover the same contests.
+- Your lineups compete with each other for the prizes (`jointPay`); the other sections score each pick as if it were your only one, so their contest max numbers read higher.
+- In both copies; "Copy entry counts only" copies just this section.
+
 ## Contest ledger (`js/ledger.js`, shown on the Picker)
 
 A record of every slate you load into the Picker, for backtesting.
