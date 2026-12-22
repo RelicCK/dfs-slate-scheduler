@@ -40,6 +40,22 @@ const svR = o => Object.assign({date:'2026-12-18', games:['A@B','C@D'], files:{e
 t('end-of-slate pool: staggered classic yes, same-lock classic + showdown no', L.svEndWanted(svR({locks:2})) && L.svEndWanted(svR({})) && !L.svEndWanted(svR({locks:1})) && !L.svEndWanted(svR({games:['A@B']})));
 t('end-of-slate pool: pre-slate pool still wanted, end pool done, older slates not asked', L.svEndWanted(svR({locks:2, svPre:true, files:{entries:{}, sv_pool:{}}})) && !L.svEndWanted(svR({locks:2, files:{entries:{}, sv_pool:{}}})) && !L.svEndWanted(svR({date:'2026-12-10'})));
 
+// slates over several days (Monday + Thursday NFL) wait for their last game
+{ const mt = dkE(['SF@IND 12/21/2026 08:15PM','DAL@WAS 12/24/2026 08:15PM']), G = ['SF@IND','DAL@WAS'];
+  const M = L.slateMeta({site:'DK', sport:'NFL', entText: mt, entName:'x.csv'});
+  t('later games kept with their day', M.date==='2026-12-21' && JSON.stringify(M.later)==='{"DAL@WAS":"2026-12-24"}', M);
+  t('one-day slate has no later games', JSON.stringify(L.slateMeta({site:'DK', sport:'NFL', entText: dkE(['A1@B1 12/21/2026 07:00PM','C1@D1 12/21/2026 10:00PM'])}).later)==='{}');
+  t('file exported mid-slate still counts from the slate day', JSON.stringify(L.laterGames(dkE(['DAL@WAS 12/24/2026 08:15PM']), 'x.csv', G, '2026-12-21'))==='{"DAL@WAS":"2026-12-24"}');
+  const rec = (site, o) => ({site, sport:'NFL', date:'2026-12-21', games:G, contests:{'10':{id:'10', entries:['e'], result:null, skip:0}}, ...o});
+  const slates = {dk: rec('DK', {later:M.later}), fd: rec('FD'), nba: rec('DK', {sport:'NBA', games:['X@Y','Z@W'], later:{}})}, due = d => L.dueList({slates}, d).map(x=>x.key).sort().join();
+  t('hidden until the last game day is over, FD takes the days from the DK slate', due('2026-12-22')==='nba' && due('2026-12-24')==='nba', due('2026-12-22'));
+  t('asked for the day after the last game', due('2026-12-25')==='dk,fd,nba', due('2026-12-25'));
+  const mg = L.mergeRec({...slates.dk, updatedAt:1}, {...slates.dk, later:undefined, updatedAt:2});
+  t('merge keeps later games', mg.later && mg.later['DAL@WAS']==='2026-12-24');
+  store.slates = JSON.stringify({'FD|138000':{games:[{label:'SF@IND', ms:Date.parse('2026-12-22T01:15:00Z')}, {label:'DAL@WAS', ms:Date.parse('2026-12-25T01:15:00Z')}]}});
+  t('FD days from Slate Locks', JSON.stringify(L.laterGames('', 'FanDuel-NFL-2026-12-21-138000-entries-upload-template.csv', G))==='{"DAL@WAS":"2026-12-24"}');
+}
+
 // extra contests from the saved DK lobby
 const grp = {c:{
   '1':['Milly', 20, 400000, 0, 150, 1e6, 1], '2':['Big GPP', 20, 120000, 0, 150, 2e5, 1], '3':['$5 GPP', 5, 40000, 0, 150, 1e5, 1],
