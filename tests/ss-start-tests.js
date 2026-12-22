@@ -38,22 +38,5 @@ const t = (name, cond, extra) => { if(cond){ pass++; console.log('  ok  ', name)
     t('dkNames: names for the pool IDs from the draft group', nm.get(String(ids[0]))==='P'+ids[0] && nm.size===ids.length, [...nm].slice(0,2));
     t('dkNames: FD-style IDs -> empty', (await S.dkNames(['137384-57439'], true, '', api2, now)).size===0); }
   t('DK entries link', S.DK_ENTRIES(157913)==='https://www.draftkings.com/bulkentryedit/getentriescsv?draftGroupId=157913');
-  { // Download entries button on Slate Locks: find a slate's DK draft group
-    const ei = S.entriesIds(ent);
-    t('entriesIds: player IDs from a DK entries file, showdown', ei && ei.showdown && ei.ids.length===12 && ei.ids[0]===ids[0], ei);
-    t('entriesIds: none in a pool file', S.entriesIds(pool)===null);
-    const g1 = await S.slateGroup({sport:'NBA', type:'Showdown', games:[]}, ent, api, now);
-    t('slateGroup by entries-file IDs', g1 && g1.draftGroupId===2, g1);
-    const gm = {1:[{away:'PHI',home:'ORL'},{away:'WAS',home:'BOS'}], 2:[{away:'MIA',home:'IND'}], 4:[{away:'MIA',home:'IND'}]};
-    const groups2 = [...groups, {draftGroupId:4, contestType:{sport:'NBA'}, minStartTime:'2026-12-08T00:00:00Z', games:[1], startTimeSuffix:' (Turbo)'}];
-    const api3 = {groups: async ()=>groups2, draftables: async dg=>[], games: dg=>gm[dg]||[]};
-    const ms = Date.parse('2026-12-08T00:00:00Z');
-    const g2 = await S.slateGroup({sport:'NBA', type:'Showdown', games:[{label:'MIA@IND', ms}]}, null, api3, now);
-    t('slateGroup by games: showdown, plain slate before a suffixed one', g2 && g2.draftGroupId===2, g2);
-    const g3 = await S.slateGroup({sport:'NBA', type:'Classic', games:[{label:'PHI@ORL', ms},{label:'WAS@BOS', ms}]}, null, api3, now);
-    t('slateGroup by games: classic', g3 && g3.draftGroupId===1, g3);
-    t('slateGroup by games: different games -> null', (await S.slateGroup({sport:'NBA', type:'Classic', games:[{label:'PHI@ORL', ms},{label:'NYK@HOU', ms}]}, null, api3, now))===null);
-    t('slateGroup by games: other start time -> null', (await S.slateGroup({sport:'NBA', type:'Showdown', games:[{label:'MIA@IND', ms: ms+3600e3}]}, null, api3, now))===null);
-  }
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })();

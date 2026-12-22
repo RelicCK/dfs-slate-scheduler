@@ -100,7 +100,7 @@ async function sendBatch(jobs){
   }
   if(!sent.length) return;
   try{ await writeIndex(c.repo, sent.map(j=>j.f)); }catch(e){ for(const j of sent) j.bad(e); return; }
-  for(const j of sent){ await idb('pending', 'readwrite', st=>st.delete(j.f.hash)); j.ok(true); }
+  for(const j of sent){ await idb('cache', 'readwrite', st=>st.put({hash: j.f.hash, name: j.f.name, at: j.f.at, text: new TextDecoder().decode(j.bytes)})); await idb('pending', 'readwrite', st=>st.delete(j.f.hash)); j.ok(true); }
 }
 async function writeIndex(repo, list){
   for(let i=0;i<8;i++){
@@ -132,9 +132,15 @@ async function fetchFile(repo, f){
     const get = ()=>gh(contentsPath(repo, `entries/${f.hash}.csv.gz`), {raw:true});
     let r; try{ r = await get(); }catch(e){ if([401,403,404].includes(e.status)) throw e; await pause(800); r = await get(); }
     text = new TextDecoder().decode(await ungz(new Uint8Array(await r.arrayBuffer())));
-    await idb('cache', 'readwrite', st=>st.put({hash: f.hash, at: f.at||0, text}));
+    await idb('cache', 'readwrite', st=>st.put({hash: f.hash, name: f.name, at: f.at||0, text}));
   }
   return {name: f.name, at: f.at, hash: f.hash, text, synced: true};
+}
+/* Every entries file this browser holds in IndexedDB: waiting to be sent (without sync they stay there), sent, or
+   already downloaded. localStorage "entryFiles" only has room for the newest 12. */
+async function localFiles(){
+  const all = [...(await idb('pending', 'readonly', st=>st.getAll())) || [], ...(await idb('cache', 'readonly', st=>st.getAll())) || []];
+  return all.filter(f=>f.text!=null).map(f=>({name: f.name || 'entries.csv', at: f.at, text: f.text}));
 }
 /* Download a few at a time; a file that can't be read is left out (counted in out.failed) and doesn't stop the rest. */
 async function fetchFiles(repo, list){
@@ -230,9 +236,9 @@ if(typeof document!=='undefined'){
   let seen = 0; const back = ()=>{ if(document.hidden || Date.now()-seen < 3000) return; seen = Date.now(); if(current) current.check(); flush(); };
   document.addEventListener('visibilitychange', back); root.addEventListener('focus', back); root.addEventListener('online', ()=>{ seen = 0; back(); });
   setTimeout(flush, 3000);
-  setTimeout(async ()=>{ const old = Date.now()-KEEP_MS; for(const f of (await idb('cache', 'readonly', st=>st.getAll())) || []) if((f.at||0) < old) idb('cache', 'readwrite', st=>st.delete(f.hash)); }, 8000);
+  setTimeout(async ()=>{ const old = Date.now()-KEEP_MS; for(const n of ['cache', 'pending']) for(const f of (await idb(n, 'readonly', st=>st.getAll())) || []) if((f.at||0) < old) idb(n, 'readwrite', st=>st.delete(f.hash)); }, 8000);
 }
 
-const api = {push, flush, remoteFiles, findRemote, follow, otherSlate, statusHtml, configured: ()=>!!cfg(), addToIndex};
+const api = {push, flush, localFiles, remoteFiles, findRemote, follow, otherSlate, statusHtml, configured: ()=>!!cfg(), addToIndex};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.EntrySync = api;
 })(typeof window!=='undefined' ? window : globalThis);
