@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=3"></script>
 <script src="js/backtest-core.js?v=35"></script>
 <script src="js/ss-score-core.js?v=17"></script>
-<script src="js/ss-backtest-core.js?v=36"></script>
+<script src="js/ss-backtest-core.js?v=37"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1191,6 +1191,8 @@ async function run(){
 }
 // NBA / NFL showdown (and all-sports showdown): what "current" plays, on the page and in both copies
 const splitNote = () => { const c = SV.CURRENT; return !c.split ? '' : `Current rules = the Savant Picker's contest-size split: ${SV.ruleText(c, 'showdown')}. Small = under 5,000 entries, estimated from the contest name and fee as the Picker does. Rules that don't name a split run the same in every contest.`; };
+// on the page and in every copy: results from before this can't be compared with new ones
+const SHARE_NOTE = 'Your lineups share the prizes in each contest (since Dec 22, 2026). Runs from before that scored each lineup as if it were your only one, so their numbers read higher and don\'t compare with these.';
 const contestsOf = F => F.cur ? F.cur.rows.filter(x=>x.picker && x.picker.n).length : 0;
 function render(){
   if(!SVF) return; SV.setSport(SVF.sport, SVF.fmt); const {items, notes, fmt, src} = SVF, mode = $('svMode').value, F = SV.modeView(SVF.F, mode), meth = $('svRank').value, R = SV.rank(F, meth), cur = SV.stats(F.cur, F.cur.agg);
@@ -1200,6 +1202,7 @@ function render(){
   const mr = c => { const m = c.rows.map(x=>x.maxRank).filter(Boolean); if(!m.length) return '–'; const u = [...new Set(c.rows.map(x=>x.slate+'|'+x.maxRank))].map(x=>+x.split('|').pop()).sort((a,b)=>a-b); return u[Math.floor((u.length-1)/2)].toLocaleString(); };
   let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(spName(SVF.sport))} ${fmt} slate${items.length===1?'':'s'}${SVF.sport==='ALL' ? ' ('+esc(sportCounts(items))+')' : ''}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does.${SVF.sport==='ALL' ? ' <b>All sports:</b> "current rules" = each slate\'s own sport\'s current rule, and a rule that changes one thing (say a hard 30% cap) keeps the rest of each sport\'s current rule (NHL classic keeps 2 different + P90 500); rules that set everything run the same on every sport.' : ''} ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).${notes.length ? ` <span class="warn">${notes.length} left out: ${esc(notes.join(' · '))}</span>` : ''}</div>`;
   if(splitNote()) h += `<div class="small" style="margin-top:4px">${esc(splitNote())}</div>`;
+  h += `<div class="small" style="margin-top:4px">${esc(SHARE_NOTE)}</div>`;
   h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><button class="sm" data-svcopy="entries">Copy entry counts only</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = dollars, entries per tournament, verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
   h += moneyHtml(SVF.F, fmt);
   h += entriesHtml(SVF.entries);
@@ -1233,7 +1236,7 @@ function moneyHtml(F0, fmt){
   const cells = o => !o ? '<td>–</td>'.repeat(5) : `<td class="nw">${usd(o.fees)}</td><td class="nw">${usd(o.pay)}</td><td class="nw ${o.net > 0.5 ? 'pos' : ''}"><b>${usdS(o.net)}</b></td><td class="nw">${usdS(o.trimNet)}</td><td class="nw">${o.up} / ${o.slates}</td>`;
   const sub = '<th>Fees</th><th>Payout</th><th>Net</th><th title="Net minus the one slate that made the most">Net without best slate</th><th>Slates in profit</th>';
   let h = `<h4 style="margin:12px 0 4px">Dollars <span class="muted tiny" style="font-weight:400">totals across every slate in this run</span></h4>`;
-  h += `<div class="small muted">Your entries = the rule's pick played in your real entries (your fees). Contest max = every contest with standings entered at its max (most entries anyone had), extra contests included. Payouts are estimates (each pick dropped into the real field, Dupe Checker model). Net = payout - fees. These are totals, so big-fee slates count more here than in the ROI-per-slate tables.</div>`;
+  h += `<div class="small muted">Your entries = the rule's pick played in your real entries (your fees). Contest max = every contest with standings entered at its max (most entries anyone had), extra contests included. Payouts are estimates (your picks dropped into the real field together, Dupe Checker model). Net = payout - fees. These are totals, so big-fee slates count more here than in the ROI-per-slate tables.</div>`;
   h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="5">Your entries</th><th colspan="5">Contest max</th></tr><tr>${sub}${sub}</tr>`;
   h += D.rows.map(r=>`<tr><td>${esc(moneyName(r, fmt))}</td>${cells(r.e$ && r.e$.all)}${r.kind==='you' ? '<td colspan="5" class="muted">same as your entries</td>' : cells(r.m$ && r.m$.all)}</tr>`).join('') + `</table></div>`;
   const split = (key, groups, nameOf, title) => { if(groups.length < 2) return '';
@@ -1269,7 +1272,7 @@ const entSize = g => g.size==='small' ? 'Less than 5,000' : '5,000 or more', ent
 function entriesHtml(E){
   let h = `<h4 style="margin:12px 0 4px">Entries per tournament <span class="muted tiny" style="font-weight:400">the current rules at different entry counts</span></h4>`;
   if(!E.length) return h + '<div class="small muted">No multi-entry contests with a fee in this run.</div>';
-  h += `<div class="small muted">Every multi-entry contest with standings, extra contests included, by field size and by entry limit. ${ENT_NOTE} Your lineups compete with each other for the prizes here (two can't both win first), which the other sections don't count, so the largest count reads lower than contest max above. "Best" leaves out the best slate; the holdout chooses the count on the other slates and scores it on the left-out one. Payouts are estimates.</div>`;
+  h += `<div class="small muted">Every multi-entry contest with standings, extra contests included, by field size and by entry limit. ${ENT_NOTE} "Best" leaves out the best slate; the holdout chooses the count on the other slates and scores it on the left-out one. Payouts are estimates.</div>`;
   for(const g of E){
     h += `<div class="small" style="margin-top:8px"><b>${esc(sportShort(g.sport))}, ${entSize(g)}, ${entLim(g)}</b> <span class="muted">${g.slates} slate${g.slates===1?'':'s'} / ${g.contests} contest${g.contests===1?'':'s'}${g.yours!=null ? `, you usually enter ${g.yours}` : ''}</span>${g.thin ? ' <span class="warn">(thin: under '+SV.SIZE_THIN+' slates)</span>' : ''}</div>`;
     h += `<div class="svt"><table class="tbl small"><tr><th>Entries</th><th>ROI per slate</th><th>Without best slate</th><th title="Slates with a higher ROI than the largest count">Beat full max</th><th>Fees</th><th>Net</th><th>Net without best slate</th><th>Slates in profit</th><th title="Average entries actually made per contest">Average made</th></tr>`;
@@ -1283,7 +1286,7 @@ function entriesHtml(E){
 function entriesExport(E, full, lean){
   if(!E || !E.length) return [];
   const thin = lean ? E.filter(g=>g.thin).length : 0; if(thin) E = E.filter(g=>!g.thin);
-  const L = ['', `ENTRIES PER TOURNAMENT (current rules, own lineups compete for prizes; "entries: ROI per slate / w/o best slate${lean > 1 ? '' : ', net $ / w/o best slate'}"${full ? '; '+ENT_NOTE : ''})`];
+  const L = ['', `ENTRIES PER TOURNAMENT (current rules; "entries: ROI per slate / w/o best slate${lean > 1 ? '' : ', net $ / w/o best slate'}"${full ? '; '+ENT_NOTE : ''})`];
   for(const g of E){ const H = g.hold;
     L.push(`${sportShort(g.sport)} ${g.size==='small' ? '<5,000' : '5,000+'}, ${entLim(g)} (${g.slates} sl/${g.contests} c${g.thin ? ', thin' : ''}${g.yours!=null ? ', you '+g.yours : ''}): `
       + g.counts.map((c, i)=>`${c.count}: ${p0(c.st.roi)}/${p0(c.st.trim)}${lean > 1 ? '' : `, ${usdS(c.net)}/${usdS(c.trimNet)}`}${full ? `, fees ${usd(c.fees)}, avg ${c.avgN.toFixed(1)} made, profit ${c.up}/${g.slates}${i < g.counts.length-1 ? `, beat max ${c.st.slatesBeat}/${c.st.slatesOf}` : ''}` : ''}`).join(' | ')
@@ -1292,7 +1295,7 @@ function entriesExport(E, full, lean){
   return L;
 }
 function entriesText(){
-  const L = entriesExport(SVF.entries, true); return [`SAVANT ENTRIES PER TOURNAMENT: ${spName(SVF.sport)} ${SVF.fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates`, ...(L.length ? L.slice(1) : ['No multi-entry contests with a fee in this run.'])].join('\n');
+  const L = entriesExport(SVF.entries, true); return [`SAVANT ENTRIES PER TOURNAMENT: ${spName(SVF.sport)} ${SVF.fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates, own lineups share prizes`, ...(L.length ? L.slice(1) : ['No multi-entry contests with a fee in this run.'])].join('\n');
 }
 /* Both modes side by side: each method's verdict in each mode, and rules that beat the current rules on more than half
    of slates in both (the person's bar: a change has to win both ways). */
@@ -1441,7 +1444,7 @@ function exportText(){
   SV.setSport(SVF.sport, SVF.fmt); const L0 = [], F0 = SVF.F, M = SV.modeView(F0, 'max');
   const ln = (name, a, b) => `${name}: entries ROI/slate ${p0(a.roi)}, w/o best ${p0(a.trim)}, beat ${a.slatesBeat}/${a.slatesOf} | max ROI/slate ${p0(b.roi)}, w/o best ${p0(b.trim)}, beat ${b.slatesBeat}/${b.slatesOf}`;
   L0.push(`SAVANT SCORE BACKTEST BOTH MODES (your entries | contest max, ${contestsOf(M)} contests at max)`);
-  if(splitNote()) L0.push(splitNote());
+  L0.push(SHARE_NOTE); if(splitNote()) L0.push(splitNote());
   if(SVF.notes.length) L0.push(`LEFT OUT: ${SVF.notes.join(' | ')}`);
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : `${v.change ? 'CHANGE' : 'KEEP'} (${SV.ruleText(v.top.c.rule, SVF.fmt)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`; L0.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: entries ${t(a)} | max ${t(b)}`); }
   L0.push(...moneyExport(F0, SVF.fmt));
@@ -1472,7 +1475,7 @@ function shortText(){
   const hot = H => H ? ` | holdout E ${p0(H.entries.roi)} vs ${p0(H.entries.def)}, M ${p0(H.max.roi)} vs ${p0(H.max.def)}` : '';
   const head = [`SAVANT BACKTEST SHORT: ${spName(SVF.sport)}${SVF.sport==='ALL' ? ' ('+sportCounts(SVF.items)+')' : ''} ${fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates, ${contestsOf(F0)} contests (your entries) / ${contestsOf(M)} (contest max), ${F0.cands.length} rules`,
     'E = your entries mode, M = contest max mode. Numbers: ROI per slate, without best slate, slates beating current, top 1% finishes.'];
-  if(splitNote()) head.push(splitNote());
+  head.push('Own lineups share prizes (not comparable with runs before Dec 22, 2026).'); if(splitNote()) head.push(splitNote());
   if(SVF.notes.length) head.push(`LEFT OUT (${SVF.notes.length}): ${SVF.notes.join(' | ')}`.slice(0, 600));
   head.push(ln('Current rules', SV.stats(F0.cur, F0.cur.agg), SV.stats(M.cur, M.cur.agg)));
   head.push(ln('No diversification', SV.stats(F0.plain, F0.cur.agg), SV.stats(M.plain, M.cur.agg)));

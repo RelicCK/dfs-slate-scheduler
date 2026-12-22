@@ -2,7 +2,7 @@
 
    Reruns the Savant Score Picker (ss-score-core.js) on every ledger slate that has a pool and finished standings, with
    many diversification rules, and scores the picks against the real contests the same way the Backtest tab does
-   (backtest-core.js: each pick takes the place of one of your entries; payouts from the Dupe Checker model).
+   (payouts from the Dupe Checker model), except that your picks go in together and share the prizes (jointScore).
 
    Pools: 'sv_pool' = a Savant Score pool (Sim Savant export sorted by Savant Score, saved by the Savant Score page or
    "+ Savant pool"). 'pool' = an older Sim Savant pool, which comes sorted by Top 1% (stand-in: diversification rules
@@ -449,19 +449,36 @@ function ptsOf(it, C, row){ const m = C._svPts || (C._svPts = new WeakMap()); le
   if(!c){ const n = it.S.pool.rows.length; c = {pts: new Float64Array(n).fill(NaN), cp: new Int32Array(n), done: new Uint8Array(n)}; m.set(it.S, c); }
   const i = row.i; if(!c.done[i]){ const p = BC.lineupPoints(row, it.slate, C); c.pts[i] = p.points==null ? NaN : p.points; c.cp[i] = p.copies; c.done[i] = 1; }
   return {points: c.pts[i], copies: c.cp[i]}; }
-// scoreRows isn't exported by backtest-core; slotsPoints + summarize are, so score here the same way (payout of each pick
-// inserted into the field without your entries)
+// Scored here, not with backtest-core's scoreRows: that one drops each pick into the field alone. Here (Dec 22) all your
+// picks in a contest go in together and share its prizes (jointScore), so several can't each win first place.
 const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
+// prize money of the first x places (x may be a fraction: part of the next place)
+function prizeSum(table){ if(table._cum) return table._cum;
+  const cum = [0]; for(let r=1;r<=(table.paid||0);r++) cum.push(cum[r-1] + (table.pays[r]||0));
+  const f = x => { if(x <= 0) return 0; if(x >= cum.length-1) return cum[cum.length-1]; const i = Math.floor(x); return cum[i] + (cum[i+1]-cum[i])*(x-i); };
+  Object.defineProperty(table, '_cum', {value: f}); return f; }
+// how many of desc (sorted high to low) are above v
+const countOver = (desc, v) => { let lo = 0, hi = desc.length; while(lo < hi){ const m = (lo+hi)>>1; if(desc[m] > v) lo = m+1; else hi = m; } return lo; };
+/* All the points in list entered together. The contest keeps its real size: your N entries take N of its places and the
+   other entries (without your real ones) are scaled to fill the rest. Ties share the tied places. Returns {pay, cashed,
+   top1, top01, best}: total payout, picks paid, top 1% / 0.1% finishes (places count your own better picks), best place. */
+function jointScore(list, C){
+  const out = {pay: 0, cashed: 0, top1: 0, top01: 0, best: null}, table = C.A.table, opp = C.descEx, T = C.std.entries.length;
+  const mine = list.filter(v=>v!=null && Number.isFinite(v)).sort((a, b)=>b-a), t1 = Math.floor(T*0.01), t01 = Math.floor(T*0.001);
+  const scale = opp.length ? Math.max(0, T - list.length)/opp.length : 0, sum = table ? prizeSum(table) : null;
+  for(let i=0;i<mine.length;){ let j = i+1; while(j < mine.length && mine[i]-mine[j] <= 1e-9) j++;
+    const gt = countOver(opp, mine[i]+1e-9), eq = countOver(opp, mine[i]-1e-9) - gt, k = j - i, from = i + gt*scale, size = k + eq*scale, place = Math.round(from) + 1;
+    const p = sum ? (sum(from+size) - sum(from))/size*k : 0; out.pay += p; if(p > 0) out.cashed += k;
+    if(place <= t1) out.top1 += k; if(place <= t01) out.top01 += k; if(out.best===null) out.best = place;
+    i = j; }
+  return out;
+}
+const jointPay = (list, C) => jointScore(list, C).pay;
 function BC_scoreRows(list, C){
-  const N1 = C.std.entries.length + 1, t1 = Math.floor(N1*0.01), t01 = Math.floor(N1*0.001);
-  let pay = 0, cashed = 0, top1 = 0, top01 = 0, best = null, copies = 0, heavy = 0, known = 0;
-  for(const x of list){
-    if(x.copies!=null){ known++; copies += x.copies; if(x.copies >= BC.HEAVY) heavy++; }
-    const p = DC.payoutFor(x.points, C.descEx, C.A.table, true) || 0, rank = DC.rankFor(x.points, C.descEx);
-    pay += p; if(p>0) cashed++; if(rank!==null && rank<=t1) top1++; if(rank!==null && rank<=t01) top01++; if(rank!==null && (best===null || rank<best)) best = rank;
-  }
-  const n = list.length, cost = n*C.fee;
-  return {n, cost, pay, roi: cost ? pay/cost-1 : null, cashed, top1, top01, best, copies, heavy, known};
+  let copies = 0, heavy = 0, known = 0;
+  for(const x of list) if(x.copies!=null){ known++; copies += x.copies; if(x.copies >= BC.HEAVY) heavy++; }
+  const J = jointScore(list.map(x=>x.points), C), n = list.length, cost = n*C.fee;
+  return {n, cost, pay: J.pay, roi: cost ? J.pay/cost-1 : null, cashed: J.cashed, top1: J.top1, top01: J.top01, best: J.best, copies, heavy, known};
 }
 
 /* ---------- search ----------
@@ -733,29 +750,10 @@ function money(F, n){
    - Groups: sport x field size (under 5,000 / 5,000+, the real field) x entry limit (2-20 / 21-150, C.maxN). Each group
      runs every count in all its contests, held to a contest's own limit, so the counts compare on the same contests.
    - Each contest gets its own pick per count, by the rule the Picker plays there (contest-size split included).
-   - Payouts are worked out for all the picks together (jointPay), unlike the other sections, which drop each pick into
-     the field alone: alone, 3 picks that beat everybody would each win first prize, which flatters big counts most.
+   - Your picks share the prizes, as everywhere in this backtest (jointScore).
    - Free contests are left out (no fee, so no ROI). */
 const ENTRY_COUNTS = {n20: [1, 3, 5, 10, 20], n150: [10, 20, 50, 100, 150]};
 const ENTRY_SIZES = [['small','Less than 5,000'], ['large','5,000 or more']], ENTRY_LIMITS = [['n20','2-20'], ['n150','21-150']];
-// prize money of the first x places (x may be a fraction: part of the next place)
-function prizeSum(table){ if(table._cum) return table._cum;
-  const cum = [0]; for(let r=1;r<=(table.paid||0);r++) cum.push(cum[r-1] + (table.pays[r]||0));
-  const f = x => { if(x <= 0) return 0; if(x >= cum.length-1) return cum[cum.length-1]; const i = Math.floor(x); return cum[i] + (cum[i+1]-cum[i])*(x-i); };
-  Object.defineProperty(table, '_cum', {value: f}); return f; }
-// how many of desc (sorted high to low) are above v
-const countOver = (desc, v) => { let lo = 0, hi = desc.length; while(lo < hi){ const m = (lo+hi)>>1; if(desc[m] > v) lo = m+1; else hi = m; } return lo; };
-/* Total payout of all the points in list entered together. The contest keeps its real size: your N entries take N of its
-   places and the other entries (without your real ones) are scaled to fill the rest. Ties share the tied places. */
-function jointPay(list, C){
-  const table = C.A.table; if(!table) return 0;
-  const mine = list.filter(v=>v!=null && Number.isFinite(v)).sort((a, b)=>b-a), opp = C.descEx, T = C.std.entries.length;
-  const scale = opp.length ? Math.max(0, T - list.length)/opp.length : 0, sum = prizeSum(table); let pay = 0;
-  for(let i=0;i<mine.length;){ let j = i+1; while(j < mine.length && mine[i]-mine[j] <= 1e-9) j++;
-    const gt = countOver(opp, mine[i]+1e-9), eq = countOver(opp, mine[i]-1e-9) - gt, k = j - i, from = i + gt*scale, size = k + eq*scale;
-    pay += (sum(from+size) - sum(from))/size*k; i = j; }
-  return pay;
-}
 /* One slate: [{slate, sport, size, lim, id, yours, at: Map count -> {n, cost, pay}}], one row per contest. */
 function entryItem(it0){
   if(ALL) return inSport(it0.sport, allCur => entryItem1(it0, forSport({...allCur}, allCur)));
@@ -791,6 +789,6 @@ function entryCounts(rows){
       hold: H.roi==null ? null : {roi: H.roi, full: H.def.roi, beat: H.beat, of: H.of, same: H.picks.filter(x=>x.c.count===bestRoi).length}}); }
   return out;
 }
-const api = {ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {jointScore, ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
