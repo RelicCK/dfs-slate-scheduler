@@ -299,5 +299,28 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
   const D = V.money(F, 3);
   t('money(F): current, no diversification, you rows; sports NBA+NFL, sites DK+FD', D.rows.map(r=>r.kind).join()==='current,plain,you' && D.sports.join()==='NBA,NFL' && D.sites.join()==='DK,FD', D.rows.map(r=>r.kind));
   t('money(F): by sport/site sums', D.rows[0].e$.sport.NFL.net===-50 && D.rows[0].m$.site.FD.fees===220 && D.rows[2].m$===null); }
+{ // entries per tournament (Dec 22): own lineups share the prizes; every count runs on the same contests
+  const table = {paid: 3, pays: [0, 100, 50, 25]}, mk = (id, opp, maxN, x) => ({id, name: 'Contest '+id, fee: 5, maxN, entries: 0, my: [], descEx: opp, std: {entries: {length: opp.length}}, A: {table}, ...x});
+  const near = (a, b) => Math.abs(a-b) < 1e-9, opp = Array.from({length: 100}, (_, i)=>100-i);
+  const one1 = {...mk('a', opp.slice(1), 20), std: {entries: {length: 100}}};
+  for(const p of [200, 98, 97.5, 50]) t('jointPay: one entry = payoutFor at '+p, near(V.jointPay([p], one1), C.payoutFor(p, one1.descEx, table, true)), [V.jointPay([p], one1), C.payoutFor(p, one1.descEx, table, true)]);
+  t('jointPay: three winners take 1st, 2nd and 3rd, not three firsts', near(V.jointPay([300, 299, 298], mk('b', opp, 20)), 175));
+  t('jointPay: three tied winners split the same money', near(V.jointPay([300, 300, 300], mk('b', opp, 20)), 175));
+  t('jointPay: filling the whole contest pays exactly the prize pool', near(V.jointPay(opp, mk('b', opp, 150)), 175));
+  t('jointPay: missing points pay nothing, no payout table = 0', V.jointPay([null, NaN], mk('b', opp, 20))===0 && V.jointPay([300], {...mk('b', opp, 20), A: {}})===0);
+  const BC = require('../js/backtest-core.js'), keep = BC.lineupPoints; BC.lineupPoints = row => ({points: 101 - row.i % 100, copies: 0});
+  try{ V.setSport('NHL', 'showdown');
+    const big = Array.from({length: 6000}, (_, i)=>100-i/60), cs = [mk('1', opp, 20, {entries: 4}), mk('2', opp, 3), mk('3', big, 150), mk('4', opp, 1), mk('5', opp, 20, {free: true})];
+    const it = k => ({key: k, site: 'DK', sport: 'NHL', S: V.prep(pool, key, null), slate: {pool}, cs: cs.map(c=>({...c})), recs: []});
+    const rows = [...V.entryItem(it('x')), ...V.entryItem(it('y'))], G = V.entryCounts(rows);
+    t('entry counts: single entry and free contests left out', rows.length===6 && !rows.some(r=>r.id==='4' || r.id==='5'));
+    t('entry counts: groups small 2-20 and large 21-150', G.map(g=>g.size+' '+g.lim+' '+g.slates+' '+g.contests).join()==='small n20 2 4,large n150 2 2', G.map(g=>[g.size, g.lim, g.slates, g.contests]));
+    t('entry counts: 1,3,5,10,20 and 10..150', G[0].counts.map(c=>c.count).join()==='1,3,5,10,20' && G[1].counts.map(c=>c.count).join()==='10,20,50,100,150');
+    t('entry counts: a 3-max contest stops at 3', G[0].counts[4].avgN===11.5 && G[0].counts[4].fees===2*(20+3)*5, G[0].counts[4]);
+    t('entry counts: your usual count, thin mark, holdout', G[0].yours===4 && G[1].yours===null && G[0].thin && G[0].hold.of===2);
+    const M = V.runItem(it('x'), V.CURRENT, false, 'max').find(r=>r.C.id==='3'); t('entry counts: full max = as many picks as contest max mode, never pays more', rows[2].at.get(150).n===M.picker.n && rows[2].at.get(150).pay <= M.picker.pay + 1e-6, [rows[2].at.get(150), M.picker.pay]);
+    t('entry counts: no count listed past the group\'s largest limit', V.entryCounts(rows.filter(r=>r.id==='2'))[0].counts.map(c=>c.count).join()==='1,3');
+    V.setSport('ALL', 'showdown'); const A = V.entryItem(it('x')); t('entry counts: all-sports run picks the same for the slate\'s sport', JSON.stringify(A.map(r=>[...r.at]))===JSON.stringify(rows.slice(0, 3).map(r=>[...r.at])) && V.isAllRun());
+  }finally{ BC.lineupPoints = keep; } }
 V.setSport('');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
