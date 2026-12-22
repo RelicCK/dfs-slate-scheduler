@@ -26,7 +26,8 @@ const read = (k,d) => { try{ const v = JSON.parse(localStorage.getItem(k)); retu
 const write = (k,v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; };
 const sync = () => root.SettingsSync && root.SettingsSync.configured() ? root.SettingsSync : null;
-let table = read('playTable', null), spend = clean(read('playSpend', null));
+const usable = t => t && Array.isArray(t.rows) && t.rows.every(r=>Array.isArray(r.sizes)) ? t : null;
+let table = usable(read('playTable', null)), spend = clean(read('playSpend', null));
 
 function save(changes){
   const amounts = {...spend.amounts};
@@ -45,7 +46,7 @@ async function pull(){
 async function load(){
   try{
     const r = await fetch('play-table.json', {cache: 'no-store'}); if(!r.ok) return;
-    const t = await r.json(); if(t && Array.isArray(t.rows)){ table = t; write('playTable', t); render(); }
+    const t = usable(await r.json()); if(t){ table = t; write('playTable', t); render(); }
   }catch(e){} // offline: the last copy stays up
 }
 function render(){
@@ -55,13 +56,15 @@ function render(){
   const day = new Date(table.updated+'T12:00Z').toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'});
   const s = el('summary'); s.append(el('strong', '', 'Play table'), ' ', el('span', 'muted small', 'updated '+day)); d.append(s);
   const t = el('table'), hr = el('tr'), head = el('thead'), body = el('tbody');
-  for(const h of ['Slate', 'Play', 'Skip', 'Per slate']){ const th = el('th', '', h); th.scope = 'col'; hr.append(th); }
+  for(const h of ['Slate', 'Contest size', 'Optimal entries per tournament', 'Skip', 'Per slate']){ const th = el('th', '', h); th.scope = 'col'; hr.append(th); }
   head.append(hr);
+  const nb = v => String(v).replace(/(\d)-(?=\d)/g, '$1\u2011'); // keep "2-20" on one line
   for(const r of table.rows){
-    const tr = el('tr'), lv = LEVELS[r.level] || ['', ''], name = el('td', 'pt-slate'), dot = el('span', '', lv[0]);
+    // one line per contest size; the slate, skip and spend cells span them
+    const lv = LEVELS[r.level] || ['', ''], name = el('td', 'pt-slate'), dot = el('span', '', lv[0]);
     dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', lv[1]); dot.title = lv[1];
     name.append(dot, el('strong', '', r.slate));
-    const sp = el('td', 'pt-spend');
+    const skip = el('td', 'muted', nb(r.skip)), sp = el('td', 'pt-spend');
     if(r.spend) sp.textContent = r.spend;
     else {
       const l = el('label', '', '$'), i = el('input'); i.type = 'number'; i.min = 0; i.inputMode = 'numeric'; i.placeholder = '–';
@@ -69,16 +72,22 @@ function render(){
       i.addEventListener('change', ()=>{ const n = amount(i.value); save({[r.id]: n}); i.value = n ?? ''; });
       l.append(i); sp.append(l);
     }
-    const nb = s => String(s).replace(/(\d)-(?=\d)/g, '$1\u2011'); // keep "2-20" on one line
-    tr.append(name, el('td', '', nb(r.play)), el('td', 'muted', nb(r.skip)), sp); body.append(tr);
+    r.sizes.forEach((z, k)=>{
+      const tr = el('tr', k ? 'pt-more' : ''), cells = [el('td', '', nb(z.size)), el('td', '', nb(z.entries))];
+      if(!k){ for(const c of [name, skip, sp]) c.rowSpan = r.sizes.length; cells.unshift(name); cells.push(skip, sp); }
+      tr.append(...cells); body.append(tr);
+    });
   }
   t.append(head, body); d.append(t);
   d.append(el('p', 'small muted', Object.values(LEVELS).map(x=>x.join(' ')).join(' · ')+'. '+(table.note||'')));
   if(table.change) d.append(el('p', 'small muted', table.change+'.'));
   box.replaceChildren(d); box.hidden = false;
 }
-const linked = parseSpend(location.hash);
-if(linked){ save(linked); history.replaceState(null, '', location.pathname+location.search); }
-render(); load(); pull();
+function takeLink(){
+  const linked = parseSpend(location.hash); if(!linked) return;
+  save(linked); history.replaceState(null, '', location.pathname+location.search); render();
+}
+takeLink(); render(); load(); pull();
+window.addEventListener('hashchange', takeLink); // the link opened while this page is already up: the browser doesn't reload
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ load(); pull(); } });
 })(typeof window!=='undefined' ? window : globalThis);

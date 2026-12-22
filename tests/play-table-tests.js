@@ -13,5 +13,5 @@ const raw = fs.readFileSync(path.join(__dirname, '../play-table.json'), 'utf8'),
 assert.ok(/^\d{4}-\d\d-\d\d$/.test(t.updated));
 assert.ok(!raw.includes('$'), 'dollar amounts must stay out of the public file');
 assert.strictEqual(new Set(t.rows.map(r=>r.id)).size, t.rows.length);
-for(const r of t.rows){ assert.ok(/^[a-z0-9-]+$/.test(r.id) && r.slate && r.play && r.skip, r.id); assert.ok(['normal', 'light', 'nodata'].includes(r.level), r.id); }
+for(const r of t.rows){ assert.ok(/^[a-z0-9-]+$/.test(r.id) && r.slate && r.skip, r.id); assert.ok(r.sizes.length && r.sizes.every(z=>z.size && z.entries), r.id); assert.ok(['normal', 'light', 'nodata'].includes(r.level), r.id); }
 console.log('play table: all checks passed');
