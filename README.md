@@ -36,13 +36,13 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - "Rules for every sport" (folded section under Files) lists the rules this device uses for NFL, NBA and NHL, regular and single entry, with values that differ from the default in bold and where they came from (defaults, your changes, or the Backtest tab).
 - `js/picker-core.js`: calculations (no DOM). picker.html loads it with `?v=N`; bump N whenever the script changes so phones don't run a cached copy. `node tests/picker-tests.js [pool.csv entries.csv expected.txt]` runs the checks.
 
-## Savant Score Picker (`ss-score.html`, under the Picker tab)
+## Savant Score Picker (`ss-score.html`, what the Picker tab opens; the Top 1% Picker and contest ledger are linked at its top)
 
 - Drop a Sim Savant lineup pool export that has the "Savant Score" column (found by name; the page says so when it's missing), plus optionally the DK / FD entries file (the one added on Slate Locks is found by itself).
 - Walks the pool in Savant Score order (highest first; switchable) and skips a lineup when a player would go over his share of the pool's lineups plus a tolerance (default 5 points), never below a min cap (default 5% of picks; every player may appear once). Showdown captains have their own limit from their captain share of the pool. Picks differ by at least 1 player (no exact copies or captain swaps; 2 or 3 selectable).
 - Only the pool's top 25% by Savant Score is used until the last loosening step, so the caps loosen before weak lineups get in. When that runs out, the tolerance loosens (+5, +10, +20, +40 points, then no limit), keeping earlier picks.
 - Sim Savant's export (Dec 13) has no Savant Score column; the file comes sorted by it, best first, so without the column the page ranks by file order.
-- Several pools can be chosen at once: each is a slate with its own chip, matched to its entries file, and stays in this browser for 12 hours (IndexedDB `dfsSavantPage`). "Pick" on a Slate Locks card opens the page on that slate (`?for=<slate key>`). On a phone the download button is fixed at the bottom; after a download it offers the site's upload page and the next slate. "Downloaded" only shows while the picks still match the file you downloaded.
+- Several pools can be chosen at once: each is a slate with its own chip, matched to its entries file, and stays in this browser for 12 hours (IndexedDB `dfsSavantPage`). "Pick" on a Slate Locks card opens the page on that slate (`?for=<slate key>`). The download button is in the sticky header (on a phone the tabs scroll away and the button stays); after a download it offers the site's upload page and the next slate. "Downloaded" only shows while the picks still match the file you downloaded.
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file with an entries file, else a plain picks CSV. Not part of the contest ledger.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
