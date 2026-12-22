@@ -174,8 +174,9 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 #playTable .pt-spend{white-space:nowrap;font-variant-numeric:tabular-nums;width:1%}
 #playTable input{width:64px;margin-left:2px;padding:4px 6px;font-size:16px;-moz-appearance:textfield;appearance:textfield}
 #playTable input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#playTable tr.pt-more td{border-top-style:dashed}
 #playTable p{margin:6px 0 0}
-@media (max-width:480px){#playTable table{font-size:13px}#playTable input{width:46px;padding:4px}#playTable .pt-slate{width:29%}#playTable td:nth-child(3){width:24%}}
+@media (max-width:480px){#playTable{padding:10px 8px}#playTable table{font-size:12px}#playTable th{font-size:11px;vertical-align:bottom}#playTable td,#playTable th{padding:6px 3px}#playTable input{width:42px;padding:4px 3px;margin-left:1px}#playTable .pt-slate span{margin-right:3px}#playTable .pt-slate{width:22%}}
 /* Start from Sim Savant cards */
 #ssStarts .ssrow{border-top:1px solid var(--line);padding:9px 26px 4px 0;position:relative}
 #ssStarts .ssrow:first-of-type{border-top:none}
@@ -300,7 +301,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
 <script src="js/settings-sync.js?v=2"></script>
-<script src="js/play-table.js?v=1"></script>
+<script src="js/play-table.js?v=2"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},

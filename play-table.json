@@ -3,11 +3,17 @@
   "from": "All-sports classic (84 slates) and showdown (150 slates) backtests",
   "change": "No changes from the latest run",
   "rows": [
-    {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "play": "2-20 max, large GPPs", "skip": "Single entry"},
-    {"id": "nba-sd", "level": "normal", "slate": "NBA showdown", "play": "Small fields, 2-20 max first", "skip": "Large GPPs"},
-    {"id": "nba-cl", "level": "normal", "slate": "NBA classic", "play": "Small fields, 21-150 max, DK first", "skip": "2-20 max, large GPPs"},
-    {"id": "nhl-cl", "level": "light", "slate": "NHL classic", "play": "Small fields, 21-150 max", "skip": "Everything else"},
-    {"id": "low", "level": "nodata", "slate": "NFL classic, NHL showdown, CFB showdown", "play": "Bare minimum", "skip": "–", "spend": "Minimal"}
+    {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "skip": "Single entry", "sizes": [
+      {"size": "Less than 5,000", "entries": "Up to 20, in 2-20 max contests"},
+      {"size": "Greater than 5,000", "entries": "Your usual count"}]},
+    {"id": "nba-sd", "level": "normal", "slate": "NBA showdown", "skip": "Greater than 5,000", "sizes": [
+      {"size": "Less than 5,000", "entries": "Up to 20 in 2-20 max first, then your usual count in 21-150 max"}]},
+    {"id": "nba-cl", "level": "normal", "slate": "NBA classic", "skip": "Greater than 5,000, and 2-20 max contests", "sizes": [
+      {"size": "Less than 5,000, DK first", "entries": "Your usual count, in 21-150 max contests"}]},
+    {"id": "nhl-cl", "level": "light", "slate": "NHL classic", "skip": "Everything else", "sizes": [
+      {"size": "Less than 5,000", "entries": "Half your usual count, in 21-150 max contests"}]},
+    {"id": "low", "level": "nodata", "slate": "NFL classic, NHL showdown, CFB showdown", "skip": "–", "spend": "Minimal", "sizes": [
+      {"size": "Any size", "entries": "Bare minimum"}]}
   ],
-  "note": "Small field = under 5,000 entries. Never max-enter."
+  "note": "Contest size = total entries in the contest. Exact entry counts aren't tested yet. Never max-enter a 21-150 max contest."
 }
