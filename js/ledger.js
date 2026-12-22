@@ -1109,8 +1109,6 @@ function markDue(){
   // the Picker tab opens the Savant Score Picker; its "Contest ledger" link (data-ledger) leads on to the ledger
   document.querySelectorAll('a[data-ledger]').forEach(a=>{ a.classList.toggle('due', n>0); a.textContent = 'Contest ledger'+(n ? ` (${n} due)` : ''); });
   document.querySelectorAll('.apptabs a[href="ss-score.html"]').forEach(a=>{ a.classList.toggle('due', n>0); a.title = n ? `Add finished contest results${ssPaused() ? '' : ' and Sim Savant sets'} (${n})` : ''; });
-  const sb = sbDueList(load()).length;
-  document.querySelectorAll('.apptabs a[href="sabersim.html"]').forEach(a=>{ a.classList.toggle('due', sb>0); a.title = sb ? `Add standings and SaberSim files (${sb} slate${sb===1?'':'s'})` : ''; });
 }
 
 // ---------- ledger card on the Picker ----------
