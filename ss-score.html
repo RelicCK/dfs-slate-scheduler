@@ -155,16 +155,17 @@ th.srt{cursor:pointer;user-select:none}
 .forS{font-size:14px;margin-bottom:8px}
 details.fold>summary{cursor:pointer;font-size:14px;min-height:28px;display:list-item;align-content:center}
 details.fold>summary b{font-size:15px}
-/* download bar: in the Picks card on a computer, fixed at the bottom of the screen on a phone */
-.dlbar{margin-top:10px}.dlbar .tiny{display:block;margin-top:5px}
+/* download bar: last row of the sticky header, so it's at the top and in reach on every screen. On a phone the rows
+   above it scroll away (the header sticks at --hup, set by barTop) and only the bar stays. */
+.hdr{top:var(--hup,0px)}
+.dlbar{margin-top:8px}.dlbar .tiny{display:block;margin-top:5px}
 .dlbar a.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;text-decoration:none;line-height:1.3}
 .dlbar a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.subnav a.due{color:var(--warn);font-weight:600}
 @media (max-width:700px){
-  main{padding-bottom:130px}
-  .dlbar{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;background:var(--card);border-top:1px solid var(--line);padding:9px 16px calc(9px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,0,0,.1)}
   .dlbar .row{flex-wrap:nowrap}.dlbar .row>*{flex:1 1 auto;min-height:46px;font-weight:600;font-size:15px;padding:6px 8px;display:flex;align-items:center;justify-content:center;text-align:center}
-  .dlbar .tiny{margin:0 0 6px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-  .dlbar{display:flex;flex-direction:column-reverse}
+  .dlbar .tiny{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .subnav{font-size:13px}.subnav a,.subnav b{display:inline-block;margin-right:10px;padding:4px 0}
   .statusline{display:none}
 }
 [hidden]{display:none!important}
@@ -174,14 +175,15 @@ details.fold>summary b{font-size:15px}
 <main>
   <header class="hdr">
     <div class="top">
-      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="picker.html" class="on" aria-current="page">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html">SaberSim</a></nav>
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="analytics.html">Dupe Checker</a><a href="ss-score.html" class="on" aria-current="page">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="sabersim.html">SaberSim</a></nav>
 <script>/* Bankroll tab pulses until yesterday's balances are entered */
 function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
 markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
     </div>
-    <div class="subnav"><a href="picker.html">Top 1% Picker</a><b>Savant Score Picker</b></div>
+    <div class="subnav"><b>Savant Score Picker</b><a href="picker.html">Top 1% Picker</a><a href="picker.html#ledgerBox" data-ledger>Contest ledger</a></div>
     <div class="small muted statusline">Pick lineups from a Sim Savant pool by Savant Score, with player exposures kept close to the pool's.</div>
+    <div class="dlbar"><div class="row"><button class="primary" id="dl">Choose pool files</button><a class="btn primary" id="upSite" target="_blank" rel="noopener" hidden></a><button id="nextS" hidden></button></div><span class="tiny muted" id="dlMsg"></span></div>
   </header>
 
   <section class="card">
@@ -235,7 +237,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <section class="card">
     <h3>2. Picks</h3>
     <div id="out" class="small muted">Add the pool first.</div>
-    <div class="dlbar"><div class="row"><button class="primary" id="dl">Choose pool files</button><a class="btn primary" id="upSite" target="_blank" rel="noopener" hidden></a><button id="nextS" hidden></button></div><span class="tiny muted" id="dlMsg"></span></div>
+    
   </section>
 
   <section class="card" id="expCard" hidden>
@@ -250,7 +252,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ss-score-core.js?v=17"></script>
 <script src="js/entry-sync.js?v=3"></script>
 <script src="js/ss-start.js?v=4"></script>
-<script src="js/ledger.js?v=32"></script>
+<script src="js/ledger.js?v=33"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -532,6 +534,9 @@ function run(){
   showNext(); showFiles();
   renderExp();
 }
+/* phones: let the tabs scroll away and keep only the download bar in view */
+function barTop(){ const h = document.querySelector('.hdr'), b = h.querySelector('.dlbar'); h.style.setProperty('--hup', innerWidth<=700 || innerHeight<=500 ? -(b.offsetTop - 8)+'px' : '0px'); }
+addEventListener('resize', barTop); new ResizeObserver(barTop).observe(document.querySelector('.hdr')); barTop();
 /* What the download bar offers: the download, then (while the picks are still the ones you downloaded) the site's upload page and the next slate */
 const outCsv = () => !RES ? '' : ENT ? RES.up.csv : SS.picksCSV(POOL, RES);
 const mark = t => { let h = 5381; for(let i=0;i<t.length;i++) h = (h*33 ^ t.charCodeAt(i))>>>0; return t.length+'-'+h.toString(36); };
