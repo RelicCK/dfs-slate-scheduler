@@ -1496,8 +1496,9 @@ let svShowAll = false;
 // min salary 0 pools are no longer asked for (Ledger.needsZeroPool is off since Dec 18): one Savant pool per slate
 const needsZero = r => Ledger.needsZeroPool(r);
 function svMissing(){
-  const sport = $('svSport').value, fmt = fmtNow(), out = [];
-  for(const [key, r] of Object.entries(Ledger.load().slates)){ const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
+  const sport = $('svSport').value, fmt = fmtNow(), out = [], slates = Ledger.load().slates, today = new Intl.DateTimeFormat('en-CA', {timeZone:'America/New_York'}).format(new Date());
+  for(const [key, r] of Object.entries(slates)){ if(Ledger.lastDay(r, slates) >= today) continue; // still has games to play
+    const f = r.files||{}, n = Object.values(r.contests||{}).filter(c=>c.result).length;
     const need0 = needsZero(r); // a min salary 0 pool is only expected on 1-2 game slates
     if(!f.entries || r.svSkip || (f.sv_pool && !r.svPre && (f.sv_pool0 || !need0)) || !n) continue; out.push({key, r, n, need0, mine: (sport==='ALL' || !r.sport || r.sport===sport) && fmtOfRec(r)===fmt}); }
   return out.sort((a,b)=>(b.mine?1:0)-(a.mine?1:0) || b.n-a.n || (b.r.date > a.r.date ? 1 : -1));

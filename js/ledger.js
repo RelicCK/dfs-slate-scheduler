@@ -134,7 +134,8 @@ function mergeRec(a, b){
   // contests: the newer entries file decides which contests belong to the slate; results merge for those
   const contests = {};
   for(const id of Object.keys(base.contests||{})) contests[id] = mergeContest(base.contests[id], (other.contests||{})[id]);
-  return {...base, files, contests, updatedAt: Math.max(a.updatedAt||0, b.updatedAt||0)};
+  const later = base.later || other.later;
+  return {...base, files, contests, ...(later ? {later} : {}), updatedAt: Math.max(a.updatedAt||0, b.updatedAt||0)};
 }
 function merge(x, y){
   x = norm(x); y = norm(y);
@@ -167,6 +168,7 @@ function slateMeta({site, sport, entText, entName, poolName, today}){
   // FanDuel entries files list each player's "Game" (LV@CLE) with no start time; Slate Locks may know the times
   if(!games.size) for(const g of fdGames(s)) games.set(g, '');
   if(games.size && !first){ const t = fdFirstTime(s, entName, [...games.keys()]); if(t) first = t; }
+  const later = laterGames(s, entName, [...games.keys()]);
   let date = first ? first.slice(0,10) : '';
   if(!date){ const d = /(\d{4}-\d{2}-\d{2})/.exec(String(entName||'')) || /(\d{4}-\d{2}-\d{2})/.exec(String(poolName||'')); if(d) date = d[1]; }
   if(!date) date = today;
@@ -176,7 +178,53 @@ function slateMeta({site, sport, entText, entName, poolName, today}){
   else if(games.size>1){ const g = [...games.keys()]; label = `${g.length} games: ${g.slice(0,3).join(', ')}${g.length>3 ? ' +'+(g.length-3) : ''}`; }
   else if(/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.test(String(entName||'')) && !poolName) label = 'FD slate '+/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.exec(entName)[1];
   else label = String(poolName||'slate').replace(/\.[a-z]+$/i,'').replace(/[-_]+/g,' ').trim().slice(0,40);
-  return {date, site: site||'', sport: sport||'', label, games:[...games.keys()]};
+  return {date, site: site||'', sport: sport||'', label, games:[...games.keys()], ...(later ? {later} : {})};
+}
+/* Games played on a later day than the slate's first game ({"DAL@WAS":"2026-12-24"}), for slates that run over several
+   days (Monday + Thursday NFL). {} = every game is on the first day, null = game times unknown.
+   DraftKings: the entries file's game times. FanDuel files have none, so Slate Locks' times stand in. */
+function laterGames(text, entName, games, date){
+  const days = new Map(), re = /\b([A-Z0-9]{2,5}@[A-Z0-9]{2,5})\s+(\d{2})\/(\d{2})\/(\d{4})\s+\d{1,2}:\d{2}\s*(?:AM|PM)/g; let m;
+  while((m = re.exec(String(text||'')))) days.set(m[1], `${m[4]}-${m[2]}-${m[3]}`);
+  return days.size ? laterOf(days, date) : fdLater(fdSlateId(text, entName), games, date);
+}
+// date: the slate's day when it's known (a file exported mid-slate only has times for the games still to come)
+function laterOf(days, date){
+  const first = date || [...days.values()].sort()[0];
+  return Object.fromEntries([...days].filter(([, d])=>d > first));
+}
+function fdLater(id, games, date){
+  const s = id && (LS.get('slates', {}) || {})['FD|'+id], days = new Map();
+  for(const g of (s && s.games) || []){ const l = String((g && g.label)||'').toUpperCase(); if(g && g.ms && games.includes(l)) days.set(l, etDate(new Date(g.ms))); }
+  return days.size && days.size===games.length ? laterOf(days, date) : null;
+}
+/* The day of the slate's last game. A slate whose own game times are unknown (FanDuel, on a device whose Slate Locks
+   doesn't have it) takes them from another slate of that day and sport with the same game. */
+function lastDay(r, slates){
+  let days = Object.values(r.later||{});
+  if(!r.later && (r.games||[]).length > 1) for(const o of Object.values(slates||{}))
+    if(o.later && o.date===r.date && o.sport===r.sport) days = days.concat(r.games.map(g=>o.later[g]).filter(Boolean));
+  return days.reduce((a, d)=>d > a ? d : a, r.date);
+}
+/* Slates saved before the ledger kept later games: read them once. No slate runs longer than a week. */
+let latering = null; const laterTried = new Set();
+function fillLater(){
+  return latering ||= (async()=>{
+    let n = 0; const from = addDays(etDate(), -7);
+    for(const [k, r] of Object.entries(load().slates)){
+      if(r.later || !(r.date >= from) || (r.games||[]).length < 2) continue;
+      let later = null; const f = (r.files||{}).entries;
+      if(r.site==='FD') later = fdLater((Object.keys(r.contests||{}).map(fdParts).find(Boolean)||[])[1], r.games, r.date);
+      else if(f && !laterTried.has(k+f.hash)){
+        laterTried.add(k+f.hash);
+        try{ later = laterGames(new TextDecoder().decode(await fileBytes(f)), f.name, r.games, r.date); }catch(e){ continue; }
+      }
+      if(!later) continue;
+      const L = load(), cur = L.slates[k]; if(!cur || cur.later) continue;
+      L.slates[k] = {...cur, later, updatedAt: Date.now()}; save(L); n++;
+    }
+    return n;
+  })().catch(e=>{ console.warn('ledger later games:', e.message); return 0; }).finally(()=>{ latering = null; });
 }
 /* Games in a FanDuel entries file: the "Game" column of the player list (header row also has Salary). */
 function fdGames(text){
@@ -194,8 +242,9 @@ const splitCsv = line => { const out = []; let cur = '', q = false;
     else if(ch==='"') q = true; else if(ch===','){ out.push(cur); cur = ''; } else cur += ch; }
   out.push(cur); return out; };
 /* First start time ("YYYY-MM-DD HH:MM" ET) of a FanDuel slate, from the times Slate Locks looked up (localStorage "slates"). */
+const fdSlateId = (text, entName) => (/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.exec(String(entName||''))||[])[1] || (/"?(\d+)-\d+"?/.exec((String(text||'').split(/\r?\n/)[1])||'')||[])[1];
 function fdFirstTime(text, entName, games){
-  const id = (/FanDuel-[A-Za-z]+-\d{4}-\d{2}-\d{2}-(\d+)/.exec(String(entName||''))||[])[1] || (/"?(\d+)-\d+"?/.exec((String(text||'').split(/\r?\n/)[1])||'')||[])[1];
+  const id = fdSlateId(text, entName);
   const s = id && (LS.get('slates', {}) || {})['FD|'+id];
   const ms = ((s && s.games) || []).filter(g=>g && g.ms && games.includes(String(g.label||'').toUpperCase())).map(g=>g.ms);
   if(!ms.length) return '';
@@ -276,16 +325,17 @@ const SV_END_FROM = '2026-12-18';
 // late swap only exists on a classic slate whose games lock at different times (unknown lock times count as different)
 const lateSwap = r => formatOf(r||{})==='classic' && (r.locks||0)!==1;
 const svEndWanted = r => !!r && !r.skipAll && !r.svSkip && lateSwap(r) && !!(r.files||{}).entries && (r.svPre || (!(r.files||{}).sv_pool && r.date >= SV_END_FROM));
-/* Slates with DraftKings contests that still need results (the day after the slate, up to DUE_DAYS). */
+/* Slates with contests that still need results (from the day after the slate's last game, up to DUE_DAYS). */
 function dueList(L, today){
   today = today || etDate();
-  const out = [];
-  for(const [key, r] of Object.entries(norm(L).slates)){
-    if((r.site!=='DK' && r.site!=='FD') || !(r.date < today) || r.date < addDays(today, -DUE_DAYS) || r.sbOnly) continue; // sbOnly: SaberSim tab only
+  const out = [], slates = norm(L).slates;
+  for(const [key, r] of Object.entries(slates)){
+    const end = lastDay(r, slates);
+    if((r.site!=='DK' && r.site!=='FD') || !(end < today) || end < addDays(today, -DUE_DAYS) || r.sbOnly) continue; // sbOnly: SaberSim tab only
     const cs = Object.values(r.contests||{});
     // saved without an entries file: the contests aren't known, but the results still are wanted
     // (contests added from standings files keep it open until you say you're done with it)
-    const own = cs.filter(c=>!c.extra), extraOpen = r.date >= addDays(today, -EXTRA_DAYS);
+    const own = cs.filter(c=>!c.extra), extraOpen = end >= addDays(today, -EXTRA_DAYS);
     const noContests = (!own.length || own.every(c=>c.fromStandings)) && !r.skipAll;
     const open = (noContests ? cs.filter(c=>c.extra) : cs).filter(c=>!c.result && !c.skip && c.id!=='unknown' && (!c.extra || extraOpen));
     // the sets for its slate type (askSets), until they're added or you skip them
@@ -397,6 +447,7 @@ async function recordSlate(o){
   let changed = !old;
   // the entries file pins down the date and matchup better than a file name does
   if(old && meta.games.length && (r.date!==meta.date || r.label!==meta.label)){ r.date = meta.date; r.label = meta.label; r.games = meta.games; changed = true; }
+  if(old && meta.later && r.date===meta.date && JSON.stringify(meta.later)!==JSON.stringify(r.later)){ r.later = meta.later; changed = true; }
   for(const [k, f] of Object.entries(add)) if(!r.files[k] || r.files[k].hash!==f.hash){ r.files[k] = f; changed = true; }
   if(Object.keys(contests).length){
     const next = {};
@@ -657,7 +708,7 @@ function skipExtras(key){ const L = load(), r = L.slates[key]; if(!r) return; co
   for(const [id, c] of Object.entries(contests)) if(c.extra && !c.result && !c.skip) contests[id] = {...c, skip: now};
   L.slates[key] = {...r, contests, updatedAt: now}; save(L); }
 /* On pages with the Picker core (Slate Locks, Picker): match Picker slates to their entries files, then add the rest. */
-function catchUp(){ return backfill().then(()=>importEntries()).then(n=>{ const p = pruneExtras(); return addExtras().then(x=>relabelFD().then(m=>{ if(n || m || x || p) paint(); return n; })); }); }
+function catchUp(){ return backfill().then(()=>importEntries()).then(n=>{ const p = pruneExtras(); return addExtras().then(x=>relabelFD().then(async m=>{ m += await fillLater(); if(n || m || x || p) paint(); return n; })); }); }
 /* A slate that wasn't saved from the Picker, started by hand (from its standings files). */
 function createSlate({date, sport, label, site}){
   date = /^\d{4}-\d{2}-\d{2}$/.test(date||'') ? date : addDays(etDate(), -1);
@@ -1234,6 +1285,6 @@ if(hasDOM){
 }
 
 const api = {isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
-  slateMeta, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load, repair: L=>repair(norm0(L)), FIXES};
+  slateMeta, lastDay, laterGames, fillLater, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load, repair: L=>repair(norm0(L)), FIXES};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
