@@ -8,6 +8,14 @@ Open the GitHub Pages site, drop in your entry files, enter your ntfy topic, and
 - FanDuel times are matched to same-day DraftKings games, then looked up on ESPN's scoreboard. If neither has a time, you can type it in.
 - Everything runs in your browser. Files are never uploaded anywhere.
 
+## Play table (card at the top of Slate Locks)
+
+What to play and skip per sport and slate type, from the latest backtests. Tap its title to fold it.
+
+- The rows are in `play-table.json`, read fresh on every visit: after a backtest, edit only that file (`updated`, `change`, `rows`; keep the row ids).
+- Dollar amounts per slate are private and never go in this repo. Type them into the card, or open the page with `#spend=<row id>:<dollars>,...`. They stay in the browser and sync through the private History repo (`settings/play-spend.json`).
+- `js/play-table.js`; `node tests/play-table-tests.js` runs the checks.
+
 ## Dupe Checker (`analytics.html`)
 
 Post-contest duplication and strategy analytics (the former DFS Dupe Checker), linked from the Slate Locks header.

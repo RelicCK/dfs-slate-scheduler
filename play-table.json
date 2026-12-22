@@ -1,0 +1,13 @@
+{
+  "updated": "2026-12-22",
+  "from": "All-sports classic (84 slates) and showdown (150 slates) backtests",
+  "change": "No changes from the latest run",
+  "rows": [
+    {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "play": "2-20 max, large GPPs", "skip": "Single entry"},
+    {"id": "nba-sd", "level": "normal", "slate": "NBA showdown", "play": "Small fields, 2-20 max first", "skip": "Large GPPs"},
+    {"id": "nba-cl", "level": "normal", "slate": "NBA classic", "play": "Small fields, 21-150 max, DK first", "skip": "2-20 max, large GPPs"},
+    {"id": "nhl-cl", "level": "light", "slate": "NHL classic", "play": "Small fields, 21-150 max", "skip": "Everything else"},
+    {"id": "low", "level": "nodata", "slate": "NFL classic, NHL showdown, CFB showdown", "play": "Bare minimum", "skip": "–", "spend": "Minimal"}
+  ],
+  "note": "Small field = under 5,000 entries. Never max-enter."
+}
