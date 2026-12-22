@@ -146,12 +146,16 @@ const H2H_NBA = [{...BASE, cap:'share*1.5'}, {...BASE, cap:'share*2', uniques:2,
    hard 50% cap for every player on every slate (no 5+ game rule), the grid's "hard 50%" that beat current on 17/23
    (entries) and 15/23 (max) slates but had only run in the big list, so it gets the per-rule holdout here. (PR 189 had
    it on Savant order + 1 different by mistake.) Defaults unchanged. */
+/* + (Dec 22, 25-slate run, person said yes): the NHL rule (2 different, top 500 re-picked by P90) with a flat cap of 2x the
+   top player's pool share on EVERY slate (no 5+ game rule) = the grid's "flat cap = top player's pool share x2", which
+   beat current on 14/25 slates in both modes and won the holdout. Built on OLD(), not CURRENT, so 5+ game slates keep
+   the 2 different + P90 too. Defaults unchanged. */
 /* NFL classic (Dec 20, person chose pool share x2 per player on top of the flat caps): head-to-head = hard 30% and the
    flat caps alone (the rule before, no per-player limit). */
 /* + every sport (Dec 20): the 5+ game rule without the per-player x2 limit (flat cap only), for its holdout. */
 const H2H_CL = () => [...H2H_CL0(), ...(CURRENT.g5p || CURRENT.per ? [noPer(CURRENT)] : [])];
 const H2H_CL0 = () => CURRENT.per ? [{...BASE, cap:'hard 30'}] : CL==='NBA' ? [{...BASE, cap:'hard 30'}, {...CURRENT, cap:'top3'}]
-  : CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}, ...(CL==='NHL' ? [{...CURRENT, cap:'none'}] : [])] : [{...BASE, cap:'hard 30'}];
+  : CL ? [{...BASE, cap:'top3'}, {...BASE, cap:'hard 30'}, {...OLD(), cap:'hard 30'}, ...(CL==='NHL' ? [{...CURRENT, cap:'none'}, {...OLD(), cap:'top1*2'}] : [])] : [{...BASE, cap:'hard 30'}];
 /* Friend's 250-slate study (Dec 19, person asked): showdown = a hard 30% cap as captain AND a separate hard 30% cap in
    flex (not 30% of the combined total), every sport; classic = on slates with 5+ games a flat cap of 2x the pool
    (friend's "2x pool exposure" = 2 x the most-exposed player's pool share; the per-player share x2 version runs too),
@@ -166,7 +170,7 @@ const h2h = () => FMT==='classic' ? [...H2H_CL(), ...BUDDY_CL()]
   : [...(CURRENT.split ? [{...BASE}] : []), ...(SPORT==='NBA' ? H2H_NBA : SPORT_RAW==='NFL' ? H2H_NFL : ALL ? [H2H[0], {...H2H[1], split:true}] : H2H), ...BUDDY_SD];
 // What the head-to-head compares against (heading + copied text)
 const h2hLabel = () => h2hLabel0() + (FMT==='classic' ? ', the old rule (no 5+ game rule: the sport\'s own classic rule on every slate), 5+ game slates at each player\'s share x2, and 5+ at 2x with 2-4 game slates at 1.5x the top share, hard 40% or hard 50%' : FMT ? ', and the buddy rule: hard 30% as captain + hard 30% in flex' : '');
-const h2hLabel0 = () => FMT==='classic' ? (CL==='NBA' ? 'hard 30% cap for every player and the old rule (top 3 avg flat cap under 5 games)' : CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, the '+CL+' rule + hard 30% cap'+(CL==='NHL' ? ', and the old '+CL+' rule (no player cap)' : '') : 'hard 30% cap for every player') : SPORT==='NBA' ? 'one rule for every contest: the large-contest rule, the small-contest rule (pool share x2 + 2 different + top 500 by P90), share x1.5, and share x1.5 + top 500 by P90' : SPORT_RAW==='NFL' ? 'one rule for every contest: the large-contest rule (share x1.5), pool share +10 / +20 per player, the small-contest rule (no player cap + captain share +10), captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both), and share x1.5 + top 500 by P90' : ALL ? 'each sport\'s large-contest rule in every contest, and captain share +10' : 'captain share +10';
+const h2hLabel0 = () => FMT==='classic' ? (CL==='NBA' ? 'hard 30% cap for every player and the old rule (top 3 avg flat cap under 5 games)' : CL ? 'the older rule (top 3 avg flat cap), hard 30% cap, the '+CL+' rule + hard 30% cap'+(CL==='NHL' ? ', the old '+CL+' rule (no player cap), the '+CL+' rule with a flat cap of 2x the top player\'s pool share on every slate (5+ games too)' : '') : 'hard 30% cap for every player') : SPORT==='NBA' ? 'one rule for every contest: the large-contest rule, the small-contest rule (pool share x2 + 2 different + top 500 by P90), share x1.5, and share x1.5 + top 500 by P90' : SPORT_RAW==='NFL' ? 'one rule for every contest: the large-contest rule (share x1.5), pool share +10 / +20 per player, the small-contest rule (no player cap + captain share +10), captain share +10 + 2 different on the min salary 0 pool (that one only when Pools = both), and share x1.5 + top 500 by P90' : ALL ? 'each sport\'s large-contest rule in every contest, and captain share +10' : 'captain share +10';
 
 /* "share+5" -> {k:'share', a:5}; null when not understood */
 function parseCap(s){
