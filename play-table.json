@@ -4,17 +4,16 @@
   "change": "No changes from the latest run",
   "rows": [
     {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "skip": "Single entry", "sizes": [
-      {"size": "Less than 5,000", "entries": "20max: up to 20"},
+      {"size": "Less than 5,000", "entries": "Usual count"},
       {"size": "Greater than 5,000", "entries": "Usual count"}]},
     {"id": "nba-sd", "level": "normal", "slate": "NBA showdown", "skip": "Greater than 5,000", "sizes": [
-      {"size": "Less than 5,000", "entries": "20max: up to 20"},
-      {"size": "Less than 5,000", "entries": "150max: usual count"}]},
-    {"id": "nba-cl", "level": "normal", "slate": "NBA classic", "skip": "20max, greater than 5,000", "sizes": [
-      {"size": "Less than 5,000, DK first", "entries": "150max: usual count"}]},
+      {"size": "Less than 5,000", "entries": "Usual count"}]},
+    {"id": "nba-cl", "level": "normal", "slate": "NBA classic", "skip": "Greater than 5,000", "sizes": [
+      {"size": "Less than 5,000, DK first", "entries": "Usual count"}]},
     {"id": "nhl-cl", "level": "light", "slate": "NHL classic", "skip": "Everything else", "sizes": [
-      {"size": "Less than 5,000", "entries": "150max: half usual count"}]},
+      {"size": "Less than 5,000", "entries": "Half usual count"}]},
     {"id": "low", "level": "nodata", "slate": "NFL classic, NHL showdown, CFB showdown", "skip": "–", "spend": "Minimal", "sizes": [
       {"size": "Any size", "entries": "Minimum"}]}
   ],
-  "note": "20max = 2-20 entry limit, 150max = 21-150. Contest size = total entries in the contest. Entry counts aren't tested yet. Never max-enter a 150max."
+  "note": "Entries are for 150max contests (21-150 entry limit). Contest size = total entries in the contest. Entry counts aren't tested yet. Never max-enter."
 }
