@@ -128,15 +128,16 @@ for(const n of [5, 20, 60, 150]){
   const a = S.pick(pool, null, {...S.sdDefaults('NBA'), n}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, n).picks.map(r=>r.i).join(), c = V.pick(SP, {...V.CURRENT, cap:'none', cpt:'share+10'}, n).picks.map(r=>r.i).join();
   t('NBA: current rule = the page\'s NBA picks = none + captain share +10, '+n+' lineups', a===b && b===c);
 }
-t('NBA: head-to-head = old rule share x1.5 + share x2/2 different/P90 500; text names the NBA rule', same(base(), V.H2H_NBA) && base().length===3 && base()[0].cap==='share*1.5' && base()[0].cpt==='same' && base()[2].cap==='share*1.5' && base()[2].order==='p90 500' && base()[2].uniques===1
-  && V.ruleId(base()[1])===V.ruleId({...V.CURRENT, cap:'share*2', uniques:2, order:'p90 500'}) && /share x2/.test(V.h2hLabel()) && /no player cap, each captain's captain share \+10 \(current NBA\)/.test(V.capText('current', 'showdown')), V.capText('current','showdown'));
-{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + all head-to-head rules', G.length===5 && G.some(g=>g.cap==='share*1.5' && g.order==='p90 500') && G.some(g=>g.cap==='share*1.5') && G.some(g=>g.cap==='share*2' && g.uniques===2 && g.order==='p90 500'), G.map(V.ruleId)); }
+const one = o => { const r = {...V.CURRENT, ...o}; delete r.split; return r; }; // the same rule in every contest (no size split)
+t('NBA: head-to-head = large-contest rule everywhere + H2H_NBA; text names the NBA rule', same(base(), [one({}), ...V.H2H_NBA]) && V.H2H_NBA.map(r=>[r.cap,r.cpt,r.uniques,r.order].join('|')).join()==='share*1.5|same|1|savant,share*2|same|2|p90 500,share*1.5|same|1|p90 500'
+  && V.ruleId(base()[2])===V.ruleId(one({cap:'share*2', uniques:2, order:'p90 500'})) && /share x2/.test(V.h2hLabel()) && /no player cap, each captain's captain share \+10 \(NBA large-contest rule\)/.test(V.capText('current', 'showdown')), V.capText('current','showdown'));
+{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + all head-to-head rules', G.length===6 && G.some(g=>V.ruleId(g)===V.ruleId(one({}))) && G.some(g=>g.cap==='share*1.5' && g.order==='p90 500') && G.some(g=>g.cap==='share*1.5') && G.some(g=>g.cap==='share*2' && g.uniques===2 && g.order==='p90 500'), G.map(V.ruleId)); }
 V.setSport('NHL'); t('other sports: current text = share x1.5', /pool share x1.5 \(current\)/.test(V.capText('current', 'showdown')) && same(base(), V.H2H));
 { const a = S.pick(pool, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join(); t('other sports: current still = x1.5 page picks', a===b); }
 // NFL showdown (Dec 17): head-to-head = current x1.5 vs per-player pool share +10 / +20 (captain cap as current)
 V.setSport('NFL', 'showdown');
-t('NFL: head-to-head = share+10, share+20, none+cpt+10, cpt+10 + 2 different on min-0 pool; label names them', same(base(), V.H2H_NFL) && base().map(r=>[r.cap,r.cpt,r.uniques,r.pool,r.order].join('|')).join()==='share+10|same|1|default|savant,share+20|same|1|default|savant,none|share+10|1|default|savant,none|share+10|2|zero|savant,current|same|1|default|p90 500' && /current \+ top 500 by P90/.test(V.h2hLabel()) && /\+10 \/ \+20/.test(V.h2hLabel()) && /min salary 0/.test(V.h2hLabel()) && /pool share x1.5 \(current( NFL)?\)/.test(V.capText('current', 'showdown')));
-{ const P = V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), G = V.grid(P, 'showdown'); t('NFL grid (default pool only) has current + 4 head-to-head rules, no min-0 rule', G.length===6 && G.some(g=>g.cap==='current' && g.order==='p90 500') && G.some(g=>g.cap==='share+10') && G.some(g=>g.cap==='share+20') && G.some(g=>g.cap==='none' && g.cpt==='share+10') && !G.some(g=>g.pool==='zero'), G.map(V.ruleId));
+t('NFL: head-to-head = share+10, share+20, none+cpt+10, cpt+10 + 2 different on min-0 pool; label names them', same(base(), [one({}), ...V.H2H_NFL]) && V.H2H_NFL.map(r=>[r.cap,r.cpt,r.uniques,r.pool,r.order].join('|')).join()==='share+10|same|1|default|savant,share+20|same|1|default|savant,none|share+10|1|default|savant,none|share+10|2|zero|savant,current|same|1|default|p90 500' && /share x1.5 \+ top 500 by P90/.test(V.h2hLabel()) && /\+10 \/ \+20/.test(V.h2hLabel()) && /min salary 0/.test(V.h2hLabel()) && /pool share x1.5 \(NFL large-contest rule\)/.test(V.capText('current', 'showdown')));
+{ const P = V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), G = V.grid(P, 'showdown'); t('NFL grid (default pool only) has current + 5 head-to-head rules, no min-0 rule', G.length===7 && G.some(g=>g.cap==='current' && g.order==='p90 500') && G.some(g=>g.cap==='share+10') && G.some(g=>g.cap==='share+20') && G.some(g=>g.cap==='none' && g.cpt==='share+10') && !G.some(g=>g.pool==='zero'), G.map(V.ruleId));
   P.pool = ['default','zero']; const G2 = V.grid(P, 'showdown'); t('NFL grid with both pools includes the min-0 rule', G2.some(g=>g.pool==='zero' && g.uniques===2 && g.cpt==='share+10' && g.cap==='none'), G2.map(V.ruleId)); }
 { const a = S.pick(pool, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join(); t('NFL: current still = x1.5 page picks', a===b); }
 V.setSport('NHL', 'showdown'); t('NHL showdown head-to-head unchanged (captain +10 rules)', same(base(), V.H2H));
@@ -236,6 +237,43 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
   V.setSport('NBA', 'showdown'); const p2 = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join();
   t('all sports: an NBA showdown slate picks exactly as an NBA-only run', p1===p2);
   t('setSport NBA turns all sports off', !V.isAllRun()); }
+{ // contest-size split (Dec 22): 'current' plays what the Picker plays, contest by contest
+  const PC = require('../js/picker-core.js'), BC = require('../js/backtest-core.js');
+  const defs = [['11', 'NBA Showdown $20K Shot (A @ B)', '$5', 20], ['12', 'NBA Showdown $100K Jam (A @ B)', '$5', 30], ['13', 'NBA Showdown $5K Single Entry (A @ B)', '$5', 1], ['14', 'NBA Showdown $2K Mini [$500 to 1st]', '$3', 7], ['15', 'NBA Free Contest', '$0', 2]];
+  const recs = defs.map(([id, name, fee, n])=>({id, name, fee, entries: Array.from({length:n}, (_, i)=>id+'-'+i)}));
+  const ent = {idName: new Map(), entries: recs.flatMap(c=>c.entries.map(e=>({entryId: e, contest: c.name, contestId: c.id, fee: c.fee})))};
+  const mkC = (c, size, maxN) => ({id: c.id, name: c.name, fee: Number(c.fee.slice(1)) || 1, free: c.fee==='$0', maxN, std: {entries: Array(size).fill(0)}, descEx: [], A: {table: []}});
+  const cs = recs.map((c, i)=>mkC(c, [4700, 23000, 1100, 780, 9000][i], [20, 150, 1, 20, 2][i]));
+  const item = sport => ({key: 'k', site: 'DK', sport, S: V.prep(pool, key, null), slate: {pool, ent}, cs, recs});
+  // which pool rows each contest was given
+  const given = (it, r, mode) => { const keep = {lp: BC.lineupPoints, pf: C.payoutFor, rk: C.rankFor, po: BC.playedOf}, got = {}; for(const c of cs) delete c._svPts;
+    BC.lineupPoints = (row, slate, c) => { (got[c.id] = got[c.id] || []).push(row.i); return {points: 1, copies: 0}; }; C.payoutFor = () => 0; C.rankFor = () => null; BC.playedOf = () => null;
+    try{ const rows = V.runItem(it, r, false, mode); for(const c of cs) (got[c.id] = got[c.id] || []).sort((a, b)=>a-b); return {got, rows}; }
+    finally{ BC.lineupPoints = keep.lp; C.payoutFor = keep.pf; C.rankFor = keep.rk; BC.playedOf = keep.po; } };
+  const ids = a => a.slice().sort((x, y)=>x-y).join();
+  for(const sp of ['NBA', 'NFL']){ V.setSport(sp, 'showdown'); const it = item(sp), {got} = given(it, V.CURRENT);
+    const page = S.pickBySize(pool, ent, {...S.sdDefaults(sp)}), want = {};
+    for(const g of page.groups) for(const [id, p] of V.handOut(g.res.picks, recs.filter(c=>page.contests.find(x=>x.contestId===c.id).rule===g.key))) want[id] = p.map(r=>r.i);
+    t(sp+' split: small contests are 11 and 14 (name + fee estimate), as on the page', page.contests.filter(x=>x.rule==='small').map(x=>x.contestId).sort().join()==='11,14' && recs.filter(c=>V.smallRec(c)).map(c=>c.id).join()==='11,14');
+    t(sp+' split: your entries get exactly the page\'s picks in every contest', recs.every(c=>got[c.id].length===c.entries.length && ids(want[c.id])===got[c.id].join()), recs.map(c=>[c.id, got[c.id].length]));
+    const M = given(it, V.CURRENT, 'max').got, d = S.sdDefaults(sp), pg = (o, n) => ids(S.pick(pool, null, {...o, n}).picks.map(r=>r.i));
+    t(sp+' split: contest max picks small and large contests by their own rule', M['11'].join()===pg(S.smallOpt(d), 20) && M['14'].join()===M['11'].join() && M['12'].join()===pg(d, 150) && M['13'].join()===pg(d, 1));
+    const old = given(it, one({}), 'max').got; t(sp+' split: the old rule still plays one rule everywhere', old['11'].join()===pg(d, 20) && old['11'].join()!==M['11'].join());
+    const oneE = given(it, one({})).got, all = ids(Object.values(oneE).flat()); t(sp+' split: old rule = one pick for all 60 entries', all===pg(d, 60));
+    const u3 = V.smallRule({...V.CURRENT, uniques: 3}), cur = V.smallRule(V.CURRENT);
+    t(sp+' split: a changed part changes in small contests too, the rest stays', u3.uniques===3 && u3.cap===cur.cap && u3.cpt===cur.cpt && u3.order===cur.order && V.smallRule(one({}))===null, u3);
+    t(sp+' split: text names both parts, one-rule text says every contest', /^small contests: .*; large GPP \+ single entry: /.test(V.ruleText(V.CURRENT, 'showdown')) && !/every contest/.test(V.ruleText(V.CURRENT, 'showdown')) && /in every contest$/.test(V.ruleText(one({}), 'showdown')), V.ruleText(V.CURRENT, 'showdown'));
+    const O = V.oneAtATime({cands: V.grid(V.parseLists({cap:'current, hard 40', cpt:'same', uniques:'1, 2', depth:'10', pair:'off', chalk:'off'}), 'showdown').map(rule=>({rule, agg: new Map()})), cur: null});
+    t(sp+' split: one change at a time = current, one rule everywhere, hard 40, 2 different', O.map(o=>o.knob).sort().join()===',cap,split,uniques', O.map(o=>o.knob));
+    // all-sports run: the slate plays its own sport's split
+    V.setSport('ALL', 'showdown'); const A = given(it, V.CURRENT).got; t(sp+' split: all-sports current = the same picks', recs.every(c=>A[c.id].join()===got[c.id].join())); }
+  V.setSport('ALL', 'showdown'); t('all sports split: text', V.ruleText(V.CURRENT, 'showdown')==="each sport's own current showdown rule (NBA, NFL: split by contest size)" && /hard 40% \(NBA, NFL: still split by contest size\)$/.test(V.ruleText({...V.CURRENT, cap:'hard 40'}, 'showdown')), V.ruleText(V.CURRENT, 'showdown'));
+  const N = given(item('NHL'), V.CURRENT).got; V.setSport('NHL', 'showdown');
+  t('NHL showdown: no split, all-sports current = NHL current', !V.CURRENT.split && Object.keys(N).every(k=>given(item('NHL'), V.CURRENT).got[k].join()===N[k].join()));
+  // pool without P90 values: small contests keep pool order, as the page does; the current rule still runs
+  V.setSport('NBA', 'showdown'); t('NBA split runs on a pool without P90', V.canRun(SP, V.CURRENT) && !V.canRun(SP, one({order:'p90 500'})));
+  t('contest without its real name goes by field size', V.smallRec({id:'9', name:'Contest 9', fee:''}, mkC({id:'9', name:'Contest 9', fee:'$1'}, 800, 20)) && !V.smallRec({id:'9', name:'Contest 9', fee:''}, mkC({id:'9', name:'Contest 9', fee:'$1'}, 8000, 20)));
+  for(const f of ['classic']) for(const sp of ['NBA', 'NFL', 'ALL']){ V.setSport(sp, f); t(sp+' classic: no size split', !V.CURRENT.split); } }
 { // dollars (Dec 21): totals of fees, payout, net; w/o best slate; split by sport and site
   const row = (slate, sport, site, cost, pay) => ({slate, sport, site, picker: {n: 1, cost, pay}});
   const rows = [row('a','NBA','DK',100,0), row('a','NBA','DK',50,400), row('b','NFL','FD',200,150), row('c','NBA','FD',20,0), {slate:'d', sport:'NBA', site:'DK', picker:{n:0, cost:0, pay:0}}];
