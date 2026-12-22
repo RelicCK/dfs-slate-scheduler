@@ -143,6 +143,30 @@ th.srt{cursor:pointer;user-select:none}
 .pt tfoot td{font-weight:700;border-top:2px solid var(--line);position:sticky;bottom:0;background:var(--card)}
 .pt tfoot td.st{background:var(--card)}
 .pt td.lead{font-weight:600}
+/* slates loaded here: one chip each */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
+.chipS{flex:none;display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.chipS.on{border-color:var(--accent);background:var(--soft)}
+.chipS button{border:none;background:none;min-height:44px}
+.chipS .go{padding:6px 2px 6px 10px;text-align:left;font-size:14px;font-weight:600;white-space:nowrap}
+.chipS .go span.st{display:block;font-size:12px;font-weight:400;color:var(--muted)}.chipS .go span.st.good{color:var(--good)}
+.chipS .rm{padding:6px 10px;color:var(--muted)}
+.drop.mini{padding:9px;margin-top:8px;border-width:1px}
+.forS{font-size:14px;margin-bottom:8px}
+details.fold>summary{cursor:pointer;font-size:14px;min-height:28px;display:list-item;align-content:center}
+details.fold>summary b{font-size:15px}
+/* download bar: in the Picks card on a computer, fixed at the bottom of the screen on a phone */
+.dlbar{margin-top:10px}.dlbar .tiny{display:block;margin-top:5px}
+.dlbar a.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;text-decoration:none;line-height:1.3}
+.dlbar a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (max-width:700px){
+  main{padding-bottom:130px}
+  .dlbar{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;background:var(--card);border-top:1px solid var(--line);padding:9px 16px calc(9px + env(safe-area-inset-bottom));box-shadow:0 -4px 14px rgba(0,0,0,.1)}
+  .dlbar .row{flex-wrap:nowrap}.dlbar .row>*{flex:1 1 auto;min-height:46px;font-weight:600;font-size:15px;padding:6px 8px;display:flex;align-items:center;justify-content:center;text-align:center}
+  .dlbar .tiny{margin:0 0 6px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .dlbar{display:flex;flex-direction:column-reverse}
+  .statusline{display:none}
+}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -162,7 +186,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
   <section class="card">
     <h3>1. Files</h3>
-    <div class="drop" id="drop">Drop or tap to choose the Sim Savant lineup pool  and, if you want an upload file, your DK or FD entries file. The entries file you added on Slate Locks is found by itself.</div>
+    <div class="forS" id="forS" hidden></div>
+    <div class="chips" id="chips" hidden></div>
+    <div class="drop" id="drop"></div>
     <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
     <div id="files" class="small" style="margin-top:8px"></div>
     <div class="msg warn" id="fmsg"></div>
@@ -170,7 +196,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   </section>
 
   <section class="card">
-    <h3>2. Settings</h3>
+    <details class="fold"><summary><b>Settings</b> <span class="muted small" id="setSum"></span></summary>
     <div class="sel">
       <label class="f">Lineups <input type="number" id="oN" min="1" step="1" value="20"></label>
       <label class="f"><span id="oSetL">Showdown rules for</span> <select id="oSet"><option value="NBA">NBA showdown</option><option value="NFL">NFL showdown</option><option value="">Other sports</option></select></label>
@@ -200,17 +226,20 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="f">Savant Score order <select id="oOrd"><option value="hi">Highest first</option><option value="lo">Lowest first</option></select></label>
       <button class="sm" id="oReset">Defaults</button>
     </div>
+    <details class="fold" style="margin-top:10px"><summary class="small">What each rule does and why</summary>
     <div class="note"><b>NBA showdown</b> (default since Dec 17): no player cap; each captain is held to his captain pool share +10 points (a player who is captain in 20% of the pool: at most 30% of your picks at captain). On 67 NBA showdown slates it beat the × 1.5 rule on 39 with your entries and 37 at contest max and passed the holdout in both, though with fewer top 1% finishes. Since Dec 21 that rule is for large GPPs (5,000+) and single entry only: with an entries file, small multi-entry NBA contests (under 5,000) cap each player at his pool exposure × 2 (captains by the same × 2 rule on their captain share), every pick has 2 players different from every other, and the pool's top 500 are re-picked by P90. On 78 NBA showdown slates that rule won 39 of 70 slates in small contests (+30% vs +4%) but lost in large GPPs. <b>NFL showdown</b> (since Dec 18): split by contest size. With an entries file, small multi-entry contests (under 5,000 estimated entries: prize pool ÷ (fee × 0.85), same as the Top 1% Picker) get no player cap + each captain at his captain share +10 points; large GPPs (5,000+, or no prize in the name) and single entry keep pool exposure × 1.5. On 44 NFL showdown slates the small-contest rule beat × 1.5 in both modes and both holdouts, but all of the gain was in small contests; in large GPPs it lost (−26% vs +30% with your entries). The table under Picks shows the rule each contest got. "Small contests" can be turned on for any showdown set. <b>Other sports</b>: walks the pool in Savant Score order and takes each lineup unless it would push a player above his pool exposure × 1.5 (a player in 30% of the pool: at most 45% of your picks; in 10%: at most 15%). The page picks the rules from the pool's sport (switch with "Showdown rules for"); each set's settings are saved separately. The multiplier and the extra points are editable; the old rule was × 1 plus 5 points. ×1.5 became the default on Dec 14 (20 NBA showdown slates: beat +5 points on 14 of 20 and in the holdout). Min cap per player: no player's limit goes below it (default 5%: a player in 1% of the pool may still reach 5% of your picks), and every player may appear at least once. With few lineups, a player may always reach his pool share rounded up (in 82% of the pool, 3 lineups: all 3), and the classic cap rounds to the nearest lineup (60% of 3 = 2). Showdown captains get their own limit from their captain share of the pool. <b>Classic slates with 5+ games</b> (every sport, since Dec 19; a friend's 250-slate study): every player gets one flat cap = 2 × the pool share of the pool's most-exposed player (top player in 20% of the pool: nobody above 40% of your picks), Savant Score order, 1 player different; it replaces the sport's classic rule below on those slates. The game count comes from the entries file (DK game times or FD Game column); without one, type it in "Games on the slate". Slates with 1-4 games, or an unknown count, keep the sport's rule. <b>NHL classic</b> (default since Dec 17): no player cap; every pick has at least 2 players different from every other pick; and the pool's top 500 lineups by Savant Score are re-sorted by P90 (highest first) before the walk, the rest following in Savant Score order. On 7 NHL classic slates it beat the flat cap on 6 with your entries (-7% vs -52%) and 6 at contest max (+30% vs -42%) and passed the holdout in both; only 7 slates, so it's on watch. Since Dec 20, 5+ game slates in every sport also hold each player to 2 × his own pool exposure (at least 5%), on top of that flat cap. <b>NFL classic</b> (since Dec 20): the same 2 × own pool exposure limit on 1-4 game slates too, on top of the top 3 average flat cap. A player in 9% of the pool can reach about 18% of your picks, not the 48% flat cap. Added after a 0.7%-owned receiver in 9.4% of the pool ended up in 48% of the picks. <b>Other classic pools</b> (no captain): tolerance and min cap aren't used; every player gets the same cap, the average pool exposure of the pool's 3 most-exposed players (shown in the box; type a number to change it for this pool, clear it for auto). Showdown loosens before digging: the walk first uses only the pool's top half of "Use the pool's top %" (default 10%, so the top 5%) while the tolerance loosens +5 and +10 points; then the full top 10% with +10, +20, +40; only the last step (no limit) may go deeper. Classic digs before loosening (since Dec 19): the caps stay as they are while the walk goes down to 2.5 × that box (default top 25%); only then do they loosen +5, +10, +20, +40 points inside the top 25%, and the last step (no limit) may go deeper. Each step starts again from the top. If the file has no Savant Score column (Sim Savant's export leaves it out), the file is taken as already sorted by Savant Score, best first, so row order is the ranking. With an entries file, Lineups = the entries to fill. Files stay in this browser.</div>
+    </details>
+    </details>
   </section>
 
   <section class="card">
-    <h3>3. Picks</h3>
+    <h3>2. Picks</h3>
     <div id="out" class="small muted">Add the pool first.</div>
-    <div class="row" style="margin-top:10px"><button class="primary" id="dl" disabled>Download upload file</button><span class="tiny muted" id="dlMsg"></span></div>
+    <div class="dlbar"><div class="row"><button class="primary" id="dl">Choose pool files</button><a class="btn primary" id="upSite" target="_blank" rel="noopener" hidden></a><button id="nextS" hidden></button></div><span class="tiny muted" id="dlMsg"></span></div>
   </section>
 
   <section class="card" id="expCard" hidden>
-    <h3>4. Exposures: your picks vs the pool</h3>
+    <h3>3. Exposures: your picks vs the pool</h3>
     <div id="expOut"></div>
     <div class="note">Every player in the pool, sorted by pool exposure. Highlighted rows are players in your picks; grey names aren't. Diff = your picks minus the pool, in points; x pool = your picks ÷ pool. Green = over, red = under, and the color is stronger when the gap is big for that player's pool share (+10 on a 5% player is bright, +10 on a 40% player is faint; near full color at 2x or 0.5x for low-owned players).</div>
   </section>
@@ -225,7 +254,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const F = {pool:null, ent:null, proj:null}; let POOL = null, ENT = null, RES = null, entLook = '';
+let F = {pool:null, ent:null, proj:null}; let POOL = null, ENT = null, RES = null, entLook = '';
 const OPT_KEY = 'ssScoreOpts';
 /* Saved settings: general ones at the top level; showdown cap settings per rule set (SET: 'NBA' -> sets.NBA, '' = other
    sports, at the top level as before). NBA showdown got its own set on Dec 17 (no player cap + captain share +10), so
@@ -287,14 +316,66 @@ $('oReset').onclick = ()=>{ $('oCap').value = ''; $('oGames').value = ''; saveOp
 
 const read = f => new Promise((ok, bad)=>{ const r = new FileReader(); r.onload = ()=>ok(String(r.result)); r.onerror = ()=>bad(r.error); r.readAsText(f); });
 const isEntries = t => /(^|,)\s*"?entry[\s_]*id"?\s*(,|$)/im.test(t.split(/\r?\n/)[0]||'');
+/* Slates loaded on this page. F is the one on screen: {id, pool, ent, proj, ids, at, done, saved, ui}. Several pools can be
+   chosen at once; each becomes a slate with its own chip. They're kept in this browser for 12 hours, so a phone that
+   drops the page while you're on DraftKings brings everything back.
+     done   fingerprint of the file you downloaded last: "downloaded" only shows while the picks are still those
+     saved  entries file the pool was saved to the ledger with, so reopening the page doesn't save an old pool again
+     ui     this slate's own unsaved boxes (cap, games, rule set) */
+const KEEP_MS = 12*3600e3; let SLATES = [], sdb = null;
+const slateDb = () => sdb ||= new Promise((ok, bad)=>{ const q = indexedDB.open('dfsSavantPage', 1); q.onupgradeneeded = ()=>q.result.createObjectStore('slates', {keyPath:'id'}); q.onsuccess = ()=>ok(q.result); q.onerror = ()=>bad(q.error); });
+async function slateStore(mode, fn){ try{ const d = await slateDb(); return await new Promise((ok, bad)=>{ const t = d.transaction('slates', mode), q = fn(t.objectStore('slates')); t.oncomplete = ()=>ok(q && q.result); t.onerror = t.onabort = ()=>bad(t.error); }); }catch(e){ return null; } } // no storage: works, just isn't kept
+const keepSlate = x => { if(x.pool && SLATES.includes(x)) slateStore('readwrite', st=>st.put({...x, ent: x.ent && !x.ent.auto ? x.ent : null})); };
+const slateIds = t => { try{ const r = SSStart.readIds(t); return r ? [...new Set(r.ids.map(String))] : []; }catch(e){ return []; } };
+const sameSlate = (a, b) => { if(!a.length || !b.length) return false; const s = new Set(a), hit = b.filter(x=>s.has(x)).length; return hit >= 0.8*Math.min(a.length, b.length); };
+function slateInfo(x){ // what to call a slate: matchup or games from its entries file, else the pool's file name
+  if(x.ent && x.infoFor!==x.ent.text){ x.infoFor = x.ent.text; x.info = null;
+    try{ const e = PC.parseEntries(x.ent.text), m = Ledger.slateMeta({site: e.site||'', entText: x.ent.text, entName: x.ent.name}); if((m.games||[]).length) x.info = {site: e.site||'', label: m.label, games: m.games}; }catch(e){} }
+  let sport = ''; try{ sport = SSStart.sportHint(x.pool ? x.pool.name : '') || SSStart.sportHint(x.ent ? x.ent.name : ''); }catch(e){}
+  return x.ent && x.info ? {...x.info, sport} : {site: '', sport: '', games: [], label: x.pool ? x.pool.name.replace(/\.csv$/i,'') : ''}; }
+function stashUi(){ if(F.pool) F.ui = {cap: $('oCap').value, games: $('oGames').value, set: SET, manual: SET_MANUAL}; }
+function openSlate(x){ // put a slate on screen
+  stashUi(); F = x; stopLook(); const u = x.ui || {};
+  $('oCap').value = u.cap||''; $('oGames').value = u.games||''; SET_MANUAL = !!u.manual;
+  if(u.manual && u.set!==SET){ SET = u.set; showOpt(); }
+}
+function removeSlate(x){
+  const i = SLATES.indexOf(x); if(i<0) return; SLATES.splice(i, 1); slateStore('readwrite', st=>st.delete(x.id));
+  if(F===x){ openSlate(SLATES[i] || SLATES[i-1] || {pool:null, ent:null, proj:null}); prepare(); } else showFiles();
+}
 async function addFiles(list){
-  const msgs = [];
+  const msgs = [], pools = [], ents = [], projs = [];
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
-    if(isEntries(t)) F.ent = {name: f.name, text: t};
-    else if(SS.hasScore(t)){ F.pool = {name: f.name, text: t}; $('oCap').value = ''; $('oGames').value = ''; SET_MANUAL = false; if(F.ent && F.ent.auto) F.ent = null; stopLook(); }
-    else if(projNames(t)){ PROJN = projNames(t); F.proj = {name: f.name, text: t}; msgs.push(f.name+': player names read ('+PROJN.size+').'); }
+    const x = {name: f.name, text: t};
+    if(isEntries(t)) ents.push(x); else if(SS.hasScore(t)) pools.push(x); else if(projNames(t)) projs.push(x);
     else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
-  prepare(msgs);
+  let show = null; stashUi();
+  if(pools.length && !F.pool && F.ent){ ents.unshift(F.ent); F.ent = null; } // entries file added before any pool: goes to the pool it fits
+  for(const p of pools){
+    const ids = slateIds(p.text);
+    let x = SLATES.find(y=>sameSlate(y.ids, ids)); // a newer pool of a slate that's already here replaces it
+    if(!x){ x = F.pool || SLATES.includes(F) ? {pool:null, ent:null, proj:null} : F; x.id = Date.now()+'-'+Math.random().toString(36).slice(2,8); SLATES.push(x); }
+    Object.assign(x, {pool: p, ids, at: Date.now(), ui: null, saved: ''}); if(x.ent && x.ent.auto) x.ent = null;
+    show ||= x;
+  }
+  if(show){ F = {pool:null}; openSlate(show); $('forS').hidden = true; } // F's boxes are stashed already
+  const fits = (x, e) => { try{ return !!(x.pool && x.ids && x.ids.length && sameSlate([...PC.parseEntries(e.text).idName.keys()], x.ids)); }catch(err){ return false; } };
+  for(const e of ents){ const x = SLATES.find(y=>fits(y, e)) || F; x.ent = e; if(x!==F) keepSlate(x); else if(entFor) stopLook(); }
+  for(const p of projs){ PROJN = new Map([...PROJN, ...projNames(p.text)]); const ids = [...projNames(p.text).keys()], x = SLATES.find(y=>sameSlate(ids, y.ids||[])) || F; x.proj = p; msgs.push(p.name+': player names read ('+projNames(p.text).size+').'); if(x!==F) keepSlate(x); }
+  matchChips(savedEntries()); prepare(msgs);
+  for(const x of SLATES) keepSlate(x);
+  nameChips();
+}
+/* Entries files for the slates that aren't on screen yet, so their chips say which slate they are. Opening a slate
+   still looks for its newest entries file (autoEntries). */
+function matchChips(files){
+  for(const x of SLATES) if(!x.ent && x.pool && x.ids && x.ids.length){
+    const h = x.pool.text.slice(0, 2000).split(/\r?\n/)[0].split(','), n = h.findIndex(c=>/^"?\ufeff?proj/i.test(c.trim()));
+    const m = PC.matchSavedEntries({rows: [{ids: x.ids}], slots: h.slice(0, Math.max(0, n))}, files); if(m) x.ent = {name: m.file.name, text: m.file.text, auto: true}; }
+}
+async function nameChips(){ // entries files added on your other machines
+  if(!SLATES.some(x=>!x.ent) || !window.EntrySync || !EntrySync.configured()) return;
+  try{ matchChips(await EntrySync.remoteFiles(savedEntries().map(x=>x.text))); showFiles(); }catch(e){}
 }
 function savedEntries(){ try{ return JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){ return []; } }
 /* An entries file you dropped for another slate (its player list doesn't have this pool's players) makes way for this slate's own. */
@@ -315,6 +396,13 @@ function autoEntries(m){
 let look = null;
 function stopLook(){ if(look) look.stop(); look = null; entFor = null; entLook = ''; }
 function showFiles(){
+  const has = !!F.pool;
+  $('chips').hidden = !SLATES.length;
+  $('chips').innerHTML = SLATES.map((x, i)=>{ const m = slateInfo(x), st = x.done && (x!==F || isDone()) ? '<span class="st good">✓ downloaded</span>' : `<span class="st">${x===F ? 'showing' : 'tap to open'}</span>`;
+    return `<div class="chipS${x===F ? ' on' : ''}"><button type="button" class="go" data-s="${i}"${x===F ? ' aria-current="true"' : ''}>${m.site ? `<span class="lgsite ${m.site}">${m.site}</span> ` : ''}${esc([m.sport, m.label].filter(Boolean).join(' '))}${st}</button><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(m.label)}">✕</button></div>`; }).join('');
+  $('drop').classList.toggle('mini', has);
+  $('drop').textContent = has ? '+ Add more pools or files' : 'Tap to choose your Sim Savant pools, or drop them here. You can pick several slates at once. Entries files you added on Slate Locks are found by themselves.';
+  $('files').hidden = !has && !F.ent;
   const row = (lab, x, note) => `<div class="upl${x ? ' ok' : ''}"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+(note || 'missing')+'</span>'}</span></div>`;
   $('files').innerHTML = row('Pool', F.pool) + row('Entries', F.ent, entLook || 'optional: without it you get a plain list of picks');
 }
@@ -370,29 +458,32 @@ function prepare(msgs){ PK.k = null; nameLook = null;
   pickSet(); showFiles();
   $('fmsg').innerHTML = m.map(esc).join('<br>');
   run(); lookupNames(); saveLedger();
+  const on = $('chips').querySelector('.on'); if(on) $('chips').scrollLeft = Math.max(0, on.offsetLeft - $('chips').offsetLeft - 12);
 }
 /* Save the pool (and the projections file, if dropped) on the slate in your contest ledger, for the Savant Score backtest
    (Backtest tab). Needs the entries file: it ties the pool to your contests, whose standings the ledger asks for next day. */
-let lgT = null;
+const lgT = new WeakMap(); let lgChain = Promise.resolve(); // one timer per slate; saves run one after another
 function saveLedger(){
-  clearTimeout(lgT); $('lgMsg').textContent = '';
+  const x = F; clearTimeout(lgT.get(x)); $('lgMsg').textContent = '';
   if(!window.Ledger || !POOL) return;
   if(!ENT){ $('lgMsg').textContent = 'Not saved for the Savant Score backtest yet: it needs the entries file for this slate.'; return; }
-  const p = F.pool, e = F.ent, pr = F.proj, ent = ENT, pool = POOL;
-  lgT = setTimeout(async ()=>{
+  const p = F.pool, e = F.ent, pr = F.proj, ent = ENT, pool = POOL, mark = e.name+'|'+e.text.length+'|'+(pr ? pr.name : '');
+  if(x.saved===mark){ $('lgMsg').textContent = 'Pool saved in your contest ledger.'; return; }
+  lgT.set(x, setTimeout(()=>{ lgChain = lgChain.then(async ()=>{
     let projText = ''; if(pr){ try{ PC.parseProjections(pr.text, x=>x); projText = pr.text; }catch(err){} } // only a file with ownership columns
     try{ const key = await Ledger.recordSlate({site: ent.site || 'DK', sport: PC.detectSport(p.name, pool, ent), entName: e.name, entText: e.text, ent, pool, projName: projText ? pr.name : '', projText});
       const pl = await Ledger.placeSavant(key, new File([p.text], p.name), {latest: true}); // the pool you last used here is the slate's Savant pool
+      if(x.pool===p){ x.saved = mark; keepSlate(x); }
       if(F.pool===p) $('lgMsg').textContent = (pl.same ? 'This pool is already saved' : 'Pool saved')+' as this slate\'s Savant pool in your contest ledger (the last pool you use here wins). '+((Ledger.load().slates[key]||{}).svPre ? 'Late-swap slate (games lock at different times): after the games, export the end-of-slate pool and load it here (or add it on the ledger); it replaces this one, and the ledger asks for it with the standings.' : 'After the games, just add the contest standings when the ledger asks.'); }
     catch(err){ if(F.pool===p) $('lgMsg').textContent = 'Contest ledger: '+err.message; }
-  }, 800);
+  }); }, 800));
 }
 const f1 = x => x==null || isNaN(x) ? '–' : x.toFixed(1);
 function run(){
-  $('dl').disabled = true; $('dlMsg').textContent = ''; RES = null;
+  $('dl').disabled = false; $('dl').textContent = 'Choose pool files'; $('dlMsg').textContent = ''; RES = null; setSummary(); showNext();
   const o = readOpt();
   $('oN').disabled = !!ENT; if(ENT) $('oN').value = ENT.entries.length;
-  if(!POOL){ $('out').innerHTML = 'Add the pool first.'; $('expCard').hidden = true; return; }
+  if(!POOL){ $('out').innerHTML = F.pool ? 'This pool can\'t be read.' : 'Choose a pool first.'; $('expCard').hidden = true; return; }
   if(ENT) o.n = ENT.entries.length;
   /* contest-size split: small multi-entry contests and the rest (large GPPs + single entry) get their own picks;
      the picks table and exposures show one group at a time (VIEW) */
@@ -431,16 +522,39 @@ function run(){
   h += `<div class="steps">${RES.repick ? `The pool's top ${RES.repick.toLocaleString()} by Savant Score re-picked by P90 (highest first). ` : RES.repickMissed ? '<span class="warn">No P90 column in this pool, so no P90 re-pick (Savant Score order).</span> ' : ''}${loos.length ? `<span class="warn">${cl ? (RES.noPlayerCap ? 'The walk' : 'Cap ('+clCap(RES.steps[0].tol)+')') : 'Rule ('+sdCap(RES.steps[0].tol)+')'} ran out at ${RES.steps[0].picked} picks</span>${RES.steps[0].depth<100 ? ` (within the pool's top ${RES.steps[0].depth}%)` : ''}, so it loosened: ${loos.map(s=>`${s.picked} more at ${tl(s)}`).join(', ')}.` : `All ${P.length} picks within the ${cl ? (RES.noPlayerCap ? 'pool\'s top '+RES.steps[0].depth+'%' : RES.clShare ? 'cap ('+clCap(RES.steps[0].tol)+')' : pct(RES.steps[0].tol)+' cap') : 'rule ('+sdCap(RES.steps[0].tol)+')'}.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short (try fewer players different).</span>` : ''}</div>`;
   h += `<details style="margin-top:8px" id="pkD"${PK.open ? ' open' : ''}><summary class="small">Show the ${P.length} picks</summary><div id="pkT" style="margin-top:6px"></div></details>`;
   $('out').innerHTML = h;
+  if($('szD')) $('szD').ontoggle = ()=>{ SZ_OPEN = $('szD').open; };
   $('pkD').ontoggle = ()=>{ PK.open = $('pkD').open; }; renderPicks();
   if($('vSel')) $('vSel').onchange = ()=>{ VIEW = $('vSel').value; PK.k = null; run(); };
   if(ENT){ RES.up = BY ? PC.uploadCSV(POOL, ENT, null, {groups: BY.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(POOL, ENT, P);
     if(BY) RES.up.split = BY.groups.map(g=>g.res ? `${g.key==='small' ? 'small contests' : 'large GPPs + single entry'} ${g.res.picks.length} of ${g.n}` : '').filter(Boolean).join(', '); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
     $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.split ? ' ('+RES.up.split+')' : ''}${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
   else { $('dl').textContent = 'Download picks (CSV)'; $('dl').disabled = !P.length; $('dlMsg').textContent = 'Add your entries file for a DK / FD upload file.'; }
+  showNext(); showFiles();
   renderExp();
 }
+/* What the download bar offers: the download, then (while the picks are still the ones you downloaded) the site's upload page and the next slate */
+const outCsv = () => !RES ? '' : ENT ? RES.up.csv : SS.picksCSV(POOL, RES);
+const mark = t => { let h = 5381; for(let i=0;i<t.length;i++) h = (h*33 ^ t.charCodeAt(i))>>>0; return t.length+'-'+h.toString(36); };
+const isDone = () => !!(F.done && RES && F.done===mark(outCsv()));
+function showNext(){
+  const done = isDone(), up = $('upSite'), nx = $('nextS'), next = nextSlate();
+  $('dl').classList.toggle('primary', !done); up.hidden = !(done && ENT); nx.hidden = !(done && next);
+  if(done) $('dl').textContent = 'Download again'; else if(F.done && RES) $('dlMsg').textContent = 'Picks changed since you downloaded. '+$('dlMsg').textContent;
+  if(!up.hidden){ up.href = ENT.site==='FD' ? SSStart.FD_UPCOMING : SSStart.DK_EDIT; up.textContent = 'Upload on '+ENT.site; }
+  if(!nx.hidden) nx.textContent = 'Next slate ›';
+}
+const nextSlate = () => { const i = SLATES.indexOf(F); return [...SLATES.slice(i+1), ...SLATES.slice(0, Math.max(i, 0))].find(x=>!x.done); };
+$('nextS').onclick = ()=>{ const x = nextSlate(); if(x){ openSlate(x); prepare(); scrollTo(0, 0); } };
+$('chips').onclick = e=>{ const b = e.target.closest('button'); if(!b) return; if(b.dataset.rm) return removeSlate(SLATES[b.dataset.rm]);
+  const x = SLATES[b.dataset.s]; if(x && x!==F){ openSlate(x); prepare(); } };
+/* One line for the folded settings: which rules, and whether they're the defaults */
+function setSummary(){
+  const o = loadOpt(), d = Object.assign({}, SS.DEFAULTS, SET ? setDefs(SET) : {}), cl = isClSet(SET);
+  const changed = [...SETF, 'minCap', 'depth', 'lowFirst', 'bigMult', 'bigPer'].some(k=>k in d && String(o[k]||0)!==String(d[k]||0));
+  $('setSum').textContent = POOL ? (cl ? SET.slice(3) || 'Other sports' : SET || 'Other sports')+(cl ? ' classic' : ' showdown')+' rules, '+(changed || $('oCap').value ? 'with your changes' : 'defaults') : '';
+}
 /* Contest-size split: which rule each contest of the entries file got, and which group the picks below show */
-let BY = null, VIEW = 'main';
+let BY = null, VIEW = 'main', SZ_OPEN = false;
 const ruleText = r => (r.noPlayerCap ? 'no player cap' : 'pool exposure ×'+(r.mult||1)+(r.base ? ' +'+r.base+' points' : ''))+(r.cptCap==='share' ? ', captains ≤ captain share +'+r.cptTol : '')+(r.uniques > 1 ? ', '+r.uniques+' players different' : '')+(r.repick > 0 ? ', top '+r.repick+' re-picked by P90' : '');
 const GRP_LABEL = {main: 'Large GPPs + single entry', small: 'Small contests (under 5,000)'};
 function splitHtml(){
@@ -449,8 +563,8 @@ function splitHtml(){
   const rows = BY.contests.map(c=>`<tr${c.rule==='small' ? ' class="hi"' : ''}><td>${esc(c.name || c.contestId || 'Contest')}</td><td class="n">${c.entries}</td><td class="n">${c.size==null ? '–' : c.size.toLocaleString()}</td><td>${typ(c)}</td><td>${esc(ruleText(res(c.rule)))}</td></tr>`).join('');
   const live = BY.groups.filter(g=>g.res);
   const sel = live.length > 1 ? `<label class="f" style="margin-top:8px;max-width:360px">Picks and exposures below are for <select id="vSel">${live.map(g=>`<option value="${g.key}"${g.key===VIEW ? ' selected' : ''}>${GRP_LABEL[g.key]} (${g.n} entries)</option>`).join('')}</select></label>` : '';
-  return `<div class="sp" style="margin-top:10px"><h4>Rules by contest size</h4><div class="tiny muted">Size = prize pool in the contest name ÷ (fee × 0.85), as in the Top 1% Picker. Each group is picked on its own, so a lineup can appear in both a small and a large contest.</div>
-    <div class="tw" style="margin-top:6px;max-height:40vh"><table><thead><tr><th>Contest</th><th class="n">Entries</th><th class="n">Est. size</th><th>Type</th><th>Rule used</th></tr></thead><tbody>${rows}</tbody></table></div>${sel}</div>`;
+  return `<details class="fold" style="margin-top:8px" id="szD"${SZ_OPEN ? ' open' : ''}><summary class="small">Rules by contest size (${BY.contests.length} contest${BY.contests.length===1 ? '' : 's'})</summary><div class="tiny muted">Size = prize pool in the contest name ÷ (fee × 0.85), as in the Top 1% Picker. Each group is picked on its own, so a lineup can appear in both a small and a large contest.</div>
+    <div class="tw" style="margin-top:6px;max-height:40vh"><table><thead><tr><th>Contest</th><th class="n">Entries</th><th class="n">Est. size</th><th>Type</th><th>Rule used</th></tr></thead><tbody>${rows}</tbody></table></div></details>${sel}`;
 }
 /* Picks table: each lineup's stats from the pool file (salary, projection, ownership, Top 1% ...) next to its players */
 const PK = {k: null, dir: 1, open: false};
@@ -494,14 +608,39 @@ function renderExp(){
   $('expOut').innerHTML = sd ? `<div class="xt2">${table('Flex', 'poolFx', 'picksFx', 'diffFx', 'countFx')}${table('Captain', 'poolCpt', 'picksCpt', 'diffCpt', 'countCpt')}${table('Total (captain + flex)', 'pool', 'picks', 'diff', 'count')}</div>`
     : `<div class="xt2 one">${table('Players', 'pool', 'picks', 'diff', 'count')}</div>`;
 }
-$('dl').onclick = ()=>{ if(!RES) return;
-  const csv = ENT ? RES.up.csv : SS.picksCSV(POOL, RES), name = ENT ? F.ent.name.replace(/\.csv$/i,'')+'-savant-score.csv' : (F.pool.name.replace(/\.csv$/i,'')||'pool')+'-savant-picks.csv';
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+/* File name starts with the matchup, so it's easy to spot in the phone's file list. FanDuel's own name stays in it: the
+   slate number there is how other pages recognize the slate. */
+function outName(){
+  if(!ENT) return (F.pool.name.replace(/\.csv$/i,'')||'pool')+'-savant-picks.csv';
+  const m = slateInfo(F), base = F.ent.name.replace(/\.csv$/i,'').replace(/-entries-upload-template/i,''), lab = m.site ? m.label.replace(/@/g,'-').replace(/:/g,'').replace(/[^\w .+-]/g,'').trim() : '';
+  return (lab ? lab+' ' : '')+(ENT.site==='FD' ? base : lab ? ['DK', m.sport].filter(Boolean).join(' ') : base)+' upload.csv';
+}
+$('dl').onclick = ()=>{ if(!RES) return $('file').click();
+  const csv = outCsv(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = outName(); document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 120000); // Chrome on iPhone reads the file only after you confirm
+  F.done = mark(csv); keepSlate(F); showNext(); showFiles(); };
 const dz = $('drop');
 dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
 dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');
 dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) addFiles(f); };
-showOpt(); prepare();
+/* Opened from a slate on Slate Locks (?for=<slate key>): show that slate if its pool is here, else say which pool to choose */
+function fromLocks(){
+  const key = new URLSearchParams(location.search).get('for'); if(!key) return null;
+  let s = null; try{ s = (JSON.parse(localStorage.getItem('slates')||'{}')||{})[key]; }catch(e){} if(!s) return null;
+  const g = (s.games||[]).map(x=>String(x.label||'').toUpperCase()).filter(Boolean).sort().join();
+  const x = SLATES.find(y=>{ const m = slateInfo(y); return m.site===s.site && (!m.sport || !s.sport || m.sport===s.sport) && (m.games||[]).slice().sort().join()===g; });
+  if(!x){ const n = (s.games||[]).length; $('forS').innerHTML = `Choose the Sim Savant pool for <b>${esc([s.site, s.sport, n===1 ? s.games[0].label : n+' games'].join(' '))}</b>.`; $('forS').hidden = false; return {pool:null, ent:null, proj:null}; }
+  return x;
+}
+(async ()=>{
+  showOpt(); showFiles(); run();
+  const old = (await slateStore('readonly', st=>st.getAll())) || [], cut = Date.now()-KEEP_MS;
+  for(const x of old) if(!(x.at > cut)) slateStore('readwrite', st=>st.delete(x.id));
+  if(F.pool || F.ent) { for(const x of old) if(x.at > cut && !SLATES.some(y=>sameSlate(y.ids, x.ids||[]))) SLATES.push(x); showFiles(); return; } // files were chosen while this was loading
+  SLATES = old.filter(x=>x.at > cut).sort((a,b)=>a.at-b.at);
+  matchChips(savedEntries());
+  openSlate(fromLocks() || SLATES.find(x=>!x.done) || SLATES[SLATES.length-1] || F); prepare(); nameChips();
+})();
 </script>
 <script src="js/version.js?v=1"></script>
 </body>
