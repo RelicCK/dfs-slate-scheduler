@@ -59,7 +59,7 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 Each run also plays the current rules at several entry counts in every multi-entry contest with a fee: 1, 3, 5, 10, 20 where the limit is 2-20, and 10, 20, 50, 100, 150 where it is 21-150.
 
 - Grouped by sport, field size (under 5,000 / 5,000+) and entry limit. A count above a contest's own limit stops at the limit, so all counts cover the same contests.
-- Your lineups compete with each other for the prizes (`jointPay`); the other sections score each pick as if it were your only one, so their contest max numbers read higher.
+- Your lineups share the prizes, here and in the rest of the Savant Score backtest (`jointScore`, since Dec 22, 2026; earlier runs don't compare). The older Top 1% backtest still scores each lineup on its own.
 - In both copies; "Copy entry counts only" copies just this section.
 
 ## Contest ledger (`js/ledger.js`, shown on the Picker)

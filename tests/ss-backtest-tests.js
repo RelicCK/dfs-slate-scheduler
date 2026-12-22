@@ -307,6 +307,9 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
   t('jointPay: three winners take 1st, 2nd and 3rd, not three firsts', near(V.jointPay([300, 299, 298], mk('b', opp, 20)), 175));
   t('jointPay: three tied winners split the same money', near(V.jointPay([300, 300, 300], mk('b', opp, 20)), 175));
   t('jointPay: filling the whole contest pays exactly the prize pool', near(V.jointPay(opp, mk('b', opp, 150)), 175));
+  { const b = mk('b', opp, 20), r = V.scoreRows([300, 299, 298, 1].map(points=>({points, copies: 0})), b);
+    t('scoreRows: picks share prizes, 3 cash, one top 1% finish in a field of 100, best place 1st', near(r.pay, 175) && r.cashed===3 && r.top1===1 && r.top01===0 && r.best===1 && r.cost===20 && near(r.roi, 175/20-1), r);
+    const s1 = V.scoreRows([{points: 98, copies: 7}], one1); t('scoreRows: one pick scores as before', near(s1.pay, C.payoutFor(98, one1.descEx, table, true)) && s1.best===C.rankFor(98, one1.descEx) && s1.heavy===1, s1); }
   t('jointPay: missing points pay nothing, no payout table = 0', V.jointPay([null, NaN], mk('b', opp, 20))===0 && V.jointPay([300], {...mk('b', opp, 20), A: {}})===0);
   const BC = require('../js/backtest-core.js'), keep = BC.lineupPoints; BC.lineupPoints = row => ({points: 101 - row.i % 100, copies: 0});
   try{ V.setSport('NHL', 'showdown');
@@ -318,7 +321,7 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
     t('entry counts: 1,3,5,10,20 and 10..150', G[0].counts.map(c=>c.count).join()==='1,3,5,10,20' && G[1].counts.map(c=>c.count).join()==='10,20,50,100,150');
     t('entry counts: a 3-max contest stops at 3', G[0].counts[4].avgN===11.5 && G[0].counts[4].fees===2*(20+3)*5, G[0].counts[4]);
     t('entry counts: your usual count, thin mark, holdout', G[0].yours===4 && G[1].yours===null && G[0].thin && G[0].hold.of===2);
-    const M = V.runItem(it('x'), V.CURRENT, false, 'max').find(r=>r.C.id==='3'); t('entry counts: full max = as many picks as contest max mode, never pays more', rows[2].at.get(150).n===M.picker.n && rows[2].at.get(150).pay <= M.picker.pay + 1e-6, [rows[2].at.get(150), M.picker.pay]);
+    const M = V.runItem(it('x'), V.CURRENT, false, 'max').find(r=>r.C.id==='3'); t('entry counts: full max = as many picks as contest max mode, same payout', rows[2].at.get(150).n===M.picker.n && Math.abs(rows[2].at.get(150).pay - M.picker.pay) < 1e-6, [rows[2].at.get(150), M.picker.pay]);
     t('entry counts: no count listed past the group\'s largest limit', V.entryCounts(rows.filter(r=>r.id==='2'))[0].counts.map(c=>c.count).join()==='1,3');
     V.setSport('ALL', 'showdown'); const A = V.entryItem(it('x')); t('entry counts: all-sports run picks the same for the slate\'s sport', JSON.stringify(A.map(r=>[...r.at]))===JSON.stringify(rows.slice(0, 3).map(r=>[...r.at])) && V.isAllRun());
   }finally{ BC.lineupPoints = keep; } }
