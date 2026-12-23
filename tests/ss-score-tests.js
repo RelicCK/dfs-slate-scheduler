@@ -140,7 +140,16 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
   const big = S.pick(kp, null, {...S.clDefaults('NFL'), n:20, depth:100, games:12});
   t('NFL classic 5+ games: x2 per player also applies', big.big && cnt(big, '9')===4, cnt(big, '9'));
   const nba = S.pick(kp, null, {...S.clDefaults('NBA'), n:20, depth:100, games:12}), oth = S.pick(kp, null, {...S.clDefaults('MLB'), n:20, depth:100, games:12}), small = S.pick(kp, null, {...S.clDefaults('MLB'), n:20, depth:100, games:3, classicCap:50});
-  t('every sport, 5+ games: per-player x2 on top of the flat cap; 1-4 games other sports flat only', nba.big && cnt(nba, '9')===4 && cnt(oth, '9')===4 && cnt(small, '9')===10, [cnt(nba, '9'), cnt(oth, '9'), cnt(small, '9')]);
+  t('5+ games: per-player x2 on top of the flat cap (NBA: x2 on every slate, no 5+ game rule); 1-4 games other sports flat only', !nba.big && nba.clMult===2 && cnt(nba, '9')===4 && cnt(oth, '9')===4 && cnt(small, '9')===10, [cnt(nba, '9'), cnt(oth, '9'), cnt(small, '9')]);
   t('bigPer 0 = 5+ games flat cap only', cnt(S.pick(kp, null, {...S.clDefaults('MLB'), n:20, depth:100, games:12, bigPer:0}), '9')===10);
   t('NBA / NHL / other classic sets have no per-player x2', !S.clDefaults('NBA').clPer && !S.clDefaults('NHL').clPer && !S.clDefaults('').clPer); }
+/* NBA classic (Dec 23): caps never loosen, so a pool that runs out ends short and the upload says which entries are left */
+{ const rows = [['PG','SG','SF','PF','C','G','F','UTIL','Savant Score']]; // 10 lineups of the same 8 players bar one, then 10 all different
+  for(let i=0;i<20;i++) rows.push([...Array.from({length:8}, (_, j)=>String(i<10 ? (j<7 ? 1+j : 100+i) : 1000+i*10+j)), String(100-i)]);
+  const kp = S.parsePool(csv(rows)), r = S.pick(kp, null, {...S.clDefaults('NBA'), n:20}), lo = S.pick(kp, null, {...S.clDefaults('NBA'), clStop:false, n:20});
+  t('NBA classic: ends short instead of loosening', r.picks.length===11 && r.short===9 && r.steps.length===1 && r.tolUsed===0 && lo.picks.length===11 && lo.steps.length > 1, [r.picks.length, r.short, lo.picks.length]);
+  const ent = {site:'DK', head:['Entry ID','Contest Name','Contest ID','Entry Fee'], slots: kp.slots, entries: Array.from({length:20}, (_, i)=>({contestId: i<4 ? 'A' : 'B', contest: i<4 ? 'Small' : 'Big', cells: [String(i), i<4 ? 'Small' : 'Big', i<4 ? 'A' : 'B', '$5']}))};
+  const up = P.uploadCSV(kp, ent, r.picks);
+  t('upload: smallest contest filled first, the shortfall is named per contest', up.filled===11 && up.toFill===20 && JSON.stringify(up.left)==='[{"contestId":"B","contest":"Big","n":9,"of":16}]' && up.csv.trim().split(/\r?\n/).length===12, up.left);
+  t('NHL classic: same rule on 5+ games', (()=>{ const a = S.pick(kp, null, {...S.clDefaults('NHL'), n:8, games:3}), b = S.pick(kp, null, {...S.clDefaults('NHL'), n:8, games:12}); return !b.big && b.cap===50 && a.picks.map(x=>x.i).join()===b.picks.map(x=>x.i).join(); })()); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

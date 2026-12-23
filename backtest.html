@@ -156,7 +156,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <details class="gbox" id="svBox"><summary>Values to try for <span id="svFmtL">Showdown</span> <span class="muted tiny" id="svSum"></span></summary>
       <div class="opts" id="svOpts"></div>
       <div class="row" style="margin-top:8px"><button class="sm" id="svReset">Reset values</button></div>
-      <div class="note">Separate values with commas. <b>Player cap</b>: current = the page's rule (showdown pool share x1.5 with a 5% min cap, NBA and NFL showdown their contest-size split; classic one flat cap = average pool share of the top 3 players, NBA classic each player's pool share +5 on 1-4 game slates, NHL classic no cap, 2 different, top 500 by P90; 5+ game classic slates 2x the top player's share); share+10 = pool share +10 points; share*1.5 = 1.5x each player's own pool share; hard 40 = 40% for every player; field*2 = twice the player's projected field ownership (only slates with a projections file); top1*2 = one flat cap for everyone = 2x the most-exposed player's pool share (top1+20 = his share +20 points); top2 / top5 = flat cap = average pool share of the top 2 / 5 players, top3*0.9 = 0.9x the top 3 avg flat cap; none = no cap. <b>Min cap %</b>: the share and field rules never cap a player under this (the page uses 5). <b>Captain cap</b> (showdown): same = the player cap rule using the captain's own pool share / ownership; share+0 / share+10 = captain pool share +0 / +10 points; hard 25 = 25%; none. <b>Players different</b>: how many players every lineup must differ by (a captain swap counts as 0). <b>Pool depth %</b>: how deep into the pool the picks may go before the caps loosen (the page: top half of it while caps loosen +5, +10, then all of it while they loosen +10, +20, +40, then anything). <b>Pair cap %</b>: no two players together in more than that share of your lineups ("off" = none). <b>Skip chalkiest %</b>: leave out that share of the pool with the highest total ownership until the last resort ("off" = none). <b>Pick order</b>: savant = the pool's order; p90 500 = the pool's top 500 re-picked by P90 (top1 500: by Top 1%, only pools that have it). <b>When caps run out</b>: loosen = as the page (caps loosen step by step so every entry gets a lineup); stop = caps never loosen, so some slates may get fewer lineups (Slates short column). Every mix of the plain values is tried; a value in [brackets] is only tried alone, on the current rules, which keeps the run short. Showdown and classic keep their own lists, saved on this device.</div>
+      <div class="note">Separate values with commas. <b>Player cap</b>: current = the page's rule (showdown pool share x1.5 with a 5% min cap, NBA and NFL showdown their contest-size split; classic one flat cap = average pool share of the top 3 players, NBA classic each player's pool share x2 + 2 different and caps that never loosen, NHL classic hard 50% + 2 different + top 500 by P90; 5+ game classic slates 2x the top player's share, except NBA and NHL); share+10 = pool share +10 points; share*1.5 = 1.5x each player's own pool share; hard 40 = 40% for every player; field*2 = twice the player's projected field ownership (only slates with a projections file); top1*2 = one flat cap for everyone = 2x the most-exposed player's pool share (top1+20 = his share +20 points); top2 / top5 = flat cap = average pool share of the top 2 / 5 players, top3*0.9 = 0.9x the top 3 avg flat cap; none = no cap. <b>Min cap %</b>: the share and field rules never cap a player under this (the page uses 5). <b>Captain cap</b> (showdown): same = the player cap rule using the captain's own pool share / ownership; share+0 / share+10 = captain pool share +0 / +10 points; hard 25 = 25%; none. <b>Players different</b>: how many players every lineup must differ by (a captain swap counts as 0). <b>Pool depth %</b>: how deep into the pool the picks may go before the caps loosen (the page: top half of it while caps loosen +5, +10, then all of it while they loosen +10, +20, +40, then anything). <b>Pair cap %</b>: no two players together in more than that share of your lineups ("off" = none). <b>Skip chalkiest %</b>: leave out that share of the pool with the highest total ownership until the last resort ("off" = none). <b>Pick order</b>: savant = the pool's order; p90 500 = the pool's top 500 re-picked by P90 (top1 500: by Top 1%, only pools that have it). <b>When caps run out</b>: loosen = as the page (caps loosen step by step so every entry gets a lineup); stop = caps never loosen, so some slates may get fewer lineups (Slates short column). Every mix of the plain values is tried; a value in [brackets] is only tried alone, on the current rules, which keeps the run short. Showdown and classic keep their own lists, saved on this device.</div>
     </details>
     <div class="small" id="svCount" style="margin-top:8px"></div>
     <div class="prog" id="svProg" hidden><i></i></div>
@@ -209,13 +209,13 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=26"></script>
-<script src="js/picker-core.js?v=37"></script>
+<script src="js/picker-core.js?v=38"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=35"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/backtest-core.js?v=35"></script>
-<script src="js/ss-score-core.js?v=17"></script>
-<script src="js/ss-backtest-core.js?v=37"></script>
+<script src="js/ss-score-core.js?v=18"></script>
+<script src="js/ss-backtest-core.js?v=38"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1260,7 +1260,7 @@ function moneyExport(F0, fmt){
 }
 // short copy: same rules, one line each
 function moneyShort(F0, fmt){
-  const D = SV.money(F0, 1); // top 1 both-modes rule only, to leave room in one chat message if(!D) return [];
+  const D = SV.money(F0, 1); if(!D) return []; // top 1 both-modes rule only, to leave room in one chat message
   const one = o => !o || !o.contests ? '-' : `fees ${usd(o.fees)}, pay ${usd(o.pay)}, net ${usdS(o.net)} (w/o best ${usdS(o.trimNet)})`;
   const grp = (r, mode, key, groups) => groups.length < 2 ? '' : '; '+groups.map(g=>{ const o = r[mode] && r[mode][key][g]; return `${key==='sport' ? sportShort(g) : g} ${!o || !o.contests ? '-' : usdS(o.net)+'/'+usd(o.fees)}`; }).join(', ');
   const L = ['', 'DOLLARS (totals; E = your entries, M = all contests at max; splits = net/fees)'];
@@ -1478,6 +1478,7 @@ function shortText(){
   head.push('Own lineups share prizes (not comparable with runs before Dec 22, 2026).'); if(splitNote()) head.push(splitNote());
   if(SVF.notes.length) head.push(`LEFT OUT (${SVF.notes.length}): ${SVF.notes.join(' | ')}`.slice(0, 600));
   head.push(ln('Current rules', SV.stats(F0.cur, F0.cur.agg), SV.stats(M.cur, M.cur.agg)));
+  if(F0.cur.short || M.cur.short) head.push(`Current rules left entries empty (caps never loosen) on ${F0.cur.short} slates E, ${M.cur.short} M`);
   head.push(ln('No diversification', SV.stats(F0.plain, F0.cur.agg), SV.stats(M.plain, M.cur.agg)));
   { const a = SV.stats(F0.you, F0.cur.agg); head.push(`Your entries (what you played): ${p0(a.roi)}, w/o best ${p0(a.trim)}, top1 ${a.top1}`); }
   head.push(...moneyShort(F0, fmt));
