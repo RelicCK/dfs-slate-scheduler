@@ -329,14 +329,14 @@ function uploadCSV(pool, ent, picks, opt){
   const rows = [[...ent.head, ...ent.slots]], assigned = new Array(entries.length).fill(null);
   const used = groups.map(()=>0);
   order.forEach(o=>{ const g = gOf[o.i], P = groups[g].picks || []; if(used[g] < P.length) assigned[o.i] = P[used[g]++]; });
-  let filled = 0, kept = 0, blank = 0;
+  let filled = 0, kept = 0, blank = 0; const left = new Map(); // left: entries that should get a lineup but the picks ran out, per contest
   entries.forEach((e,i)=>{
     const head = ent.head.map((_,j)=>e.cells[j]);
-    if(fill[i]){ const p = assigned[i]; if(!p) return; rows.push([...head, ...map.map(j=>p.ids[j])]); filled++; return; }
+    if(fill[i]){ const p = assigned[i]; if(!p){ const k = e.contestId, x = left.get(k) || {contestId: k, contest: e.contest, n: 0, of: per.get(k)}; x.n++; left.set(k, x); return; } rows.push([...head, ...map.map(j=>p.ids[j])]); filled++; return; }
     const cur = ent.slots.map((_,j)=>e.cells[H+j]==null ? '' : e.cells[H+j]);
     if(cur.some(c=>String(c).trim()!=='')){ rows.push([...head, ...cur]); kept++; } else blank++;
   });
-  return {csv: DC.toCSV(rows)+'\r\n', filled, kept, blank, toFill: order.length, entries: entries.length};
+  return {csv: DC.toCSV(rows)+'\r\n', filled, kept, blank, left: [...left.values()], toFill: order.length, entries: entries.length};
 }
 
 /* The lineups (player IDs in roster-slot order) already in the entries file for the entries where only(e) is true. */
