@@ -31,6 +31,10 @@ const dkSet = ['Entry ID,Contest Name,Contest ID,Entry Fee,CPT,FLEX', '111,NBA,1
 t('DraftKings set file: filled entry IDs only', [...(L.setEntryIds(dkSet)||[])].join()==='111');
 t('set file contest IDs', L.setContestIds(dkSet).get('112')==='198130094' && L.setContestIds(fdSet).get('3776014644')==='137235-281776589');
 
+const fv = o => ({sport:'', site:'', fmt:'', ...o}), nba = {sport:'NBA', site:'FD', games:['A@B','C@D']};
+t('sport filter combines with site and type', L.passes(nba, fv({})) && L.passes(nba, fv({sport:'NBA', site:'FD', fmt:'classic'})) && !L.passes(nba, fv({sport:'NHL'})) && !L.passes(nba, fv({sport:'NBA', site:'DK'})) && !L.passes(nba, fv({sport:'NBA', fmt:'showdown'})) && L.passes({sport:''}, fv({sport:'OTHER'})));
+t('sport buttons: main sports first, no sport last, picked one kept', L.sportsIn([{sport:'NHL'},{sport:''},{sport:'F1'},{sport:'NBA'},{sport:'NBA'}], 'NFL').join()==='NFL,NBA,NHL,F1,OTHER' && L.sportsIn([nba]).join()==='NBA');
+
 // Savant pools: one per slate; classic slates with staggered locks want the end-of-slate pool
 const dkE = games => ['Entry ID,Contest Name,Contest ID,Entry Fee,PG,SG,,Instructions', ',,,,,,,Position,Name + ID,Name,ID,Roster Position,Salary,Game Info,TeamAbbrev',
   ...games.map((g,i)=>`,,,,,,,PG,P (${i}),P,${i},PG,5000,${g} ET,X`)].join('\n');
