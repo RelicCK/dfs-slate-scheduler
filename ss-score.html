@@ -183,7 +183,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="subnav"><b>Savant Score Picker</b><a href="picker.html">Top 1% Picker</a><a href="picker.html#ledgerBox" data-ledger>Contest ledger</a></div>
     <div class="small muted statusline">Pick lineups from a Sim Savant pool by Savant Score, with player exposures kept close to the pool's.</div>
-    <div class="dlbar"><div class="row"><button class="primary" id="dl">Choose pool files</button><a class="btn primary" id="upSite" target="_blank" rel="noopener" hidden></a><button id="nextS" hidden></button></div><span class="tiny muted" id="dlMsg"></span></div>
+    <div class="dlbar"><div class="row"><button class="primary" id="dl">Choose pool files</button><a class="btn primary" id="upSite" target="_blank" rel="noopener" hidden></a><button id="dlList" hidden>Picks list only</button><button id="nextS" hidden></button></div><span class="tiny muted" id="dlMsg"></span></div>
   </header>
 
   <section class="card">
@@ -384,7 +384,8 @@ function matchChips(files){
 }
 async function nameChips(){ // entries files added on your other machines
   if(!SLATES.some(x=>!x.ent) || !window.EntrySync || !EntrySync.configured()) return;
-  try{ matchChips(await EntrySync.remoteFiles(savedEntries().map(x=>x.text))); showFiles(); }catch(e){}
+  try{ const files = await EntrySync.remoteFiles(savedEntries().map(x=>x.text)), had = F.ent; matchChips(files);
+    if(F.ent!==had) prepare(); else showFiles(); }catch(e){} // the slate on screen got its file here first: pick again for its entries
 }
 function savedEntries(){ try{ return JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){ return []; } }
 /* An entries file you dropped for another slate (its player list doesn't have this pool's players) makes way for this slate's own. */
@@ -398,8 +399,8 @@ function autoEntries(m){
   F.ent = null;
   stopLook(); const pool = POOL, want = entFor = F.pool; let first = true;
   look = EntrySync.follow({match: files=>PC.matchSavedEntries(pool, files),
-    onFile: m=>{ if(F.pool!==want || (F.ent && F.ent.text===m.file.text)) return; F.ent = {name: m.file.name, text: m.file.text, auto: true}; entLook = ''; if(!first) prepare(); },
-    onStatus: h=>{ if(F.pool!==want) return; entLook = h; if(!first) showFiles(); }});
+    onFile: m=>{ if(F.pool!==want || (F.ent && ENT && F.ent.text===m.file.text)) return; F.ent = {name: m.file.name, text: m.file.text, auto: true}; entLook = ''; if(!first) prepare(); },
+    onStatus: h=>{ if(F.pool!==want) return; entLook = h; if(!first){ showFiles(); noEntMsg(); } }});
   first = false; // a file on this device is found before follow() returns: prepare() goes on with it
 }
 let look = null;
@@ -413,7 +414,7 @@ function showFiles(){
   $('drop').textContent = has ? '+ Add more pools or files' : 'Tap to choose your Sim Savant pools, or drop them here. You can pick several slates at once. Entries files you added on Slate Locks are found by themselves.';
   $('files').hidden = !has && !F.ent;
   const row = (lab, x, note) => `<div class="upl${x ? ' ok' : ''}"><b>${lab}</b><span class="fn">${x ? (x.auto ? 'From Slate Locks: ' : '')+esc(x.name) : '<span class="muted">'+(note || 'missing')+'</span>'}</span></div>`;
-  $('files').innerHTML = row('Pool', F.pool) + row('Entries', F.ent, entLook || 'optional: without it you get a plain list of picks');
+  $('files').innerHTML = row('Pool', F.pool) + row('Entries', F.ent, entLook || 'needed for a DK / FD upload file');
 }
 /* Player names, first that knows the ID: the entries file in use, any other entries file you added on Slate Locks
    (this device, or synced), then DraftKings' public API. An entries file without the player list (Sim Savant's
@@ -489,7 +490,7 @@ function saveLedger(){
 }
 const f1 = x => x==null || isNaN(x) ? '–' : x.toFixed(1);
 function run(){
-  $('dl').disabled = false; $('dl').textContent = 'Choose pool files'; $('dlMsg').textContent = ''; RES = null; setSummary(); showNext();
+  $('dl').disabled = false; $('dl').textContent = 'Choose pool files'; $('dlMsg').textContent = ''; $('dlList').hidden = true; RES = null; setSummary(); showNext();
   const o = readOpt();
   $('oN').disabled = !!ENT; if(ENT) $('oN').value = ENT.entries.length;
   if(!POOL){ $('out').innerHTML = F.pool ? 'This pool can\'t be read.' : 'Choose a pool first.'; $('expCard').hidden = true; return; }
@@ -538,7 +539,7 @@ function run(){
   if(ENT){ RES.up = BY ? PC.uploadCSV(POOL, ENT, null, {groups: BY.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(POOL, ENT, P);
     if(BY) RES.up.split = BY.groups.map(g=>g.res ? `${g.key==='small' ? 'small contests' : 'large GPPs + single entry'} ${g.res.picks.length} of ${g.n}` : '').filter(Boolean).join(', '); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
     $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.split ? ' ('+RES.up.split+')' : ''}${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
-  else { $('dl').textContent = 'Download picks (CSV)'; $('dl').disabled = !P.length; $('dlMsg').textContent = 'Add your entries file for a DK / FD upload file.'; }
+  else { $('dl').textContent = 'Add entries file'; $('dlList').hidden = !P.length; noEntMsg(); }
   showShort();
   showNext(); showFiles();
   renderExp();
@@ -553,14 +554,18 @@ function showShort(){
 /* phones: let the tabs scroll away and keep only the download bar in view */
 function barTop(){ const h = document.querySelector('.hdr'), b = h.querySelector('.dlbar'); h.style.setProperty('--hup', innerWidth<=700 || innerHeight<=500 ? -(b.offsetTop - 8)+'px' : '0px'); }
 addEventListener('resize', barTop); new ResizeObserver(barTop).observe(document.querySelector('.hdr')); barTop();
+/* No entries file yet: DK and FD refuse a plain list of picks (no entry IDs or contests), so the main button asks for the
+   file, and the list is a separate button whose file name says it can't be uploaded. */
+function noEntMsg(){ if(!POOL || ENT) return;
+  $('dlMsg').textContent = /^Looking/.test(entLook) ? 'Looking for this slate\'s entries file…' : 'No upload file yet: DK / FD need this slate\'s entries file.'; }
 /* What the download bar offers: the download, then (while the picks are still the ones you downloaded) the site's upload page and the next slate */
-const outCsv = () => !RES ? '' : ENT ? RES.up.csv : SS.picksCSV(POOL, RES);
+const outCsv = () => RES && ENT ? RES.up.csv : '';
 const mark = t => { let h = 5381; for(let i=0;i<t.length;i++) h = (h*33 ^ t.charCodeAt(i))>>>0; return t.length+'-'+h.toString(36); };
 const isDone = () => !!(F.done && RES && F.done===mark(outCsv()));
 function showNext(){
   const done = isDone(), up = $('upSite'), nx = $('nextS'), next = nextSlate();
-  $('dl').classList.toggle('primary', !done); up.hidden = !(done && ENT); nx.hidden = !(done && next);
-  if(done) $('dl').textContent = 'Download again'; else if(F.done && RES) $('dlMsg').textContent = 'Picks changed since you downloaded. '+$('dlMsg').textContent;
+  $('dl').classList.toggle('primary', !done); up.hidden = !done; nx.hidden = !(done && next);
+  if(done) $('dl').textContent = 'Download again'; else if(F.done && RES && ENT) $('dlMsg').textContent = 'Picks changed since you downloaded. '+$('dlMsg').textContent;
   if(!up.hidden){ up.href = ENT.site==='FD' ? SSStart.FD_UPCOMING : SSStart.DK_EDIT; up.textContent = 'Upload on '+ENT.site; }
   if(!nx.hidden) nx.textContent = 'Next slate ›';
 }
@@ -632,13 +637,16 @@ function renderExp(){
 /* File name starts with the matchup, so it's easy to spot in the phone's file list. FanDuel's own name stays in it: the
    slate number there is how other pages recognize the slate. */
 function outName(){
-  if(!ENT) return (F.pool.name.replace(/\.csv$/i,'')||'pool')+'-savant-picks.csv';
   const m = slateInfo(F), base = F.ent.name.replace(/\.csv$/i,'').replace(/-entries-upload-template/i,''), lab = m.site ? m.label.replace(/@/g,'-').replace(/:/g,'').replace(/[^\w .+-]/g,'').trim() : '';
   return (lab ? lab+' ' : '')+(ENT.site==='FD' ? base : lab ? ['DK', m.sport].filter(Boolean).join(' ') : base)+' upload.csv';
 }
-$('dl').onclick = ()=>{ if(!RES) return $('file').click();
-  const csv = outCsv(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = outName(); document.body.appendChild(a); a.click(); a.remove();
+function saveCsv(csv, name){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href), 120000); // Chrome on iPhone reads the file only after you confirm
+}
+$('dlList').onclick = ()=>{ if(RES && !ENT) saveCsv(SS.picksCSV(POOL, RES), 'NOT FOR UPLOAD picks list '+(F.pool.name.replace(/\.csv$/i,'')||'pool')+'.csv'); };
+$('dl').onclick = ()=>{ if(!RES || !ENT) return $('file').click();
+  const csv = outCsv(); saveCsv(csv, outName());
   F.done = mark(csv); keepSlate(F); showNext(); showFiles(); };
 const dz = $('drop');
 dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
