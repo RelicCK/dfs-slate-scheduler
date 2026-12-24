@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-24",
-  "from": "All-sports showdown (155 slates) and NHL classic (27), Dec 23; NBA showdown (95), NBA classic (60), CFB showdown (6) and CFB classic (4), Dec 24",
-  "change": "Rechecked Dec 24 (NBA and CFB, showdown and classic), no entry counts changed",
+  "from": "All-sports showdown (166 slates), NBA classic (60) and CFB classic (4), Dec 24; NHL classic (27), Dec 23",
+  "change": "Rechecked Dec 24 (all showdown, NBA classic and CFB classic), no entry counts changed",
   "rows": [
     {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "skip": "Single entry", "sizes": [
       {"size": "Less than 5,000", "entries": "10"},
