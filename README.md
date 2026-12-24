@@ -51,7 +51,7 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Only the pool's top 25% by Savant Score is used until the last loosening step, so the caps loosen before weak lineups get in. When that runs out, the tolerance loosens (+5, +10, +20, +40 points, then no limit), keeping earlier picks.
 - Sim Savant's export (Dec 13) has no Savant Score column; the file comes sorted by it, best first, so without the column the page ranks by file order.
 - Several pools can be chosen at once: each is a slate with its own chip, matched to its entries file, and stays in this browser for 12 hours (IndexedDB `dfsSavantPage`). "Pick" on a Slate Locks card opens the page on that slate (`?for=<slate key>`). The download button is in the sticky header (on a phone the tabs scroll away and the button stays); after a download it offers the site's upload page and the next slate. "Downloaded" only shows while the picks still match the file you downloaded.
-- Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file with an entries file, else a plain picks CSV. Not part of the contest ledger.
+- Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file, only with the slate's entries file. Without one the main button asks for it, and "Picks list only" saves a list named "NOT FOR UPLOAD ..." (DK and FD reject it: no entry IDs or contests). Not part of the contest ledger.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
 ## Entries per tournament (Backtest tab, Savant Score backtest)
