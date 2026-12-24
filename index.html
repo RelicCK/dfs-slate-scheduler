@@ -312,6 +312,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
 <script src="js/settings-sync.js?v=2"></script>
 <script src="js/play-table.js?v=2"></script>
+<script src="js/slate-copies.js?v=1"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
@@ -376,6 +377,9 @@ let manual = LS.get('manualTimes', {}); // gameKey -> ms
 // older saves: DK games with no time and no matchup were already-played games
 const STATUS_RE = /^(final|in progress|live|postponed|suspended|cancel+ed|delayed|ppd)/i;
 for(const sl of Object.values(slates)) if(sl.site=='DK') for(const g of sl.games) if(!g.ms && !g.started && STATUS_RE.test(g.label)) g.started=true;
+// one card per DK slate: an entries file downloaded again after games started joins the slate it belongs to
+const joinCopies = list => Object.fromEntries(SlateCopies.join(list).map(s=>[s.key, s]));
+slates = joinCopies(Object.values(slates));
 
 function save(){ LS.set('slates', slates); LS.set('manualTimes', manual); }
 function prune(){
@@ -529,12 +533,12 @@ async function handleFiles(files){
     if(window.SSStart) try{ SSStart.entriesAdded(f.name, text); }catch(e){}
     s.addedAt = Date.now(); s.file = f.name;
     if(slates[s.key]){ // merge contests from repeat uploads
-      const old = slates[s.key], ck = c => c.id || (c.name||'').slice(0,60)+'|'+c.fee; // synced copies used to have no contest ID
-      const byId = Object.fromEntries(old.contests.map(c=>[ck(c),c]));
-      for(const c of s.contests){ delete byId[(c.name||'').slice(0,60)+'|'+c.fee]; byId[ck(c)]=c; } s.contests = Object.values(byId);
+      const old = slates[s.key];
+      s.contests = SlateCopies.mergeContests(old.contests, s.contests);
       if(old.done) s.done = old.done; if(old.notes) s.notes = old.notes; // keep marks and notes
     }
     slates[s.key] = s;
+    slates = joinCopies(Object.values(slates));
     rememberContests(s);
     log(`Loaded ${f.name}: ${s.site} ${s.sport} ${s.type}, ${s.contests.reduce((n,c)=>n+c.entries,0)} entries, ${s.games.length} games`);
   }
@@ -656,8 +660,8 @@ const inPlay = s => s.contests.reduce((n,c)=>n + feeNum(c.fee)*(c.entries||0), 0
 const fmtMoney = v => '$' + (v>=100 || Number.isInteger(v) ? Math.round(v).toLocaleString('en-US') : v.toFixed(2));
 // total in play for a day: slates whose first lock is on that day
 const firstDay = s => { const ms = s.games.map(g=>g.ms).filter(Boolean); return s.games.some(g=>g.started) || !ms.length ? s.date : etDateKey(Math.min(...ms)); };
-// A contest is counted once per day even if it sits on two slate cards (e.g. an entries file downloaded again
-// after the first games started gets a different slate key, or a synced copy plus a fresh upload).
+// A contest is counted once per day even if it sits on two slate cards (e.g. a synced copy
+// plus a fresh upload).
 const contestKey = (s,c) => s.site+'|'+(c.id || (c.name||'')+'|'+c.fee);
 const dayInPlay = (key, only) => { const by = {};
   for(const s of Object.values(slates)) if(firstDay(s)==key && (!only || only(s))) for(const c of s.contests){ const k = contestKey(s,c), v = feeNum(c.fee)*(c.entries||0); if(!(by[k] >= v)) by[k] = v; }
@@ -720,7 +724,7 @@ function savedEntries(s, files){
   for(const f of files || LS.get('entryFiles', [])){
     try{ const rows = parseCSV(f.text.replace(/^﻿/,''));
       const p = rows[0].includes('Entry ID') ? parseDK(rows, f.name) : rows[0].includes('entry_id') ? parseFD(rows, f.name) : null;
-      if(p && p.key===s.key) return f; }catch(e){}
+      if(p && (p.key===s.key || SlateCopies.same(p, s))) return f; }catch(e){}
   }
   return null;
 }
@@ -1057,6 +1061,7 @@ function mergeDone(list){
   return {changedLocal, remoteBehind};
 }
 async function applyRemote(payloads, force){
+  for(const d of payloads) if(d.slates) d.slates = SlateCopies.join(d.slates); // a device with an older page may still send copies
   let best=null; const sent = sentMap();
   for(const d of payloads){ if(d.v==1 && (!best || d.at>best.at)) best=d; if(d.sent) for(const [k,v] of Object.entries(d.sent)) if(k.split('|').length==3) sent[k]=v;
     if(d.sched){ const sc = schedMap(); for(const [k,v] of Object.entries(d.sched)) if(!sc[k] || (v.at||0) > (sc[k].at||0)) sc[k]=v; LS.set('sched', sc); } }
