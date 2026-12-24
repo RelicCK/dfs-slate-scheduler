@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-24",
-  "from": "All-sports showdown (155 slates), NBA classic (53) and NHL classic (27), Dec 23; CFB showdown (6), Dec 24",
-  "change": "Rechecked Dec 24 (CFB showdown), no rows changed",
+  "from": "All-sports showdown (155 slates), NBA classic (53) and NHL classic (27), Dec 23; CFB showdown (6) and CFB classic (4), Dec 24",
+  "change": "Rechecked Dec 24 (CFB showdown and CFB classic), no entry counts changed",
   "rows": [
     {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "skip": "Single entry", "sizes": [
       {"size": "Less than 5,000", "entries": "10"},
@@ -12,7 +12,7 @@
       {"size": "Less than 5,000, DK first", "entries": "20"}]},
     {"id": "nhl-cl", "level": "light", "slate": "NHL classic", "skip": "Everything else", "sizes": [
       {"size": "Less than 5,000", "entries": "50"}]},
-    {"id": "low", "level": "nodata", "slate": "NFL classic, NHL showdown, CFB showdown", "skip": "–", "spend": "Minimal", "sizes": [
+    {"id": "low", "level": "nodata", "slate": "NFL classic, NHL showdown, CFB showdown, CFB classic", "skip": "–", "spend": "Minimal", "sizes": [
       {"size": "Any size", "entries": "Minimum"}]}
   ],
   "note": "Entries are for 150max contests (21-150 entry limit). Contest size = total entries in the contest. The last row doesn't have enough slates to test yet. Never max-enter."
