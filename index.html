@@ -621,6 +621,8 @@ function slateEvents(s){
   const started = s.games.some(g=>g.started);
   return ts.map((t,i)=>({t, games:byT[t], kind: (i==0 && !started) ? 'first' : (i==ts.length-1 ? 'last' : 'swap'), slate:s}));
 }
+// the slate's next lock still to come; finished slates sort last
+const nextLock = s => slateEvents(s).find(e=>e.t>Date.now())?.t ?? 9e15;
 function allEvents(){ return Object.values(slates).flatMap(slateEvents).sort((a,b)=>a.t-b.t); }
 // within one time: by sport, then First Lock before Late Swap, then site
 const kindRank = e => e.kind=='first' ? 0 : 1;
@@ -779,8 +781,7 @@ function render(){
   const el = document.getElementById('slates'); el.innerHTML='';
   const now = Date.now();
   // sort by the next thing you need to do; finished slates last
-  const nextOf = x => slateEvents(x).find(e=>e.t>now)?.t ?? 9e15;
-  const list = Object.values(slates).sort((a,b)=>nextOf(a)-nextOf(b) || bySlate(a,b));
+  const list = Object.values(slates).sort((a,b)=>nextLock(a)-nextLock(b) || bySlate(a,b));
   for(const s of list){
     const ev = slateEvents(s); const next = ev.find(e=>e.t>now && !isDone(s,e.t)); const nextT = next?.t;
     const anyFuture = ev.some(e=>e.t>now);
@@ -920,7 +921,9 @@ function renderDay(){
   const upNext = every.find(e=>e.t>now)?.t; // the next lock time across all slates
   const slateEvs = new Map();
   for(const e of ev){ if(!slateEvs.has(e.slate)) slateEvs.set(e.slate, []); slateEvs.get(e.slate).push(e); }
-  const rows = [...slateEvs.entries()].filter(([sl])=>shown.length && (showFinished || !finished(sl))).sort((a,b)=> a[1][0].t-b[1][0].t || bySlate(a[0],b[0]));
+  // order: next lock still to come on this day, then slates whose next lock is a later day, then finished ones
+  const nextOn = ([sl,es]) => es.find(e=>e.t>now)?.t ?? nextLock(sl);
+  const rows = [...slateEvs.entries()].filter(([sl])=>shown.length && (showFinished || !finished(sl))).sort((a,b)=> nextOn(a)-nextOn(b) || bySlate(a[0],b[0]));
   const nowLine = (now>hourMs(h0) && now<hourMs(h1)) ? `<div class="gnow" style="left:${pct(now)}%"></div>` : '';
   const body = rows.map(([s,es])=>{
     const startedBefore = slateEvents(s).some(e=>e.t<es[0].t) || s.games.some(g=>g.started);
@@ -955,6 +958,7 @@ function tick(){
     (allEvents().some(e=>e.t==n.t && inFilter(e.slate)) ? '' : ' · hidden by filters');
 }
 setInterval(()=>{ if(!noteEditing) render(); }, 60000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && !noteEditing) render(); }); // back on the page: reorder right away
 
 // ---------- ntfy ----------
 function log(msg){ const l=document.getElementById('log'); l.textContent = (msg+'\n'+l.textContent).slice(0,3000); document.getElementById('lastLog').textContent = msg; }
