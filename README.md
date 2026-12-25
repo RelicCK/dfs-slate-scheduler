@@ -58,6 +58,12 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file, only with the slate's entries file. Without one the main button asks for it, and "Picks list only" saves a list named "NOT FOR UPLOAD ..." (DK and FD reject it: no entry IDs or contests). Not part of the contest ledger.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
+## How deep to dig, and what to loosen (Backtest tab, Savant Score backtest)
+
+- Every run also tests the current rules with only the digging and loosening steps changed (`SsBacktestCore.digSteps`): depth 5 / 10 / 25 / 50 / 100% of the pool, loosening before or after digging, smaller steps, letting go of "players different" first, the whole pool at +40 before the caps go, and never loosening. The table also shows how many picks were made after something loosened.
+- "Better / worse" counts only slates where the plan changed the result. These plans stay out of the verdicts and holdouts of the other sections.
+- "Lineups by pool rank" enters every pool lineup on its own in every paid contest and groups them by Savant rank.
+
 ## Entries per tournament (Backtest tab, Savant Score backtest)
 
 Each run also plays the current rules at several entry counts in every multi-entry contest with a fee: 1, 3, 5, 10, 20 where the limit is 2-20, and 10, 20, 50, 100, 150 where it is 21-150.

@@ -14,10 +14,23 @@ for(const n of [5, 20, 60, 150]){
   // the page uses picker identity (shared IDs) for showdown: captain id = flex id + 100 is matched by offset, same as key here
   t('current rule = the page\'s picks, '+n+' lineups', a===b);
 }
+const cnt = (res, p) => res.picks.filter(r=>r.ids.map(key).includes(p)).length;
+// dig plans (Dec 25): the page's own steps written as a plan pick the same; each plan does what it says
+{ const ids = r => r.picks.map(x=>x.i).join(), C0 = V.CURRENT, own = p => ids(V.pick(SP, {...C0, uniques:2, dig:p}, 60)), cur = V.pick(SP, {...C0, uniques:2}, 60);
+  t('dig plan "loosen 10" = the page\'s showdown steps', own('loosen 10')===ids(cur));
+  const S1 = require('../js/ss-score-core.js').schedule(10, true).map(s=>s.x+'@'+s.d).join(); t('dig plan "dig 25" = the page\'s classic steps', V.digSteps('dig 25', true).map(s=>s.x+'@'+s.d).join()===S1, S1);
+  const a = V.pick(SP, {...C0, cap:'hard 30', cpt:'none', dig:'stop 25'}, 60), deep = Math.ceil(SP.rows.length*0.25), cnts = Array.from({length:18}, (_, i)=>cnt(a, 'p'+(i+1)));
+  t('stop 25: never over the cap, never below the top 25%, nothing loosened', Math.max(...cnts) <= 18 && a.maxRank <= deep && a.loose===0 && a.free===0 && a.picks.length+a.short===60, [a.maxRank, a.short]);
+  const L = V.pick(SP, {...C0, cap:'hard 20', cpt:'none', dig:'loosen 5'}, 150); t('loosened picks counted, no-cap picks among them', L.loose > 0 && L.free <= L.loose && L.loose <= L.picks.length, L.loose);
+  const share = (r, k) => { const s = r.picks.map(x=>new Set(x.ids.map(key))); let m = 0; for(let i=0;i<s.length;i++) for(let j=0;j<i;j++){ let n = 0; for(const x of s[i]) if(s[j].has(x)) n++; m = Math.max(m, n); } return m; };
+  const u2 = V.pick(SP, {...C0, cap:'hard 20', uniques:2, dig:'dig 5'}, 150), u1 = V.pick(SP, {...C0, cap:'hard 20', uniques:2, dig:'diff 5'}, 150);
+  t('"diff" lets go of players different, other plans keep it', share(u2) <= 4 && share(u1)===5, [share(u2), share(u1)]);
+  t('bad plan = no plan', V.digSteps('bogus', false)===null && ids(V.pick(SP, {...C0, uniques:2, dig:'bogus'}, 60))===ids(cur));
+  V.setSport('NBA', 'classic'); t('NBA classic never loosens: its plans include the usual steps, not its own', V.digPlans('classic').includes('dig 25') && !V.digPlans('classic').includes('stop 100'));
+  V.setSport('', 'showdown'); t('showdown plans leave out the page\'s own', !V.digPlans('showdown').includes('loosen 10') && V.digPlans('showdown').includes('dig 100')); V.setSport(''); }
 // head-to-head without the buddy rules (Dec 19), and list equality by rule id
 const oldId = () => { const r = {...V.CURRENT}; delete r.g5; return V.ruleId(r); };
 const base = () => V.h2h().filter(r=>!r.g5 && r.cap!=='flex 30' && !(V.CURRENT.g5 && V.ruleId(r)===oldId())), same = (a, b) => a.map(V.ruleId).join()===b.map(V.ruleId).join();
-const cnt = (res, p) => res.picks.filter(r=>r.ids.map(key).includes(p)).length;
 { const r = V.pick(SP, {...V.CURRENT, cap:'hard 30', cpt:'none', depth:100}, 40), first = V.pick(SP, {...V.CURRENT, cap:'hard 30', cpt:'none', depth:100}, 40);
   const maxP = Math.max(...Array.from({length:18}, (_, i)=>cnt(r, 'p'+(i+1))));
   t('hard 30: nobody over 12 of 40 unless it loosened', maxP <= 12 + 0 || r.picks.length===40, maxP); t('deterministic', r.picks.map(x=>x.i).join()===first.picks.map(x=>x.i).join()); }
