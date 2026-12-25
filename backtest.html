@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/backtest-core.js?v=35"></script>
 <script src="js/ss-score-core.js?v=19"></script>
-<script src="js/ss-backtest-core.js?v=39"></script>
+<script src="js/ss-backtest-core.js?v=40"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1181,7 +1181,12 @@ async function run(){
     for(let i=0;i<rules.length;i++){ SV.addRule(F, items, rules[i]);
       if(Date.now()-t > 120){ say(`Trying rule ${i+1} of ${rules.length} on ${items.length} slates…`, 0.15 + i/rules.length*0.85); await tick(); t = Date.now(); } }
     const entRows = []; for(let i=0;i<items.length;i++){ entRows.push(...SV.entryItem(items[i])); if(Date.now()-t > 120){ say(`Entries per tournament: slate ${i+1} of ${items.length}…`, 1); await tick(); t = Date.now(); } }
-    SV.finish(F); SVF = {F, items, entries: SV.entryCounts(entRows), notes, fmt, sport, src, site: $('svSite').value, at: new Date()};
+    SV.finish(F);
+    // dig test: the current rules with other depths and loosening steps, then every pool lineup on its own by pool rank
+    const digC = [F.cur], plans = SV.digPlans(fmt), bandRows = [], pause = async m => { if(Date.now()-t > 120){ say(m, 1); await tick(); t = Date.now(); } };
+    for(let i=0;i<plans.length;i++){ digC.push(SV.digCand(items, plans[i])); await pause(`How deep to dig: plan ${i+1} of ${plans.length}…`); }
+    for(let i=0;i<items.length;i++){ bandRows.push(...SV.rankItem(items[i])); await pause(`Lineups by pool rank: slate ${i+1} of ${items.length}…`); }
+    SVF = {F, items, entries: SV.entryCounts(entRows), dig: SV.digFinish(F, digC), bands: SV.rankBands(bandRows), notes, fmt, sport, src, site: $('svSite').value, at: new Date()};
     // every slate the run looked at counts as seen, including ones left out (the results line names them and why),
     // so a slate that can't be used doesn't stay "new" forever
     if(src!=='old'){ if(sport==='ALL'){ const by = {}; for(const x of list) (by[x.r.sport||'?'] = by[x.r.sport||'?'] || []).push(x.key); markRuns(Object.entries(by), fmt); } else markRun(sport, fmt, list.map(x=>x.key)); }
@@ -1203,9 +1208,10 @@ function render(){
   let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(spName(SVF.sport))} ${fmt} slate${items.length===1?'':'s'}${SVF.sport==='ALL' ? ' ('+esc(sportCounts(items))+')' : ''}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does.${SVF.sport==='ALL' ? ' <b>All sports:</b> "current rules" = each slate\'s own sport\'s current rule, and a rule that changes one thing (say a hard 30% cap) keeps the rest of each sport\'s current rule (NHL classic keeps 2 different + P90 500); rules that set everything run the same on every sport.' : ''} ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).${notes.length ? ` <span class="warn">${notes.length} left out: ${esc(notes.join(' · '))}</span>` : ''}</div>`;
   if(splitNote()) h += `<div class="small" style="margin-top:4px">${esc(splitNote())}</div>`;
   h += `<div class="small" style="margin-top:4px">${esc(SHARE_NOTE)}</div>`;
-  h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><button class="sm" data-svcopy="entries">Copy entry counts only</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = dollars, entries per tournament, verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
+  h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><button class="sm" data-svcopy="entries">Copy entry counts only</button><button class="sm" data-svcopy="dig">Copy dig test only</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = dollars, entries per tournament, verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
   h += moneyHtml(SVF.F, fmt);
   h += entriesHtml(SVF.entries);
+  h += digHtml(SVF.dig, SVF.bands);
   h += bothHtml(SVF.F, fmt, meth);
   h += `<h4 style="margin:12px 0 4px">Details: ${mode==='max' ? 'contest max entries' : 'your entries'}</h4><div class="small muted">${mode==='max' ? 'Every contest with standings gets its own pick at the most entries anyone had in it (single entry = 1), including extra contests you didn\'t enter.' : 'One pick for all your entries on the slate, handed out like the upload file.'} Switch with “Details for” above.</div>`;
   h += `<h4 style="margin:12px 0 4px">Verdict</h4>`;
@@ -1223,8 +1229,8 @@ function render(){
   h += `<div class="row" style="margin-top:10px"><button class="sm" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><span class="small" data-svcopymsg></span></div>`;
   h += `<div class="note">More rules give luck more chances to look like skill: switch only when the top rule beats the current rules on more than half of slates and in the holdout. Payouts are estimates (the Dupe Checker model).</div>`;
   $('svOut').innerHTML = h;
-  $('svOut').querySelectorAll('[data-svcopy]').forEach(b=>b.onclick = async ()=>{ const what = b.dataset.svcopy, t = what==='short' ? shortText() : what==='entries' ? entriesText() : exportText(), ok = await copyText(t), msg = b.parentNode.querySelector('[data-svcopymsg]');
-    msg.innerHTML = ok ? `<span class="good"> Copied ${what==='entries' ? 'entry counts' : what+' results'} (${t.length.toLocaleString()} characters). Paste it into the chat.</span>` : '<textarea class="exptxt" readonly>'+esc(t)+'</textarea>'; });
+  $('svOut').querySelectorAll('[data-svcopy]').forEach(b=>b.onclick = async ()=>{ const what = b.dataset.svcopy, t = what==='short' ? shortText() : what==='entries' ? entriesText() : what==='dig' ? digTextAll() : exportText(), ok = await copyText(t), msg = b.parentNode.querySelector('[data-svcopymsg]');
+    msg.innerHTML = ok ? `<span class="good"> Copied ${what==='entries' ? 'entry counts' : what==='dig' ? 'the dig test' : what+' results'} (${t.length.toLocaleString()} characters). Paste it into the chat.</span>` : '<textarea class="exptxt" readonly>'+esc(t)+'</textarea>'; });
 }
 /* Dollars (person, Dec 21): totals across the run in $, both modes, overall + by sport (all-sports runs) + by site. */
 const usd = v => v==null || !isFinite(v) ? '–' : (v < -0.5 ? '-' : '')+'$'+Math.abs(Math.round(v)).toLocaleString();
@@ -1297,6 +1303,33 @@ function entriesExport(E, full, lean){
 function entriesText(){
   const L = entriesExport(SVF.entries, true); return [`SAVANT ENTRIES PER TOURNAMENT: ${spName(SVF.sport)} ${SVF.fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates, own lineups share prizes`, ...(L.length ? L.slice(1) : ['No multi-entry contests with a fee in this run.'])].join('\n');
 }
+/* How deep to dig and how to loosen (person, Dec 25): the current rules with only those steps changed (SV.digFinish), and
+   every pool lineup on its own by pool rank (SV.rankBands). */
+const pU = v => (v*100).toFixed(0)+'%', bandName = b => b.to===Infinity ? b.from.toLocaleString()+'+' : b.from.toLocaleString()+'–'+b.to.toLocaleString();
+const digName = x => x.cur ? 'Current rules' : SV.digText(x.plan).replace(/^./, c=>c.toUpperCase());
+const digVerdict = x => x.cur ? '' : x.same ? 'same picks' : x.change ? 'passes every check'+(x.ua.short || x.ub.short ? ', but may leave entries empty' : '') : 'keep current';
+function digHtml(D, bands){
+  if(!D) return '';
+  let h = `<h4 style="margin:12px 0 4px">How deep to dig, and what to loosen <span class="muted tiny" style="font-weight:400">the current rules, only these steps changed</span></h4>`;
+  h += `<div class="small muted">Better / worse = slates where the plan did better or worse than the current rules; slates where it changed nothing are left out. Loosened = share of picks made after a cap (or the players-different rule) was loosened. No caps = share made with no caps left. A plan passes when it does better on more slates than worse and has a higher ROI in both modes, and wins the holdout in both.</div>`;
+  const hd = '<th>ROI per slate</th><th>Without best</th><th>Better / worse</th><th title="Top 1% finishes">Top 1%</th><th>Loosened</th><th>No caps</th><th title="Median over slates">Deepest pick</th><th title="Slates with entries left empty">Slates short</th>';
+  const cell = (s, w, u, cur) => `<td class="nw">${p0(s.roi)}</td><td class="nw">${p0(s.trim)}</td><td class="nw">${cur ? '–' : w.w+' / '+w.l}</td><td class="nw">${s.top1}</td><td class="nw">${pU(u.loose)}</td><td class="nw">${pU(u.free)}</td><td class="nw">${u.deep.toLocaleString()}</td><td class="nw">${u.short||'–'}</td>`;
+  h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Plan</th><th colspan="8">Your entries</th><th colspan="8">Contest max</th><th rowspan="2">Verdict</th></tr><tr>${hd}${hd}</tr>`;
+  h += D.rows.map(x=>`<tr><td>${x.cur ? '<b>Current rules</b>' : esc(digName(x))}</td>${cell(x.a, x.wa, x.ua, x.cur)}${cell(x.b, x.wb, x.ub, x.cur)}<td class="nw${x.change ? ' pos' : ''}">${esc(digVerdict(x))}</td></tr>`).join('') + '</table></div>';
+  if(bands && bands.length){
+    h += `<div class="small" style="margin-top:8px"><b>Lineups by pool rank</b> <span class="muted">Every pool lineup entered on its own in every paid contest, whatever the rules would pick. Average lineup = 1% top 1% finishes.</span></div><div class="svt"><table class="tbl small"><tr><th>Savant rank</th><th>Slates</th><th>ROI per slate</th><th>Without best slate</th><th>Finish in top 1%</th><th title="Slates where this group's top 1% rate is above the whole pool's">Above pool average</th></tr>`;
+    h += bands.map(b=>`<tr><td class="nw">${bandName(b)}</td><td class="nw">${b.slates}</td><td class="nw">${p0(b.roi)}</td><td class="nw">${p0(b.trim)}</td><td class="nw">${(b.top1*100).toFixed(2)}%</td><td class="nw">${b.beat} / ${b.slates}</td></tr>`).join('') + '</table></div>'; }
+  return h;
+}
+function digExport(D, bands){
+  if(!D) return [];
+  const one = (s, w, u, cur) => `${p0(s.roi)}, w/o best ${p0(s.trim)}${cur ? '' : `, better/worse ${w.w}/${w.l}`}, top1 ${s.top1}, loosened ${pU(u.loose)}, no caps ${pU(u.free)}, deepest ${u.deep}${u.short ? `, short ${u.short}` : ''}`;
+  const L = ['', 'HOW DEEP TO DIG, WHAT TO LOOSEN (current rules with only these steps changed; better/worse = slates that changed; E = your entries, M = contest max)'];
+  for(const x of D.rows) L.push(x.same ? `${digName(x)}: same picks as current` : `${digName(x)}: E ${one(x.a, x.wa, x.ua, x.cur)} | M ${one(x.b, x.wb, x.ub, x.cur)}${x.cur ? '' : ' => '+digVerdict(x)}`);
+  if(bands && bands.length) L.push('', 'LINEUPS BY POOL RANK (each alone; ROI per slate / w/o best slate, top 1% rate, slates above pool average)', ...bands.map(b=>`${bandName(b)}: ${p0(b.roi)}/${p0(b.trim)}, ${(b.top1*100).toFixed(2)}%, ${b.beat}/${b.slates}`));
+  return L;
+}
+const digTextAll = () => [`SAVANT DIG TEST: ${spName(SVF.sport)} ${SVF.fmt} ${SVF.site==='all' ? 'DK+FD' : SVF.site}, ${SVF.items.length} slates, own lineups share prizes`, ...digExport(SVF.dig, SVF.bands).slice(1)].join('\n');
 /* Both modes side by side: each method's verdict in each mode, and rules that beat the current rules on more than half
    of slates in both (the person's bar: a change has to win both ways). */
 function bothHtml(F0, fmt, meth){
@@ -1449,6 +1482,7 @@ function exportText(){
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : `${v.change ? 'CHANGE' : 'KEEP'} (${SV.ruleText(v.top.c.rule, SVF.fmt)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`; L0.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: entries ${t(a)} | max ${t(b)}`); }
   L0.push(...moneyExport(F0, SVF.fmt));
   L0.push(...entriesExport(SVF.entries, true));
+  L0.push(...digExport(SVF.dig, SVF.bands));
   const hot = H => H ? ` | holdout entries ${p0(H.entries.roi)} vs ${p0(H.entries.def)}, max ${p0(H.max.roi)} vs ${p0(H.max.def)}` : '';
   const HH = SVF.fmt==='showdown' || SV.h2h().length ? SV.headToHead(F0) : null;
   if(HH){ L0.push(''); L0.push('HEAD-TO-HEAD (current vs '+SV.h2hLabel()+'; holdout = switch only if >half of other slates in both modes)');

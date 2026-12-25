@@ -24,6 +24,8 @@
      plays). Small multi-entry contests (under 5,000, told apart as the Picker does: smallRec) get their own pick with
      the sport's small-contest rule (smallRule); large GPPs + single entry get the rule itself. Without it, one rule for
      every contest.
+   - dig (Dec 25): how deep to go and what gives when the pool runs out (digSteps), in place of the page's steps; only the
+     dig test (digRun) sets it.
    Lineups are handed out as the page's upload file does: one pick for all your entries on the slate, contests with the
    fewest entries first (single-entry contests get the same picks, as on the page). */
 (function(root){
@@ -228,7 +230,7 @@ function grid(lists, fmt){
   return out;
 }
 const gridCount = (lists, fmt) => KNOBS.reduce((n,k)=>n*((fmt==='classic' && k==='cpt') ? 1 : (lists[k]||[1]).length), 1);
-const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen', r.pool||'default'].join('/') + (r.g5 ? '/g5:'+r.g5 : '') + (r.g24 ? '/g24:'+r.g24 : '') + (r.per ? '/per:'+r.per : '') + (r.g5 && r.g5p ? '/g5p:'+r.g5p : '') + (r.split ? '/split' : '');
+const ruleId = r => [r.cap, r.cpt, r.minCap==null ? MIN_CAP : r.minCap, r.uniques, r.depth, r.pair==null?'off':r.pair, r.chalk==null?'off':r.chalk, r.order||'savant', r.fill||'loosen', r.pool||'default'].join('/') + (r.g5 ? '/g5:'+r.g5 : '') + (r.g24 ? '/g24:'+r.g24 : '') + (r.per ? '/per:'+r.per : '') + (r.g5 && r.g5p ? '/g5p:'+r.g5p : '') + (r.split ? '/split' : '') + (r.dig ? '/dig:'+r.dig : '');
 const isCurrent = r => ruleId(r)===ruleId(CURRENT);
 /* plain words: "hard 40, captain hard 25, 2 different, top 10%, pair 50%, chalk 10%" (only what differs from current
    except the cap, which is always named) */
@@ -268,6 +270,45 @@ function curClText(){ if(ALL) return 'each sport\'s own current classic rule (NB
 function curSdText(){ if(ALL) return 'each sport\'s own current showdown rule'+(CURRENT.split ? ' (NBA, NFL: the large-contest rule)' : '');
   const d = SS.sdDefaults(SPORT);
   return (d.noPlayerCap ? 'no player cap' : 'pool share x'+d.mult+(d.tol ? ' +'+d.tol : ''))+(d.cptCap==='share' ? ', each captain\'s captain share +'+d.cptTol : '')+(CURRENT.split ? ' ('+SPORT+' large-contest rule)' : ' (current'+(SPORT ? ' '+SPORT : '')+')'); }
+
+/* ---------- dig depth and loosening (person, Dec 25: "back test how far to dig into the pool and how and where to loosen
+   things when we run out of lineups") ----------
+   A plan is '<what> <depth %>':
+   - 'loosen D': loosen before digging: top D/2 of the pool at +0/+5/+10 points, then top D at +10/+20/+40 (showdown's
+     steps; the page has D = 10)
+   - 'dig D': dig before loosening: the caps hold down to the pool's top D, then +5/+10/+20/+40 there (classic's steps; the
+     page has D = 25)
+   - 'fine D': as 'loosen D' with smaller steps (+2/+4/+6/+8/+10, then +15/+20/+30/+40)
+   - 'diff D': as the format's own steps, but when the caps run out the players-different rule goes down to 1 first and the
+     caps loosen after that (no change for rules that already play 1 different)
+   - 'late D': as the format's own steps, but before the caps go away they stay at +40 through the whole pool
+   - 'stop D': the caps never loosen: one walk down to the top D, entries it can't fill stay empty
+   All but 'stop' end with no caps anywhere in the pool. Returns steps {x, d, u}: loosening points, depth %, players
+   different in that step (undefined = the rule's own). */
+function digSteps(plan, classic){
+  const m = /^(loosen|dig|fine|diff|late|stop) (\d+(?:\.\d+)?)$/.exec(String(plan||'')); if(!m) return null;
+  const k = m[1], D = Math.min(100, +m[2]), st = (xs, d) => xs.map(x=>({x, d})), end = {x: Infinity, d: 100};
+  const loosen = () => [...st([0, 5, 10], D/2), ...st([10, 20, 40], D)], dig = () => st([0, 5, 10, 20, 40], D), own = classic ? dig : loosen;
+  if(k==='stop') return [{x: 0, d: D}];
+  if(k==='loosen') return [...loosen(), end];
+  if(k==='dig') return [...dig(), end];
+  if(k==='fine') return [...st([0, 2, 4, 6, 8, 10], D/2), ...st([10, 15, 20, 30, 40], D), end];
+  if(k==='late') return [...own(), {x: 40, d: 100}, end];
+  const o = own(); return [o[0], ...o.map(s=>({...s, u: 1})), {...end, u: 1}];
+}
+const digOwn = fmt => fmt==='classic' ? 'dig 25' : 'loosen 10'; // the page's own steps
+/* Plans to test for the current rules: every depth both ways, plus the other ways to loosen at the page's own depth. The
+   page's own plan is left out where it is the current rule (classic rules that never loosen keep it, as a change). */
+function digPlans(fmt){
+  const own = digOwn(fmt), d = own.split(' ')[1], never = CURRENT.fill==='stop' && !ALL;
+  const L = [...[5, 10, 25, 50, 100].flatMap(x=>['loosen '+x, 'dig '+x]), 'fine '+d, 'diff '+d, 'late '+d, 'stop 25', 'stop 100'];
+  return L.filter(p=>never ? p!=='stop 100' : p!==own);
+}
+function digText(plan){
+  const [k, d] = String(plan).split(' '), top = d==='100' ? 'the whole pool' : 'the top '+d+'%';
+  return k==='loosen' ? 'loosen first, dig to '+top : k==='dig' ? 'dig to '+top+' first, then loosen' : k==='fine' ? 'smaller loosening steps, dig to '+top
+    : k==='diff' ? 'allow 1 player different first, then loosen ('+top+')' : k==='late' ? 'search the whole pool at +40 before dropping the caps' : 'never loosen, dig to '+top+' (may leave entries empty)';
+}
 
 /* ---------- prepared slate ----------
    pool (SS.parsePool), key (player identity), own (PC.parseProjections fn or null). Players get small integer ids. */
@@ -370,11 +411,12 @@ function limitFn(S, c, N, forCpt, mcPct){
   return () => Infinity;
 }
 
-/* Pick N lineups under rule r. Returns {picks:[pool rows], short, maxRank} */
+/* Pick N lineups under rule r. Returns {picks:[pool rows], short, maxRank, loose (picks made after something loosened),
+   free (picks made with no caps left)} */
 function pick(S0, r, N){
   // classic "5+ games" rule: slates with 5+ games use the g5 cap (Savant order, 1 different), others the rest of the rule
   // per-player pool share x per (NFL classic, Dec 20): only with the current cap, kept on the 5+ / 2-4 game caps too
-  let per = r.cap==='current' && r.per > 0 ? r.per : 0;
+  const dig = r.dig; let per = r.cap==='current' && r.per > 0 ? r.per : 0;
   if(r.g5 && (S0.games||0) >= 5){ per = r.g5p > 0 ? r.g5p : 0; r = {...BASE, cap: r.g5}; }
   else if(r.g24 && (S0.games||0) >= 2 && S0.games <= 4) r = {...BASE, cap: r.g24};
   N = Math.max(0, Math.floor(N||0)); const S = view(S0, r.order) || S0;
@@ -383,17 +425,19 @@ function pick(S0, r, N){
   const lim0 = limitFn(S, capC, N, false, r.minCap), clim = S.sd ? limitFn(S, cptC, N, true, r.minCap) : null;
   const lim = per && !S.sd ? (i, x) => Math.min(lim0(i, x), SS.capCount(N, S.share[i], x, false, SS.DEFAULTS.minCap/100, per)) : lim0;
   const D = r.depth > 0 && r.depth < 100 ? r.depth : 100;
-  const sched = SS.schedule(D, !S.sd); // showdown: loosen before digging; classic: dig to 2.5 x depth first
+  const sched = (dig && digSteps(dig, !S.sd)) || SS.schedule(D, !S.sd); // showdown: loosen before digging; classic: dig to 2.5 x depth first
   // "stop": the caps never loosen; the walk goes through the whole pool once and may end short (friend's study)
-  if(r.fill==='stop') sched.splice(0, sched.length, {x:0, d:100});
+  if(!dig && r.fill==='stop') sched.splice(0, sched.length, {x:0, d:100});
   const pc = new Int32Array(S.P), cc = new Int32Array(S.P), holders = Array.from({length: S.P}, ()=>[]);
-  const maxShared = S.size - Math.max(0, Math.floor(r.uniques||0)), checkU = maxShared < S.size;
+  let maxShared = S.size - Math.max(0, Math.floor(r.uniques||0)), checkU = maxShared < S.size;
   const taken = new Uint8Array(S.rows.length), exact = new Set(), picks = [];
   const pairOn = r.pair!=null && r.pair > 0, pairs = pairOn ? new Map() : null, pk = (a, b) => a < b ? a*4096+b : b*4096+a;
   const chalkCut = r.chalk!=null && S.chalkRank ? r.chalk/100 : -1;
-  let scratch = new Int16Array(Math.max(1, N)), maxRank = 0;
-  for(const {x, d} of sched){
+  let scratch = new Int16Array(Math.max(1, N)), maxRank = 0, loose = 0, free = 0;
+  for(const {x, d, u} of sched){
     if(picks.length >= N) break;
+    if(u && S.size - u > maxShared){ maxShared = S.size - u; checkU = maxShared < S.size; }
+    const before = picks.length;
     const inf = x===Infinity, deep = d >= 100 ? S.rows.length : Math.min(S.rows.length, Math.max(N, Math.ceil(S.rows.length*d/100)));
     const pairLim = pairOn && !inf ? Math.max(1, Math.round(N*(r.pair + x)/100 - 1e-9)) : Infinity;
     for(let q=0; q<deep && picks.length < N; q++){
@@ -414,8 +458,9 @@ function pick(S0, r, N){
       if(row.c>=0) cc[row.c]++;
       if(pairOn) for(let a=0;a<ps.length;a++) for(let b=a+1;b<ps.length;b++){ const z = pk(ps[a], ps[b]); pairs.set(z, (pairs.get(z)||0)+1); }
     }
+    if(x > 0 || u) loose += picks.length - before; if(inf) free += picks.length - before;
   }
-  return {picks, short: Math.max(0, N - picks.length), maxRank};
+  return {picks, short: Math.max(0, N - picks.length), maxRank, loose, free};
 }
 /* No diversification: the best N lineups in pool order, only exact copies skipped (captain swaps allowed). */
 function pickPlain(S, N){ const out = [], seen = new Set(); for(const x of S.rows){ if(out.length >= N) break; if(seen.has(x.sig)) continue; seen.add(x.sig); out.push(x.r); } return {picks: out, short: Math.max(0, N-out.length), maxRank: out.length}; }
@@ -444,19 +489,19 @@ function runItem1(it0, r, plain, mode){
   if(mode==='max'){ const out = [], byN = new Map();
     for(const C of it0.cs){ const N = Math.max(1, C.maxN||1), small = isSmall(C), k = (small ? 's' : '')+N; if(!byN.has(k)) byN.set(k, plain ? pickPlain(it.S, N) : pick(it.S, small ? sm : r, N));
       const res = byN.get(k), sc = res.picks.map(row=>ptsOf(it, C, row));
-      out.push({slate: it0.key, key: it0.key+'|'+C.id, C, site: it0.site, sport: it0.sport||'', size: BC.sizeOf(C), played: BC.playedOf(C), picker: BC_scoreRows(sc, C), maxRank: res.maxRank, short: res.short}); }
+      out.push({slate: it0.key, key: it0.key+'|'+C.id, C, site: it0.site, sport: it0.sport||'', size: BC.sizeOf(C), played: BC.playedOf(C), picker: BC_scoreRows(sc, C), maxRank: res.maxRank, short: res.short, made: res.picks.length, loose: res.loose||0, free: res.free||0}); }
     return out; }
   if(!totalEntries(it0.recs)) return [];
   // under the split each group is picked on its own for its own entries, as the page does (SS.pickBySize)
-  const csOf = new Map(it0.cs.map(C=>[String(C.id), C])), given = new Map(), out = []; let maxRank = 0, short = 0;
+  const csOf = new Map(it0.cs.map(C=>[String(C.id), C])), given = new Map(), out = []; let maxRank = 0, short = 0, made = 0, loose = 0, free = 0;
   const small = c => !!sm && smallRec(c, csOf.get(String(c.id)));
   for(const [rule, recs] of sm ? [[r, it0.recs.filter(c=>!small(c))], [sm, it0.recs.filter(small)]] : [[r, it0.recs]]){
     const N = totalEntries(recs); if(!N) continue;
-    const res = plain ? pickPlain(it.S, N) : pick(it.S, rule, N); maxRank = Math.max(maxRank, res.maxRank); short += res.short;
+    const res = plain ? pickPlain(it.S, N) : pick(it.S, rule, N); maxRank = Math.max(maxRank, res.maxRank); short += res.short; made += res.picks.length; loose += res.loose||0; free += res.free||0;
     for(const [id, p] of handOut(res.picks, recs)) given.set(id, p); }
   for(const C of it0.cs){ const p = given.get(String(C.id)) || [];
     const sc = p.map(row=>ptsOf(it, C, row));
-    out.push({slate: it0.key, key: it0.key+'|'+C.id, C, site: it0.site, sport: it0.sport||'', size: BC.sizeOf(C), played: BC.playedOf(C), picker: BC_scoreRows(sc, C), maxRank, short}); }
+    out.push({slate: it0.key, key: it0.key+'|'+C.id, C, site: it0.site, sport: it0.sport||'', size: BC.sizeOf(C), played: BC.playedOf(C), picker: BC_scoreRows(sc, C), maxRank, short, made, loose, free}); }
   return out;
 }
 // lineup points cached per pool row per contest
@@ -591,6 +636,53 @@ function headToHead(F){
   const fc = [F.cur, ...idx.map(i=>F.cands[i])], mc = [M.cur, ...idx.map(i=>M.cands[i])];
   const methods = BC.METHODS.map(([m, name])=>({m, name, entries: BC.holdout(fc, F.cur.agg, m, c=>simpler(c.rule), true), max: BC.holdout(mc, M.cur.agg, m, c=>simpler(c.rule), true)}));
   return {rules, methods, cur: {a: stats(F.cur, F.cur.agg), b: stats(M.cur, M.cur.agg)}};
+}
+/* The dig test: the current rules with only the digging / loosening plan changed. Kept out of F.cands, so the verdicts and
+   holdouts above it stay what they were. Returns {F (cands: current + every plan), rows: [{c, plan, a, b, H, change, same,
+   wa, wb, ua, ub}]}; wa / wb = winLoss, change = more slates better than worse and higher ROI in both modes + holdout; same = picks as the current rules in both modes; ua / ub = usage(), your entries / contest max. */
+const digRun = (F, items) => digFinish(F, [F.cur, ...digPlans(FMT).map(p=>digCand(items, p))]); // the page runs it in chunks
+const digCand = (items, plan) => { const r = {...CURRENT, dig: plan}; return mkCand2(r, items.flatMap(it=>runItem(it, r)), items.flatMap(it=>runItem(it, r, false, 'max'))); };
+function digFinish(F, cands){
+  if(!F.cur) return null;
+  const D = {cands, cur: F.cur, you: F.you, plain: F.plain, plain0: null, _views: {}}, M = modeView(D, 'max');
+  const eq = (x, y) => x.length===y.length && x.every((r, i)=>r.maxRank===y[i].maxRank && Math.abs(r.picker.pay-y[i].picker.pay) < 1e-6 && r.made===y[i].made);
+  const rows = cands.map((c, i)=>{ const cur = i===0, a = stats(c, F.cur.agg), b = stats(M.cands[i], M.cur.agg), wa = winLoss(c, F.cur, null), wb = winLoss(c.max, F.cur.max, null), H = cur ? null : bothHoldoutBy(D, s=>digWins(c, F.cur, s) ? i : -1);
+    return {c, plan: cur ? '' : c.rule.dig, cur, a, b, wa, wb, H, same: !cur && eq(c.rows, F.cur.rows) && eq(c.max.rows, F.cur.max.rows), ua: usage(c), ub: usage(c.max),
+      change: !cur && digWins(c, F.cur, null) && a.roi > rowsRoi(F.cur) && b.roi > rowsRoi(F.cur.max) && !!(H && H.wins)}; });
+  return {F: D, rows};
+}
+const rowsRoi = c => stats(c, null).roi;
+/* Slates where the plan did better (w) or worse (l) than the current rules. Many slates never run out of lineups, so the
+   plan changes nothing there; those ties are left out, instead of "more than half of all slates" as for the other rules. */
+function winLoss(c, cur, skip){
+  let w = 0, l = 0; for(const [s, a] of c.agg){ if(s===skip) continue; const d = cur.agg.get(s); if(!a.cost || !d || !d.cost) continue; const x = a.pay/a.cost - d.pay/d.cost; if(x > 1e-9) w++; else if(x < -1e-9) l++; }
+  return {w, l};
+}
+const digWins = (c, cur, skip) => { const a = winLoss(c, cur, skip), b = winLoss(c.max, cur.max, skip); return a.w > a.l && b.w > b.l; };
+/* How much a rule had to give, every slate counting once: loose = share of picks made after something loosened, free =
+   share made with no caps left, slates = slates where anything loosened, deep = median deepest pick, short = slates with
+   entries left empty. */
+function usage(c){
+  const by = new Map(); for(const x of c.rows){ if(x.made==null) continue; let v = by.get(x.slate); if(!v) by.set(x.slate, v = {l: 0, f: 0, n: 0, m: 0, s: 0}); v.l += x.loose; v.f += x.free; v.n += x.made; v.m = Math.max(v.m, x.maxRank); if(x.short) v.s = 1; }
+  const V = [...by.values()].filter(v=>v.n), k = V.length||1, d = V.map(v=>v.m).sort((a, b)=>a-b);
+  return {of: V.length, loose: V.reduce((s, v)=>s+v.l/v.n, 0)/k, free: V.reduce((s, v)=>s+v.f/v.n, 0)/k, slates: V.filter(v=>v.l).length, deep: d.length ? d[(d.length-1)>>1] : 0, short: V.filter(v=>v.s).length};
+}
+/* How good are lineups by pool rank? Every pool lineup entered on its own in every paid contest of its slate, grouped by its
+   Savant Score place in the pool. No picking rule involved, so thousands of lineups per slate speak instead of 20.
+   rankItem -> [{slate, band, roi, top1 (share finishing top 1%), n}]; rankBands -> per band: roi / trim (per slate, without
+   the best slate), top1, beat = slates where the band's top 1% rate is above the whole pool's. */
+const RANK_BANDS = [[1,50],[51,150],[151,300],[301,500],[501,1000],[1001,2500],[2501,5000],[5001,Infinity]];
+function rankItem(it){
+  const cs = it.cs.filter(C=>C.fee > 0 && C.A.table), n = it.S.rows.length, sum = RANK_BANDS.map(()=>({p: 0, t: 0, n: 0})); let T = 0, all = 0;
+  for(const C of cs){ const memo = new Map();
+    for(let q=0;q<n;q++){ const v = BC.lineupPoints(it.S.rows[q].r, it.slate, C).points; if(v==null || !Number.isFinite(v)) continue;
+      let J = memo.get(v); if(!J){ J = jointScore([v], C); memo.set(v, J); }
+      const s = sum[RANK_BANDS.findIndex(b=>q+1 <= b[1])]; s.p += J.pay/C.fee; s.t += J.top1; s.n++; T += J.top1; all++; } }
+  return sum.map((s, i)=>({slate: it.key, band: i, roi: s.n ? s.p/s.n-1 : null, top1: s.n ? s.t/s.n : null, pool1: all ? T/all : null, n: s.n})).filter(x=>x.n);
+}
+function rankBands(rows){
+  return RANK_BANDS.map((b, i)=>{ const R = rows.filter(x=>x.band===i), k = R.length; if(!k) return null; const s = R.reduce((a, x)=>a+x.roi, 0), mx = Math.max(...R.map(x=>x.roi));
+    return {from: b[0], to: b[1], slates: k, roi: s/k, trim: k > 1 ? (s-mx)/(k-1) : s/k, top1: R.reduce((a, x)=>a+x.top1, 0)/k, beat: R.filter(x=>x.top1 > x.pool1 + 1e-12).length}; }).filter(Boolean);
 }
 /* Rank candidates by a method ('robust' = per-slate ROI without the best slate, 'slates' = share of slates beating the
    current rule, 'roi' = per-slate ROI). Returns [{c, st, score}] best first. */
@@ -806,6 +898,6 @@ function entryCounts(rows){
       hold: H.roi==null ? null : {roi: H.roi, full: H.def.roi, beat: H.beat, of: H.of, same: H.picks.filter(x=>x.c.count===bestRoi).length}}); }
   return out;
 }
-const api = {jointScore, ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, H2H_CFB, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {digSteps, digPlans, digText, digOwn, digRun, digCand, digFinish, usage, RANK_BANDS, rankItem, rankBands, jointScore, ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, H2H_CFB, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
