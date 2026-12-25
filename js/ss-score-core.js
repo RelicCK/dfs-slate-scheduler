@@ -312,11 +312,52 @@ function pickBySize(pool, ent, opt){
   return {groups, contests: [...contests.values()].sort((a, b)=>(a.rule===b.rule ? 0 : a.rule==='small' ? 1 : -1) || (b.size||0)-(a.size||0) || b.entries-a.entries)};
 }
 
+/* Every player's projected ownership, worked out from the pool file alone. The export has only each lineup's summed Own, but
+   thousands of sums over ~50-400 players pin down each player's number (least squares; showdown captains separately, their
+   ownerships adding up to 100%). On saved pools it reproduces every lineup's Own to the rounding (0.07 points) and matches
+   the projections files. null when the pool has no Own column or too few lineups. Returns own(player key, captain?) in %. */
+function poolOwn(pool, key){
+  const sd = pool.capIdx===0, ix = new Map(), rows = [], y = [];
+  for(const r of pool.rows){ if(isNaN(r.own)) continue;
+    rows.push(r.ids.map((id, j)=>{ const k = (sd && j===0 ? 'c|' : 'f|')+key(id); if(!ix.has(k)) ix.set(k, ix.size); return ix.get(k); })); y.push(r.own); }
+  const n = ix.size; if(!n || rows.length < n*2) return null;
+  const mu = y.reduce((a,b)=>a+b, 0)/y.length/pool.slots.length, M = Array.from({length:n}, ()=>new Float64Array(n+1));
+  rows.forEach((q, i)=>{ const v = y[i]-mu*q.length; for(const a of q){ const m = M[a]; for(const b of q) m[b]++; m[n] += v; } });
+  for(let i=0;i<n;i++) M[i][i] += 1e-3; // players always used together have no single answer: stay near the average
+  if(sd){ const c = [...ix].filter(x=>x[0][0]==='c').map(x=>x[1]); for(const a of c){ for(const b of c) M[a][b] += 10; M[a][n] += 10*(100-mu*c.length); } }
+  for(let i=0;i<n;i++){ let p = i; for(let j=i+1;j<n;j++) if(Math.abs(M[j][i]) > Math.abs(M[p][i])) p = j; [M[i], M[p]] = [M[p], M[i]];
+    for(let j=i+1;j<n;j++){ const f = M[j][i]/M[i][i]; if(f) for(let k=i;k<=n;k++) M[j][k] -= f*M[i][k]; } }
+  const s = new Float64Array(n); for(let i=n-1;i>=0;i--){ let v = M[i][n]; for(let k=i+1;k<n;k++) v -= M[i][k]*s[k]; s[i] = v/M[i][i]; }
+  // an Own column that isn't the sum of its players' ownerships can't be split up
+  let off = 0; rows.forEach((q, i)=>{ off += Math.abs(q.reduce((a, k)=>a+s[k]+mu, 0)-y[i]); }); if(!(off/rows.length < 1)) return null;
+  return (k, cpt) => { const i = ix.get((sd && cpt ? 'c|' : 'f|')+k); return i===undefined ? NaN : s[i]+mu; };
+}
+/* Projected dupes: other entries expected to hold exactly this lineup. Field size x the players' ownerships multiplied
+   together is right for the pool as a whole but far too low for the lineups picked here (Dec 25 check, NBA showdown, 20
+   picks: 2.0 projected, 11.6 real): other people play the same top Savant lineups. So the rate also depends on the
+   lineup's Savant Score rank. Fitted (Poisson) on the saved Savant pools + contest standings, your own entries left out:
+     dupes = field x exp(b0 + b1 p + b2 L + b3 L^2 + b4 p L),  p = log10(product of ownerships), L = log10(rank)
+   Checked on slates left out of the fit, average of 150 picks within 2x of the real average: NBA showdown 98% of 132
+   contests, NFL showdown 100% of 116, NBA classic 85% of 105, NFL classic 78% of 18, NHL classic 100% of 51 (nearly no
+   dupes); 20 picks: 84%, 79%, 64%, 78%, 94%. Other showdown sports use NBA + NFL together (CFB and NHL showdown, not in that
+   fit: 16 of 16). Other classic sports: no estimate (CFB classic didn't fit). */
+const DUPE_FIT = {sd: {NBA: [-2.6763, 0.595, -0.33, -0.4182, -0.0803], NFL: [-2.0739, 0.9732, -0.2339, -0.24, -0.0075], '': [-1.2592, 1.1201, -0.7177, -0.31, -0.1568]},
+  cl: {NBA: [-2.5821, 0.9781, -0.5606, -0.1602, 0.0017], NFL: [-1.265, 1.2497, -1.0726, -0.1327, -0.1315], NHL: [-4.668, 0.3651, -0.605, -0.1778, -0.0009]}};
+/* Returns rate(row) = projected dupes per entry in the field (x field size = dupes), or null when it can't be estimated. */
+function dupeRate(pool, key, sport){
+  const sd = pool.capIdx===0, F = DUPE_FIT[sd ? 'sd' : 'cl'], b = F[String(sport||'').toUpperCase()] || F[''];
+  if(!b) return null; const own = poolOwn(pool, key); if(!own) return null;
+  const rank = new Map(); { let prev = null, rk = 0; pool.rows.filter(r=>!isNaN(r.score)).sort((x, z)=>z.score-x.score || x.i-z.i).forEach((r, k)=>{ if(r.score!==prev){ rk = k+1; prev = r.score; } rank.set(r.i, rk); }); } // highest score = 1, also when picking lowest first
+  return r => { const L = Math.log10(rank.get(r.i) || pool.rows.length); let p = 0;
+    r.ids.forEach((id, j)=>{ const v = own(key(id), sd && j===0); p += Math.log10(Math.max(0.1, v > 0 ? v : 0)/100); });
+    return Math.min(1, Math.exp(b[0] + b[1]*p + b[2]*L + b[3]*L*L + b[4]*p*L)); };
+}
+
 /* Plain picks CSV (no entries file): the pool's roster headers, the picks' IDs, then Savant Score. */
 function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {schedule, CLASSIC_DIG, bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
+const api = {poolOwn, dupeRate, schedule, CLASSIC_DIG, bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

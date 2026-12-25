@@ -143,6 +143,8 @@ th.srt{cursor:pointer;user-select:none}
 .pt tfoot td{font-weight:700;border-top:2px solid var(--line);position:sticky;bottom:0;background:var(--card)}
 .pt tfoot td.st{background:var(--card)}
 .pt td.lead{font-weight:600}
+.ca tfoot td{font-weight:700;border-top:2px solid var(--line);position:sticky;bottom:0;background:var(--card)}
+@media (max-width:600px){.ca th,.ca td{padding:6px 5px}.ca td:first-child{min-width:150px}}
 /* slates loaded here: one chip each */
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
 .chipS{flex:none;display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--card)}
@@ -250,8 +252,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/dupe-core.js?v=26"></script>
-<script src="js/picker-core.js?v=38"></script>
-<script src="js/ss-score-core.js?v=18"></script>
+<script src="js/picker-core.js?v=39"></script>
+<script src="js/ss-score-core.js?v=19"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/ss-start.js?v=5"></script>
 <script src="js/ledger.js?v=35"></script>
@@ -511,9 +513,12 @@ function run(){
   /* stat tile: avg big, min and max of the picks under it */
   const mma = (k, lab, fmt) => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); if(!v.length) return '';
     return `<div class="tile"><b>${fmt(avg(k))}</b><span>avg ${lab}</span><span class="mm"><i>min ${fmt(Math.min(...v))}</i> · <i>max ${fmt(Math.max(...v))}</i></span></div>`; };
+  if(ENT) RES.up = BY ? PC.uploadCSV(POOL, ENT, null, {groups: BY.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(POOL, ENT, P);
+  setDupes();
   let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}. ${(()=>{ const f = named(); return f >= 0.98 ? (ENT && RES.how==='names' ? '' : 'Names from '+esc(NAMESRC || 'the entries file')+'.') : `<span class="warn">${f ? 'Only '+Math.round(f*100)+'% of players named' : 'No player names'} (add the DraftKings entries file with its player list, or the Sim Savant projections file).</span>`; })()}</div>`;
   if(BY) h += splitHtml();
-  h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : mma('score', 'Savant Score', f1)}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${mma('proj', 'projection', f1)}${mma('sal', 'salary', x=>Math.round(x).toLocaleString())}</div>`;
+  h += `<div class="tiles" style="margin-top:8px"><div class="tile"><b>${P.length}${RES.short ? ' / '+RES.n : ''}</b><span>lineups picked</span></div>${POOL.byFile ? `<div class="tile"><b>${P.length ? ranks.slice().sort((a,b)=>a-b)[Math.floor((P.length-1)/2)].toLocaleString() : '–'}</b><span>median pool rank</span></div>` : mma('score', 'Savant Score', f1)}<div class="tile"><b>${P.length ? Math.min(...ranks).toLocaleString()+'–'+Math.max(...ranks).toLocaleString() : '–'}</b><span>pool ranks used</span></div>${mma('proj', 'projection', f1)}${mma('sal', 'salary', x=>Math.round(x).toLocaleString())}${dupeTile()}${moreTiles()}</div>`;
+  h += contestAvgs();
   const loos = RES.steps.filter((s, i)=>i>0 && s.picked>0);
   if(cl){ const top = SS.exposure(POOL, nameEnt(), RES).slice(0, 3), g = RES.games, own = isClSet(SET) && SET!=='cl:' ? esc(SET.slice(3))+' classic rule' : 'flat cap = average of the top 3';
     const gTxt = !(RES.bigMult > 0) ? `<div class="tiny muted">Same rule whatever the number of games (no separate ${RES.bigGames}+ game rule).</div>` : RES.big ? '' : g ? `<div class="tiny muted">${g}-game slate: under ${RES.bigGames} games, so the ${own} is used (the 2× top share rule is for ${RES.bigGames}+ games).</div>` : `<div class="tiny warn">Games on the slate unknown (no entries file with game info), so the ${own} is used. Type the games above to use the ${RES.bigGames}+ game rule.</div>`;
@@ -533,11 +538,11 @@ function run(){
   h += `<div class="steps">${RES.repick ? `The pool's top ${RES.repick.toLocaleString()} by Savant Score re-picked by P90 (highest first). ` : RES.repickMissed ? '<span class="warn">No P90 column in this pool, so no P90 re-pick (Savant Score order).</span> ' : ''}${loos.length ? `<span class="warn">${cl ? (RES.noPlayerCap ? 'The walk' : 'Cap ('+clCap(RES.steps[0].tol)+')') : 'Rule ('+sdCap(RES.steps[0].tol)+')'} ran out at ${RES.steps[0].picked} picks</span>${RES.steps[0].depth<100 ? ` (within the pool's top ${RES.steps[0].depth}%)` : ''}, so it loosened: ${loos.map(s=>`${s.picked} more at ${tl(s)}`).join(', ')}.` : `All ${P.length} picks within the ${cl ? (RES.noPlayerCap ? 'pool\'s top '+RES.steps[0].depth+'%' : RES.clShare || RES.clMult ? 'cap ('+clCap(RES.steps[0].tol)+')' : pct(RES.steps[0].tol)+' cap') : 'rule ('+sdCap(RES.steps[0].tol)+')'}.`}${RES.short ? ` <span class="warn">Only ${P.length} different lineups fit; ${RES.short} short${RES.clStop ? '' : ' (try fewer players different)'}.</span>` : ''}</div>`;
   h += `<details style="margin-top:8px" id="pkD"${PK.open ? ' open' : ''}><summary class="small">Show the ${P.length} picks</summary><div id="pkT" style="margin-top:6px"></div></details>`;
   $('out').innerHTML = h;
+  if($('caD')) $('caD').ontoggle = ()=>{ CA_OPEN = $('caD').open; };
   if($('szD')) $('szD').ontoggle = ()=>{ SZ_OPEN = $('szD').open; };
   $('pkD').ontoggle = ()=>{ PK.open = $('pkD').open; }; renderPicks();
   if($('vSel')) $('vSel').onchange = ()=>{ VIEW = $('vSel').value; PK.k = null; run(); };
-  if(ENT){ RES.up = BY ? PC.uploadCSV(POOL, ENT, null, {groups: BY.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(POOL, ENT, P);
-    if(BY) RES.up.split = BY.groups.map(g=>g.res ? `${g.key==='small' ? 'small contests' : 'large GPPs + single entry'} ${g.res.picks.length} of ${g.n}` : '').filter(Boolean).join(', '); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
+  if(ENT){ if(BY) RES.up.split = BY.groups.map(g=>g.res ? `${g.key==='small' ? 'small contests' : 'large GPPs + single entry'} ${g.res.picks.length} of ${g.n}` : '').filter(Boolean).join(', '); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
     $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.split ? ' ('+RES.up.split+')' : ''}${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
   else { $('dl').textContent = 'Add entries file'; $('dlList').hidden = !P.length; noEntMsg(); }
   showShort();
@@ -592,6 +597,42 @@ function splitHtml(){
   return `<details class="fold" style="margin-top:8px" id="szD"${SZ_OPEN ? ' open' : ''}><summary class="small">Rules by contest size (${BY.contests.length} contest${BY.contests.length===1 ? '' : 's'})</summary><div class="tiny muted">Size = prize pool in the contest name ÷ (fee × 0.85), as in the Top 1% Picker. Each group is picked on its own, so a lineup can appear in both a small and a large contest.</div>
     <div class="tw" style="margin-top:6px;max-height:40vh"><table><thead><tr><th>Contest</th><th class="n">Entries</th><th class="n">Est. size</th><th>Type</th><th>Rule used</th></tr></thead><tbody>${rows}</tbody></table></div></details>${sel}`;
 }
+/* Projected dupes (SS.dupeRate x the contest's estimated size). With an entries file each lineup is measured in the contest
+   it goes to in the upload file; without one, or when no contest name shows a size, per 10,000 entries. */
+let DU = null, CA_OPEN = true; const DUPE_PER = 10000, RATES = new WeakMap();
+const fd = x => x==null || isNaN(x) ? '–' : x < 0.05 ? '<0.1' : x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString();
+const meanOf = v => { v = v.filter(x=>x!=null && !isNaN(x)); return v.length ? v.reduce((a,b)=>a+b, 0)/v.length : NaN; };
+function dupeRateOf(){ let sp = ''; try{ sp = PC.detectSport(F.pool ? F.pool.name : '', POOL, ENT); }catch(e){}
+  if(!sp && window.SSStart && F.pool){ try{ sp = SSStart.sportHint(F.pool.name) || ''; }catch(e){} }
+  const k = RES.how+'|'+sp; let c = RATES.get(POOL); if(!c || c.k!==k || c.ent!==ENT){ c = {k, ent: ENT, f: SS.dupeRate(POOL, RES.key, sp)}; RATES.set(POOL, c); } return c.f; }
+function setDupes(){
+  const f = dupeRateOf(), all = ENT ? RES.up.assigned : []; DU = null;
+  const list = all.map(a=>({...a, size: PC.contestSize(a.entry)})), sized = list.some(a=>a.size > 0);
+  for(const a of list) a.dupes = f && a.size > 0 ? f(a.pick)*a.size : NaN;
+  const view = BY ? BY.groups.findIndex(g=>g.key===VIEW) : 0, here = list.filter(a=>a.group===view), per = !here.some(a=>a.size > 0), by = new Map();
+  if(f) for(const r of RES.picks) by.set(r, per ? f(r)*DUPE_PER : NaN);
+  if(f && !per) for(const a of here) by.set(a.pick, a.dupes);
+  DU = {ok: !!f, per, by, list, sized};
+}
+function dupeTile(){
+  const v = DU.ok ? RES.picks.map(r=>DU.by.get(r)).filter(x=>!isNaN(x)) : []; if(!v.length) return '';
+  return `<div class="tile" id="duT"><b>${fd(meanOf(v))}</b><span>avg projected dupes${DU.per ? ' per 10,000 entries' : ''}</span><span class="mm"><i>min ${fd(Math.min(...v))}</i> · <i>max ${fd(Math.max(...v))}</i></span></div>`; }
+/* averages of the pool file's other columns, when the picks fill them */
+function moreTiles(){
+  return [[/^own/i, 'total ownership', '%'], [/^p90$/i, 'P90', ''], [/^uniq/i, 'uniqueness', ''], [/^roi$/i, 'ROI', '%'], [/^top\s*1\s*%/i, 'Top 1%', '%']].map(([re, lab, u])=>{
+    const i = POOL.header.findIndex(x=>re.test(x)); if(i<0) return ''; const v = RES.picks.map(r=>numv(r.raw[i])).filter(x=>!isNaN(x)); if(!v.length) return '';
+    const s = x => (Math.abs(x) < 10 && lab==='Top 1%' ? x.toFixed(2) : x.toFixed(1))+u;
+    return `<div class="tile"><b>${s(meanOf(v))}</b><span>avg ${lab}</span><span class="mm"><i>min ${s(Math.min(...v))}</i> · <i>max ${s(Math.max(...v))}</i></span></div>`; }).join(''); }
+/* One row per contest of the entries file: the averages of the lineups it gets (all contests, whichever picks are shown) */
+function contestAvgs(){
+  const note = !DU.ok ? 'No projected dupes for this pool: they need its Own column and a sport with enough past contests.' : `Projected dupes = other entries expected to hold exactly the same lineup. It's an estimate from ownership and Savant Score rank, fitted on your past contests, so read it as a rough size (often off by up to 2x, a single lineup by more${RES.classic ? '; classic is rougher than showdown' : ''}).${DU.per ? '' : ' Contest size comes from the prize pool in its name.'}`;
+  if(!DU.list.length) return `<div class="tiny muted" style="margin:-4px 0 8px">${note}</div>`;
+  const cs = new Map(); for(const a of DU.list){ const k = String(a.entry.contestId || a.entry.contest); if(!cs.has(k)) cs.set(k, {name: a.entry.contest || k, size: a.size, a: []}); cs.get(k).a.push(a); }
+  const du = DU.ok && DU.sized, row = (c, tot) => { const d = c.a.map(a=>a.dupes).filter(x=>!isNaN(x));
+    return `<td>${esc(c.name)}</td>${du ? `<td class="n"><b>${fd(meanOf(d))}</b></td><td class="n">${d.length ? fd(Math.max(...d)) : '–'}</td>` : ''}<td class="n">${c.a.length}</td><td class="n">${tot ? '' : c.size==null ? '–' : c.size.toLocaleString()}</td><td class="n">${(x=>isNaN(x) ? '–' : x.toFixed(1)+'%')(meanOf(c.a.map(a=>a.pick.own)))}</td><td class="n">${f1(meanOf(c.a.map(a=>a.pick.proj)))}</td>`; };
+  const rows = [...cs.values()].sort((a, b)=>(b.size||0)-(a.size||0) || b.a.length-a.a.length);
+  return `<details class="fold" id="caD" style="margin:0 0 8px"${CA_OPEN ? ' open' : ''}><summary class="small"><b>Averages by contest</b></summary><div class="tw" style="margin-top:6px;max-height:40vh"><table class="ca"><thead><tr><th>Contest</th>${du ? '<th class="n">Avg dupes</th><th class="n">Most</th>' : ''}<th class="n">Lineups</th><th class="n">Est. size</th><th class="n">Avg own</th><th class="n">Avg proj</th></tr></thead><tbody>${rows.map(c=>`<tr>${row(c)}</tr>`).join('')}</tbody>${rows.length > 1 ? `<tfoot><tr>${row({name: 'All contests', a: DU.list}, true)}</tr></tfoot>` : ''}</table></div><div class="tiny muted" style="margin-top:4px">${note}</div></details>`;
+}
 /* Picks table: each lineup's stats from the pool file (salary, projection, ownership, Top 1% ...) next to its players */
 const PK = {k: null, dir: 1, open: false};
 const STAT_COLS = [[/^proj/i,'Proj'],[/^salary$/i,'Salary'],[/^own/i,'Own'],[/^top\s*1\s*%/i,'Top 1%'],[/^top\s*0?\.1\s*%/i,'Top 0.1%'],[/^roi$/i,'ROI'],[/^p90$/i,'P90'],[/^p10$/i,'P10'],[/^uniq/i,'Uniq'],[/^stack$/i,'Stack'],[/^actual$/i,'Actual']];
@@ -602,17 +643,18 @@ function renderPicks(){
   // stat columns the file has and the picks fill (Actual stays hidden until the games are played)
   const cols = []; for(const [re, lab] of STAT_COLS){ const i = H.findIndex(x=>re.test(x)); if(i>=0 && !cols.some(c=>c.i===i) && P.some(r=>String(r.raw[i]==null ? '' : r.raw[i]).trim()!=='')) cols.push({i, lab, pct: P.some(r=>/%/.test(String(r.raw[i]))), txt: P.some(r=>String(r.raw[i]).trim()!=='' && isNaN(numv(r.raw[i])))}); }
   if(!POOL.byFile) cols.unshift({i: -1, lab: 'Score', score: true});
-  const val = (r, c) => c.score ? r.score : c.txt ? String(r.raw[c.i]) : numv(r.raw[c.i]);
-  const show = (r, c) => c.score ? (isNaN(r.score) ? '–' : r.score) : c.lab==='Salary' && !isNaN(numv(r.raw[c.i])) ? numv(r.raw[c.i]).toLocaleString() : esc(String(r.raw[c.i]==null ? '' : r.raw[c.i]).trim() || '–');
-  const fmtAvg = (c, x) => isNaN(x) ? '' : c.lab==='Salary' ? Math.round(x).toLocaleString() : (Math.abs(x)>=100 ? x.toFixed(0) : x.toFixed(Math.abs(x)<10 ? 2 : 1))+(c.pct ? '%' : '');
+  if(DU && RES.picks.some(r=>!isNaN(DU.by.get(r)))) cols.unshift({i: -2, lab: DU.per ? 'Dupes /10k' : 'Dupes', dupe: true});
+  const val = (r, c) => c.dupe ? DU.by.get(r) : c.score ? r.score : c.txt ? String(r.raw[c.i]) : numv(r.raw[c.i]);
+  const show = (r, c) => c.dupe ? fd(DU.by.get(r)) : c.score ? (isNaN(r.score) ? '–' : r.score) : c.lab==='Salary' && !isNaN(numv(r.raw[c.i])) ? numv(r.raw[c.i]).toLocaleString() : esc(String(r.raw[c.i]==null ? '' : r.raw[c.i]).trim() || '–');
+  const fmtAvg = (c, x) => isNaN(x) ? '' : c.dupe ? fd(x) : c.lab==='Salary' ? Math.round(x).toLocaleString() : (Math.abs(x)>=100 ? x.toFixed(0) : x.toFixed(Math.abs(x)<10 ? 2 : 1))+(c.pct ? '%' : '');
   const rows = P.map((r, k)=>({r, k}));
   if(PK.k!=null){ const c = PK.k==='rank' ? null : cols[PK.k]; const g = x => c ? val(x.r, c) : x.r.rank;
     rows.sort((a, b)=>{ const x = g(a), y = g(b); if(typeof x==='string' || typeof y==='string') return String(x).localeCompare(String(y))*PK.dir; const xn = isNaN(x), yn = isNaN(y); return xn!==yn ? (xn ? 1 : -1) : ((x-y)*PK.dir || a.k-b.k); }); }
   const ar = k => PK.k===k ? (PK.dir<0 ? ' ▼' : ' ▲') : '';
   const avg = c => { if(c.txt) return ''; const v = P.map(r=>val(r, c)).filter(x=>!isNaN(x)); return v.length ? fmtAvg(c, v.reduce((a,b)=>a+b,0)/v.length) : ''; };
-  $('pkT').innerHTML = `<div class="tw"><table class="pt"><thead><tr><th class="n">#</th><th class="n srt" data-k="rank">Rank${ar('rank')}</th>${cols.map((c, j)=>`<th class="st srt" data-k="${j}" title="Sort">${esc(c.lab)}${ar(j)}</th>`).join('')}${POOL.slots.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(({r, k})=>`<tr><td class="n">${k+1}</td><td class="n">${r.rank.toLocaleString()}</td>${cols.map(c=>`<td class="st">${show(r, c)}</td>`).join('')}${r.ids.map((id, j)=>`<td class="nw${j===0 && POOL.capIdx===0 ? ' lead' : ''}">${esc(label(id))}</td>`).join('')}</tr>`).join('')}</tbody>${P.length>1 ? `<tfoot><tr><td class="n">Avg</td><td class="n"></td>${cols.map(c=>`<td class="st">${avg(c)}</td>`).join('')}${POOL.slots.map(()=>'<td></td>').join('')}</tr></tfoot>` : ''}</table></div><div class="tiny muted" style="margin-top:4px">Lineup stats straight from the pool file. Tap a header to sort${cols.length ? '; swipe sideways for the players' : ''}.</div>`;
+  $('pkT').innerHTML = `<div class="tw"><table class="pt"><thead><tr><th class="n">#</th><th class="n srt" data-k="rank">Rank${ar('rank')}</th>${cols.map((c, j)=>`<th class="st srt" data-k="${j}" title="Sort">${esc(c.lab)}${ar(j)}</th>`).join('')}${POOL.slots.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(({r, k})=>`<tr><td class="n">${k+1}</td><td class="n">${r.rank.toLocaleString()}</td>${cols.map(c=>`<td class="st">${show(r, c)}</td>`).join('')}${r.ids.map((id, j)=>`<td class="nw${j===0 && POOL.capIdx===0 ? ' lead' : ''}">${esc(label(id))}</td>`).join('')}</tr>`).join('')}</tbody>${P.length>1 ? `<tfoot><tr><td class="n">Avg</td><td class="n"></td>${cols.map(c=>`<td class="st">${avg(c)}</td>`).join('')}${POOL.slots.map(()=>'<td></td>').join('')}</tr></tfoot>` : ''}</table></div><div class="tiny muted" style="margin-top:4px">Lineup stats straight from the pool file${cols.some(c=>c.dupe) ? '; Dupes is this page\'s estimate'+(DU.per ? ' per 10,000 entries' : ' in the contest that lineup goes to') : ''}. Tap a header to sort${cols.length ? '; swipe sideways for the players' : ''}.</div>`;
   $('pkT').querySelectorAll('th[data-k]').forEach(t=>t.onclick = ()=>{ const k = t.dataset.k==='rank' ? 'rank' : Number(t.dataset.k);
-    if(PK.k===k) PK.dir = -PK.dir; else { PK.k = k; PK.dir = k==='rank' || /^Own$/.test((cols[k]||{}).lab||'') ? 1 : -1; } renderPicks(); });
+    if(PK.k===k) PK.dir = -PK.dir; else { PK.k = k; PK.dir = k==='rank' || /^(Own|Dupes.*)$/.test((cols[k]||{}).lab||'') ? 1 : -1; } renderPicks(); });
 }
 function renderExp(){
   if(!RES || !RES.picks.length){ $('expCard').hidden = true; return; }

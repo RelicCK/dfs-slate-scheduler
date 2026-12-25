@@ -336,7 +336,8 @@ function uploadCSV(pool, ent, picks, opt){
     const cur = ent.slots.map((_,j)=>e.cells[H+j]==null ? '' : e.cells[H+j]);
     if(cur.some(c=>String(c).trim()!=='')){ rows.push([...head, ...cur]); kept++; } else blank++;
   });
-  return {csv: DC.toCSV(rows)+'\r\n', filled, kept, blank, left: [...left.values()], toFill: order.length, entries: entries.length};
+  /* assigned: which lineup each filled entry got, {entry, group (index in groups), pick} */
+  return {assigned: entries.map((e,i)=>assigned[i] ? {entry: e, group: gOf[i], pick: assigned[i]} : null).filter(Boolean), csv: DC.toCSV(rows)+'\r\n', filled, kept, blank, left: [...left.values()], toFill: order.length, entries: entries.length};
 }
 
 /* The lineups (player IDs in roster-slot order) already in the entries file for the entries where only(e) is true. */
