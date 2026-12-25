@@ -128,6 +128,12 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
   t('NBA split: main = no player cap + captain share +10, small = x2 + 2 different', ng('main').noPlayerCap && ng('main').cptCap==='share' && ng('main').uniques===1 && !ng('small').noPlayerCap && ng('small').mult===2 && ng('small').uniques===2 && ng('small').cptCap==='same');
   const sp = ng('small').picks, sets = sp.map(r=>new Set(r.ids));
   t('NBA small picks differ by 2+ players', sp.length===30 && sets.every((a, i)=>sets.every((b, j)=>i===j || [...a].filter(x=>b.has(x)).length <= a.size-2)));
+  // Dec 25: when lineups run out, 1 different is allowed before any cap loosens
+  { t('NBA set: small contests drop to 1 different before caps loosen, main rules don\'t', nd.sUniqDrop && so.uniqDrop && !nd.uniqDrop && !S.smallOpt(d).uniqDrop);
+    const o = {...so, minCap: 5, repick: 0}, a = S.pick(bp, null, {...o, n: 60}), s = a.steps, cnt2 = r => { const q = r.picks.map(x=>new Set(x.ids.map(r.key))); let m = 0; q.forEach((x, i)=>q.forEach((y, j)=>{ if(j<i) m = Math.max(m, [...x].filter(k=>y.has(k)).length); })); return m; };
+    t('steps: 2 different, then 1 different at the same caps, then caps loosen', s[0].uniq===2 && s[0].tol===0 && (s.length < 2 || (s[1].uniq===1 && s[1].tol===0)) && s.slice(1).every(x=>x.uniq===1), s);
+    const tight = {...o, n: 60, mult: 1, depth: 100}, on = S.pick(bp, null, tight), off = S.pick(bp, null, {...tight, uniqDrop: false}), z = bp.slots.length;
+    t('off keeps 2 different throughout; on never makes an exact copy or captain swap', cnt2(off) <= z-2 && cnt2(on) <= z-1, [cnt2(on), cnt2(off)]); }
   t('NFL smallOpt unchanged: no player cap, x1.5 mult kept, 1 different', (o=>o.noPlayerCap && o.mult===1.5 && o.uniques===1 && o.repick===0)(S.smallOpt(d))); }
 /* NFL classic (Dec 20): a player rare in the pool (10%) but in every top lineup climbed to the flat cap; pool share x2 on top */
 { const rows = [['QB','RB','WR','TE','DST','Savant Score']]; let sc = 1000;

@@ -60,7 +60,8 @@ const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, dep
      rules above. sizeSplit false = one set of picks for every contest (as before).
      sMult > 0: small contests cap each player at pool share x sMult (+ sTol points) instead of the main rule's player cap;
      sUniq > 0: players different in small contests (0 = same as main); sRepick: small contests' P90 re-pick (0 = off). */
-  sizeSplit: false, sNoPl: false, sCptCap: 'same', sCptTol: 10, sMult: 0, sTol: 0, sUniq: 0, sRepick: 0};
+  sizeSplit: false, sNoPl: false, sCptCap: 'same', sCptTol: 10, sMult: 0, sTol: 0, sUniq: 0, sRepick: 0,
+  uniqDrop: false, sUniqDrop: false}; // when lineups run out, allow 1 player different before any cap loosens (main rules / small contests)
 /* Showdown cap rules per sport ("sets"); a sport not listed uses DEFAULTS. NBA (Dec 17 backtest, 67 NBA showdown slates:
    beat share x1.5 on 39/67 slates with your entries and 37/67 at contest max, holdout passed in both): no player cap,
    each captain capped at his captain pool share +10 points (same min cap and loosening). */
@@ -72,7 +73,9 @@ const DEFAULTS = {tol: 0, mult: 1.5, minCap: 5, uniques: 1, lowFirst: false, dep
    (captains by the same x2 rule on their captain share) + 2 players different + the pool's top 500 re-picked by P90 won
    39 of 70 slates in small contests (+30% vs +4%). Overall it beat the current rule on ROI in both modes but only 35/78
    slates at contest max and lost in large GPPs, so large GPPs and single entry keep no player cap + captain share +10. */
-const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10, sizeSplit: true, sNoPl: false, sMult: 2, sTol: 0, sCptCap: 'same', sUniq: 2, sRepick: 500}, NFL: {sizeSplit: true, sNoPl: true, sCptCap: 'share', sCptTol: 10}};
+/* NBA small contests, Dec 25 (95 slates; person chose): when lineups run out, picks may be just 1 player different (never an
+   exact copy or a captain swap) before any cap loosens; +12% / +11% vs +9% / +3% per slate (your entries / contest max). */
+const SD_SETS = {NBA: {noPlayerCap: true, cptCap: 'share', cptTol: 10, sizeSplit: true, sNoPl: false, sMult: 2, sTol: 0, sCptCap: 'same', sUniq: 2, sRepick: 500, sUniqDrop: true}, NFL: {sizeSplit: true, sNoPl: true, sCptCap: 'share', sCptTol: 10}};
 const sdSet = sport => SD_SETS[String(sport||'').toUpperCase()] ? String(sport).toUpperCase() : '';
 const sdDefaults = sport => Object.assign({}, DEFAULTS, SD_SETS[sdSet(sport)] || {});
 /* Classic rules per sport. NHL (Dec 17 backtest, 7 NHL classic slates, the first classic run where a change passed every
@@ -103,6 +106,10 @@ function schedule(D, classic){
   s.push({x: Infinity, d: 100});
   return s;
 }
+
+/* The same steps, but "players different" goes down to 1 right after the first step, before any cap loosens (u = players
+   different in that step). */
+const dropUniq = steps => [steps[0], ...steps.map(s=>({...s, u: 1}))];
 
 const findScore = h => h.findIndex(x=>/savant\s*score/i.test(x));
 const head = text => (DC.parseCSV(String(text||'').split(/\r?\n/).slice(0,1).join('\n'))[0]||[]).map(x=>String(x).trim());
@@ -203,7 +210,8 @@ function pick(pool, ent, opt){
   const big = bigSlate(o, pool.capIdx!==0);
   if(big){ o.noPlayerCap = false; o.uniques = 1; o.repick = 0; o.clStop = false; }
   const id = PC.identity(pool, ent), key = id.key, shares = poolShares(pool, key);
-  const sorted = walkOrder(pool, o.lowFirst, o.repick), repickUsed = o.repick > 0 && !!pool.hasP90, size = pool.slots.length, maxShared = size - Math.max(0, Math.floor(o.uniques||0));
+  const sorted = walkOrder(pool, o.lowFirst, o.repick), repickUsed = o.repick > 0 && !!pool.hasP90, size = pool.slots.length, uniq0 = Math.max(0, Math.floor(o.uniques||0));
+  let maxShared = size - uniq0;
   const keysOf = new Map(); for(const r of pool.rows) keysOf.set(r.i, [...new Set(r.ids.map(key))]);
   const capKey = r => pool.capIdx===0 ? key(r.ids[0]) : null;
   const plC = new Map(), cpC = new Map(), picks = [], taken = new Set(), sets = [], exact = new Set(), steps = [];
@@ -233,10 +241,12 @@ function pick(pool, ent, opt){
      +5, +10; only then the full depth (default 10%) with +10, +20, +40; the last step (no limit) may go anywhere.
      BUF@GB Dec 13, 44 picks: one 25% depth at tolerance 5 took ranks 1,568 and 2,291 (salary 44,800) before loosening;
      this way max rank 486 with the same biggest overs. 34 saved pools, 44 picks: median max rank 1,267 -> 493. */
-  const sched = (clStop ? [{x: 0, d: 100}] : schedule(D, classic)).map(({x, d})=>({t: base + x, d}));
+  const plain = clStop ? [{x: 0, d: 100}] : schedule(D, classic), uniqDrop = !!o.uniqDrop && !clStop && uniq0 > 1;
+  const sched = (uniqDrop ? dropUniq(plain) : plain).map(({x, d, u})=>({t: base + x, d, u}));
   let tolUsed = base;
-  for(const {t, d} of sched){
+  for(const {t, d, u} of sched){
     if(picks.length >= N) break;
+    if(u) maxShared = Math.max(maxShared, size - u);
     const before = picks.length; tolUsed = t;
     const deep = d >= 100 ? sorted.length : Math.min(sorted.length, Math.max(N, Math.ceil(sorted.length*d/100)));
     for(let q=0; q<deep; q++){ const r = sorted[q];
@@ -253,12 +263,12 @@ function pick(pool, ent, opt){
       for(const k of ks) plC.set(k, (plC.get(k)||0)+1);
       if(c!==null) cpC.set(c, (cpC.get(c)||0)+1);
     }
-    steps.push({tol: t, depth: d, picked: picks.length - before});
+    steps.push({tol: t, depth: d, uniq: u||Math.max(1, uniq0), picked: picks.length - before});
   }
   return {picks, key, how: id.how, shares, steps, tolUsed, short: Math.max(0, N - picks.length), n: N, classic, autoCap, cap, minCap: mc*100, mult,
     base, noPlayerCap: noPl, cptCap: cptShare ? 'share' : 'same', cptTol, uniques: Math.max(1, Math.floor(o.uniques||1)), repick: repickUsed ? Math.floor(o.repick) : 0,
     repickMissed: o.repick > 0 && !pool.hasP90, big, games: Number(o.games)||0, bigGames: Number(o.bigGames)||5, bigMult: Number(o.bigMult)||0,
-    clShare: clSh, clTol, clHard, clPer, clMult, clStop};
+    uniqDrop, clShare: clSh, clTol, clHard, clPer, clMult, clStop};
 }
 
 /* Cap in % of the picks for a player (or captain) with this pool share (0..1), at the last tolerance the walk used
@@ -289,7 +299,7 @@ function exposure(pool, ent, res){
 }
 
 /* Rules for small contests under the size split: the main rules with the small player / captain cap settings. */
-function smallOpt(o){ const s = {noPlayerCap: !!o.sNoPl, cptCap: o.sCptCap==='share' ? 'share' : 'same', cptTol: Math.max(0, Number(o.sCptTol)||0), repick: Math.max(0, Math.floor(Number(o.sRepick)||0))};
+function smallOpt(o){ const s = {noPlayerCap: !!o.sNoPl, cptCap: o.sCptCap==='share' ? 'share' : 'same', cptTol: Math.max(0, Number(o.sCptTol)||0), repick: Math.max(0, Math.floor(Number(o.sRepick)||0)), uniqDrop: !!o.sUniqDrop};
   if(Number(o.sMult) > 0){ s.mult = Number(o.sMult); s.tol = Math.max(0, Number(o.sTol)||0); } // own player cap: pool share x sMult
   if(Number(o.sUniq) > 0) s.uniques = Math.floor(Number(o.sUniq));
   return Object.assign({}, o, s); }
@@ -358,6 +368,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {poolOwn, dupeRate, schedule, CLASSIC_DIG, bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
+const api = {dropUniq, poolOwn, dupeRate, schedule, CLASSIC_DIG, bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
