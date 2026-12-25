@@ -152,4 +152,17 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
   const up = P.uploadCSV(kp, ent, r.picks);
   t('upload: smallest contest filled first, the shortfall is named per contest', up.filled===11 && up.toFill===20 && JSON.stringify(up.left)==='[{"contestId":"B","contest":"Big","n":9,"of":16}]' && up.csv.trim().split(/\r?\n/).length===12, up.left);
   t('NHL classic: same rule on 5+ games', (()=>{ const a = S.pick(kp, null, {...S.clDefaults('NHL'), n:8, games:3}), b = S.pick(kp, null, {...S.clDefaults('NHL'), n:8, games:12}); return !b.big && b.cap===50 && a.picks.map(x=>x.i).join()===b.picks.map(x=>x.i).join(); })()); }
+// projected dupes: ownership recovered from the lineups' summed Own, then the fitted estimate
+{ const own = k => 5 + (k*7)%40, cw = k => 100*(k+1)/78, rows = [['CPT','FLEX','FLEX','FLEX','FLEX','FLEX','Proj','Own','Savant Score']]; let q = 7; const rnd = m => (q = (q*48271) % 2147483647) % m;
+  for(let i=0;i<600;i++){ const p = []; while(p.length<6){ const x = rnd(12); if(!p.includes(x)) p.push(x); } rows.push([String(p[0]+101), ...p.slice(1).map(x=>String(x+1)), '80', (cw(p[0])+p.slice(1).reduce((a,x)=>a+own(x), 0)).toFixed(1)+'%', String(1000-i)]); }
+  const dp = S.parsePool(csv(rows)), key = P.identity(dp, null).key, w = S.poolOwn(dp, key);
+  t('pool ownership per player recovered from summed Own', [...Array(12).keys()].every(k=>Math.abs(w('id:'+(k+1), false)-own(k)) < 0.2 && Math.abs(w('id:'+(k+1), true)-cw(k)) < 0.2), [w('id:1', false), own(0), w('id:1', true), cw(0)]);
+  const f = S.dupeRate(dp, key, 'NBA'), r0 = dp.rows[0], b = [-2.6763, 0.595], lp = Math.log10(cw(Number(r0.ids[0])-101)/100) + r0.ids.slice(1).reduce((a,id)=>a+Math.log10(own(Number(id)-1)/100), 0);
+  t('dupe rate of the top lineup follows the fit', Math.abs(Math.log(f(r0)) - (b[0]+b[1]*lp)) < 0.02, [f(r0), Math.exp(b[0]+b[1]*lp)]);
+  t('same lineup ranked lower gets fewer projected dupes', f({...r0, i: 500}) < f(r0)/3);
+  t('no estimate: too few lineups, no Own column, or a classic sport without a fit', S.poolOwn({...dp, rows: dp.rows.slice(0, 10)}, key)===null && S.dupeRate(S.parsePool(csv(rows.map(r=>r.filter((_, j)=>j!==7)))), key, 'NBA')===null && S.dupeRate({...dp, capIdx: -1}, key, 'CFB')===null);
+  const ent = {site:'DK', head:['Entry ID','Contest Name','Contest ID','Entry Fee'], slots: dp.slots, entries: ['B','B','A'].map((c, i)=>({id: String(i), contestId: c, contest: c, cells: [String(i), c, c, '1']}))};
+  const a = P.uploadCSV(dp, ent, dp.rows.slice(0, 2)).assigned;
+  t('upload says which lineup each entry got', a.length===2 && a.find(x=>x.entry.contestId==='A').pick===dp.rows[0] && a.find(x=>x.entry.id==='0').pick===dp.rows[1]);
+}
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

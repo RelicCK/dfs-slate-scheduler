@@ -28,6 +28,10 @@ Post-contest duplication and strategy analytics (the former DFS Dupe Checker), l
 
 Everything runs in the browser; uploaded files and history stay on the device unless you export a backup or turn on sync (which writes only to your own private repo).
 
+## Projected dupes (Savant Score Picker)
+
+`ss-score.html` shows the average projected dupes of your picks (other entries expected to hold exactly the same lineup), plus averages per contest and a Dupes column in the picks table. `SsScoreCore.dupeRate` works out each player's ownership from the pool's summed Own column and combines it with the lineup's Savant Score rank; the coefficients (`DUPE_FIT`) were fitted on saved pools and contest standings, because ownership alone came out several times too low for top-ranked lineups. Contest size is estimated from the prize pool in the contest name; without an entries file the number is per 10,000 entries. There is no estimate for classic sports other than NBA, NFL and NHL.
+
 ## Lineup Picker (`picker.html`)
 
 Picks your lineups from a Sim Savant lineup pool with the rules the backtests settled on, and writes a DraftKings upload file.
