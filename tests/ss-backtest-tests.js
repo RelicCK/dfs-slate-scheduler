@@ -25,6 +25,10 @@ const cnt = (res, p) => res.picks.filter(r=>r.ids.map(key).includes(p)).length;
   const share = (r, k) => { const s = r.picks.map(x=>new Set(x.ids.map(key))); let m = 0; for(let i=0;i<s.length;i++) for(let j=0;j<i;j++){ let n = 0; for(const x of s[i]) if(s[j].has(x)) n++; m = Math.max(m, n); } return m; };
   const u2 = V.pick(SP, {...C0, cap:'hard 20', uniques:2, dig:'dig 5'}, 150), u1 = V.pick(SP, {...C0, cap:'hard 20', uniques:2, dig:'diff 5'}, 150);
   t('"diff" lets go of players different, other plans keep it', share(u2) <= 4 && share(u1)===5, [share(u2), share(u1)]);
+  { V.setSport('NBA', 'showdown'); const sm = V.smallRule(V.CURRENT), x = {...sm, order:'savant'}; // Dec 25: small contests drop to 1 different before caps loosen
+    t('NBA current = small contests 2 different, 1 before caps loosen; same picks as the page', sm.uf && sm.uniques===2 && [20, 60, 150].every(n=>ids(V.pick(SP, sm, n))===S.pick(pool, null, {...S.smallOpt(S.sdDefaults('NBA')), n}).picks.map(r=>r.i).join()));
+    const {uf, ...old} = x; t('it is the "diff 10" plan on the old rule, and "keep 10" gives the old rule back', ids(V.pick(SP, x, 150))===ids(V.pick(SP, {...old, dig:'diff 10'}, 150)) && ids(V.pick(SP, {...x, dig:'keep 10'}, 150))===ids(V.pick(SP, old, 150)) && V.digPlans('showdown').includes('keep 10') && !V.digPlans('showdown').some(p=>/^diff/.test(p)));
+    V.setSport('NFL', 'showdown'); t('NFL showdown keeps its rule', !V.CURRENT.uf); V.setSport(''); }
   t('bad plan = no plan', V.digSteps('bogus', false)===null && ids(V.pick(SP, {...C0, uniques:2, dig:'bogus'}, 60))===ids(cur));
   V.setSport('NBA', 'classic'); t('NBA classic never loosens: its plans include the usual steps, not its own', V.digPlans('classic').includes('dig 25') && !V.digPlans('classic').includes('stop 100'));
   V.setSport('', 'showdown'); t('showdown plans leave out the page\'s own', !V.digPlans('showdown').includes('loosen 10') && V.digPlans('showdown').includes('dig 100')); V.setSport(''); }
@@ -141,10 +145,11 @@ for(const n of [5, 20, 60, 150]){
   const a = S.pick(pool, null, {...S.sdDefaults('NBA'), n}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, n).picks.map(r=>r.i).join(), c = V.pick(SP, {...V.CURRENT, cap:'none', cpt:'share+10'}, n).picks.map(r=>r.i).join();
   t('NBA: current rule = the page\'s NBA picks = none + captain share +10, '+n+' lineups', a===b && b===c);
 }
-const one = o => { const r = {...V.CURRENT, ...o}; delete r.split; return r; }; // the same rule in every contest (no size split)
-t('NBA: head-to-head = large-contest rule everywhere + H2H_NBA; text names the NBA rule', same(base(), [one({}), ...V.H2H_NBA]) && V.H2H_NBA.map(r=>[r.cap,r.cpt,r.uniques,r.order].join('|')).join()==='share*1.5|same|1|savant,share*2|same|2|p90 500,share*1.5|same|1|p90 500'
-  && V.ruleId(base()[2])===V.ruleId(one({cap:'share*2', uniques:2, order:'p90 500'})) && /share x2/.test(V.h2hLabel()) && /no player cap, each captain's captain share \+10 \(NBA large-contest rule\)/.test(V.capText('current', 'showdown')), V.capText('current','showdown'));
-{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + all head-to-head rules', G.length===6 && G.some(g=>V.ruleId(g)===V.ruleId(one({}))) && G.some(g=>g.cap==='share*1.5' && g.order==='p90 500') && G.some(g=>g.cap==='share*1.5') && G.some(g=>g.cap==='share*2' && g.uniques===2 && g.order==='p90 500'), G.map(V.ruleId)); }
+const one = o => { const r = {...V.CURRENT, ...o}; delete r.split; delete r.uf; return r; }; // the same rule in every contest (no size split)
+const before = () => { const r = {...V.CURRENT}; delete r.uf; return r; }; // NBA before Dec 25: small contests always 2 different
+t('NBA: head-to-head = large-contest rule everywhere + H2H_NBA; text names the NBA rule', same(base(), [one({}), before(), ...V.H2H_NBA]) && V.H2H_NBA.map(r=>[r.cap,r.cpt,r.uniques,r.order].join('|')).join()==='share*1.5|same|1|savant,share*2|same|2|p90 500,share*1.5|same|1|p90 500'
+  && V.ruleId(base()[3])===V.ruleId(one({cap:'share*2', uniques:2, order:'p90 500'})) && /share x2/.test(V.h2hLabel()) && /no player cap, each captain's captain share \+10 \(NBA large-contest rule\)/.test(V.capText('current', 'showdown')), V.capText('current','showdown'));
+{ const G = V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off'}), 'showdown'); t('NBA grid has current + all head-to-head rules', G.length===7 && G.some(g=>V.ruleId(g)===V.ruleId(before())) && G.some(g=>V.ruleId(g)===V.ruleId(one({}))) && G.some(g=>g.cap==='share*1.5' && g.order==='p90 500') && G.some(g=>g.cap==='share*1.5') && G.some(g=>g.cap==='share*2' && g.uniques===2 && g.order==='p90 500'), G.map(V.ruleId)); }
 V.setSport('NHL'); t('other sports: current text = share x1.5', /pool share x1.5 \(current\)/.test(V.capText('current', 'showdown')) && same(base(), V.H2H));
 { const a = S.pick(pool, null, {n:40}).picks.map(r=>r.i).join(), b = V.pick(SP, V.CURRENT, 40).picks.map(r=>r.i).join(); t('other sports: current still = x1.5 page picks', a===b); }
 // NFL showdown (Dec 17): head-to-head = current x1.5 vs per-player pool share +10 / +20 (captain cap as current)
@@ -314,7 +319,7 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
     t(sp+' split: a changed part changes in small contests too, the rest stays', u3.uniques===3 && u3.cap===cur.cap && u3.cpt===cur.cpt && u3.order===cur.order && V.smallRule(one({}))===null, u3);
     t(sp+' split: text names both parts, one-rule text says every contest', /^small contests: .*; large GPP \+ single entry: /.test(V.ruleText(V.CURRENT, 'showdown')) && !/every contest/.test(V.ruleText(V.CURRENT, 'showdown')) && /in every contest$/.test(V.ruleText(one({}), 'showdown')), V.ruleText(V.CURRENT, 'showdown'));
     const O = V.oneAtATime({cands: V.grid(V.parseLists({cap:'current, hard 40', cpt:'same', uniques:'1, 2', depth:'10', pair:'off', chalk:'off'}), 'showdown').map(rule=>({rule, agg: new Map()})), cur: null});
-    t(sp+' split: one change at a time = current, one rule everywhere, hard 40, 2 different', O.map(o=>o.knob).sort().join()===',cap,split,uniques', O.map(o=>o.knob));
+    t(sp+' split: one change at a time = current, one rule everywhere, hard 40, 2 different', O.map(o=>o.knob).sort().join()===(sp==='NBA' ? ',cap,split,uf,uniques' : ',cap,split,uniques'), O.map(o=>o.knob));
     // all-sports run: the slate plays its own sport's split
     V.setSport('ALL', 'showdown'); const A = given(it, V.CURRENT).got; t(sp+' split: all-sports current = the same picks', recs.every(c=>A[c.id].join()===got[c.id].join())); }
   V.setSport('ALL', 'showdown'); t('all sports split: text', V.ruleText(V.CURRENT, 'showdown')==="each sport's own current showdown rule (NBA, NFL: split by contest size)" && /hard 40% \(NBA, NFL: still split by contest size\)$/.test(V.ruleText({...V.CURRENT, cap:'hard 40'}, 'showdown')), V.ruleText(V.CURRENT, 'showdown'));
