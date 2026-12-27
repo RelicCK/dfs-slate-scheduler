@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooting · DFS</title>
+<style>
+/* same tokens and controls as the other pages */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--amber:#f5a524;--good:#2e8540;--bad:#c4320a}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--good:#6fd08c;--bad:#ff8a65}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:14px 16px 60px}
+h3{font-size:15px;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px;min-width:0}
+.hdr{position:sticky;top:0;z-index:20;background:var(--bg);margin:-14px -16px 12px;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.apptabs{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--card);flex:none}
+.apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
+.apptabs a:hover{color:var(--ink)}
+.apptabs a.on{background:var(--accent);color:#fff}
+@media (max-width:600px){.top{flex-wrap:wrap;row-gap:6px}.apptabs{display:flex;flex-wrap:wrap;flex:1 0 100%;box-sizing:border-box}.apptabs a{display:flex;flex:1 1 auto;align-items:center;justify-content:center;min-height:44px;padding:0 4px;font-size:16px}}
+@media (max-width:385px){.apptabs a{font-size:15px}}
+@media (max-width:350px){.apptabs a{font-size:13px;padding:0 2px}}
+@media (min-width:1000px){main{max-width:none;padding:14px 24px 60px}.hdr{margin:-14px -24px 12px;padding:12px 24px 8px}main>:not(.hdr){max-width:1100px}}
+.apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
+.apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+@keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
+@media (prefers-reduced-motion:reduce){.apptabs a.due{animation:none;background:color-mix(in srgb,var(--warn) 22%,transparent)}}
+.statusline{margin:4px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;cursor:pointer;line-height:1.3}
+button.sm{padding:4px 9px;font-size:13px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+select{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted)}.small{font-size:13px}.tiny{font-size:12px}.warn{color:var(--warn)}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:99px;color:#fff;vertical-align:1px}
+.pill.DK{background:var(--dk)}.pill.FD{background:var(--fd)}
+.bar1{justify-content:space-between;margin-bottom:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:36px;padding:6px 12px;border-radius:99px;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 11px;min-width:0}
+.tile b{display:block;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile span{font-size:12px;color:var(--muted)}
+@media (max-width:480px){.tiles{gap:6px}.tile{padding:7px 8px}.tile b{font-size:17px}}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+@media (max-width:700px){.two{grid-template-columns:minmax(0,1fr);gap:0}}
+.two .card h3 span{font-weight:400}
+.sec{font-size:12.5px;font-weight:600;color:var(--muted);margin:12px 0 2px}
+/* one player: name, share bar with the field's mark, money */
+.pr{display:grid;grid-template-columns:minmax(0,1fr) minmax(70px,28%) 74px;gap:10px;align-items:center;width:100%;min-height:44px;padding:5px 0;border:none;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left}
+.pr:hover{background:var(--soft)}
+.pr .nm b{display:block;font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr .nm span{display:block;font-size:12px;line-height:1.3;color:var(--muted)}
+.pr .sh{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pr .sh b{color:var(--ink);font-size:13px}
+.track{position:relative;height:8px;border-radius:4px;background:var(--soft);margin-top:3px}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--accent)}
+.track u{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;background:var(--ink);border-radius:2px;box-shadow:0 0 0 1px var(--card)}
+.pr .mo{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;white-space:nowrap}
+.pr .mo span{display:block;font-size:11.5px;font-weight:400;color:var(--muted)}
+.det{font-size:12.5px;padding:2px 0 8px 10px;border-left:3px solid var(--accent);margin:0 0 6px}
+.det div{padding:2px 0}
+.gh{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.gh h3{font-size:16px}
+.st{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.st.live{color:var(--good);font-weight:700}
+.lean{display:flex;height:10px;gap:2px;margin:8px 0 3px}
+.lean i{border-radius:3px;background:var(--accent);min-width:2px}.lean i+i{background:var(--muted)}
+.leant{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.key{display:inline-flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.key i{display:inline-block;vertical-align:middle;margin-right:4px}
+.key .a{width:16px;height:8px;border-radius:4px;background:var(--accent)}.key .b{width:3px;height:13px;border-radius:2px;background:var(--ink)}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:12px;text-align:center;font-size:14px;color:var(--muted);width:100%;background:none}
+body.over .drop{border-color:var(--accent);color:var(--accent)}
+.fl{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px}
+.fl div{min-width:0}
+details>summary{cursor:pointer;font-size:14px;font-weight:600;min-height:28px;align-content:center}
+.empty{padding:14px 4px;color:var(--muted);font-size:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body data-rooting="1">
+<main>
+  <header class="hdr">
+    <div class="top">
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="ss-score.html">Picker</a><a href="rooting.html" class="on" aria-current="page">Rooting</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="analytics.html">Dupe Checker</a></nav>
+<script>/* Bankroll tab pulses until yesterday's balances are entered */
+function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
+  document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
+markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
+    </div>
+    <div class="small muted statusline">Who to root for, from the final files you downloaded from the Picker.</div>
+  </header>
+  <div class="row bar1" id="ctl" hidden>
+    <div class="chips" id="days" role="group" aria-label="Day"></div>
+    <div class="row"><div class="chips" id="sports" role="group" aria-label="Sport"></div>
+    <select id="by" aria-label="Order players by"><option value="net">Order: most above the field</option><option value="money">Order: most money riding</option></select></div>
+  </div>
+  <div id="out"></div>
+  <section class="card">
+    <details id="files"><summary id="fSum">Files</summary><div id="fList"></div></details>
+    <button type="button" class="drop" id="drop" style="margin-top:8px">+ Add upload files yourself (or lineups you changed on DraftKings / FanDuel). Tap or drop.</button>
+    <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
+    <div class="small" id="msg" role="status" style="margin-top:6px"></div>
+    <div class="tiny muted" id="sync" style="margin-top:6px"></div>
+  </section>
+</main>
+<script src="js/dupe-core.js?v=26"></script>
+<script src="js/sabersim-core.js?v=7"></script>
+<script src="js/picker-core.js?v=39"></script>
+<script src="js/ledger.js?v=35"></script>
+<script src="js/entry-sync.js?v=4"></script>
+<script src="js/settings-sync.js?v=2"></script>
+<script src="js/rooting.js?v=1"></script>
+<script>
+const $ = id => document.getElementById(id), RT = window.Rooting;
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const usd = v => (v < 0 ? '−' : '')+'$'+Math.abs(v).toLocaleString('en-US', {maximumFractionDigits: Math.abs(v) < 10 && v%1 ? 2 : 0}), pc = v => Math.round(v)+'%';
+const at = (ms, o) => new Date(ms).toLocaleString('en-US', {timeZone: 'America/New_York', ...o});
+const time = ms => at(ms, {hour: 'numeric', minute: '2-digit'}), today = () => RT.etDay(Date.now());
+const dayName = d => d===today() ? 'Today' : new Date(d+'T12:00Z').toLocaleDateString('en-US', {timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric'});
+let STORE = {recs: [], gone: {}}, DAY = null, SPORT = '', GAMES = 0, OPEN = new Set(), MORE = new Set(), loaded = false;
+try{ $('by').value = localStorage.getItem('rootBy')==='money' ? 'money' : 'net'; }catch(e){}
+
+/* ---------- live scores: ESPN's public scoreboard, the same one Slate Locks takes start times from ---------- */
+const ESPN = {NFL:'football/nfl', NBA:'basketball/nba', NHL:'hockey/nhl', MLB:'baseball/mlb', WNBA:'basketball/wnba', CFB:'football/college-football?groups=80', CBB:'basketball/mens-college-basketball?groups=50', UFL:'football/ufl', CFL:'football/cfl'};
+const SB = new Map(); let scoreErr = false; // 'NFL|2026-12-27' -> {at, list: [{sport, g, ms, state, txt, score}]}
+const nextDay = (d, n) => new Date(Date.parse(d+'T12:00Z') + n*86400e3).toISOString().slice(0, 10);
+async function fetchDay(sport, day){
+  const [league, extra] = ESPN[sport].split('?');
+  const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${league}/scoreboard?${extra ? extra+'&' : ''}dates=${day.replace(/-/g, '')}&limit=500`); if(!r.ok) throw new Error('ESPN '+r.status);
+  const list = ((await r.json()).events||[]).map(e=>{ const c = (e.competitions||[])[0]||{}, s = c.status || e.status || {}, ty = s.type||{}, side = h => (c.competitors||[]).find(x=>x.homeAway===h)||{}, a = side('away'), h = side('home');
+    return {sport, g: ((a.team||{}).abbreviation||'')+'@'+((h.team||{}).abbreviation||''), ms: Date.parse(c.date||e.date)||0, state: ty.state||'', txt: ty.shortDetail||'', score: [a.score, h.score]}; });
+  SB.set(sport+'|'+day, {at: Date.now(), list});
+}
+const espnGames = () => [...SB.values()].flatMap(x=>x.list);
+async function scores(){
+  const want = new Set(), now = Date.now();
+  for(const r of STORE.recs){ if(!ESPN[r.sport]) continue;
+    for(const g of r.games){ if(g.ms) want.add(r.sport+'|'+RT.etDay(g.ms)); else for(let i=0; i<(/NFL|CFB/.test(r.sport) ? 7 : 2); i++) want.add(r.sport+'|'+nextDay(r.date, i)); } }
+  const due = [...want].filter(k=>{ const x = SB.get(k); return !x || (now - x.at > 50e3 && x.list.some(g=>g.state!=='post' && g.ms < now + 15*60e3)) || now - x.at > 30*60e3; });
+  if(!due.length) return;
+  const got = await Promise.allSettled(due.map(k=>fetchDay(...k.split('|')))); scoreErr = got.some(x=>x.status==='rejected'); render();
+}
+const liveOf = g => espnGames().find(x=>x.sport===g.sport && RT.gameKey(x.g)===g.g && (!g.ms || Math.abs(x.ms-g.ms) < 18*3600e3));
+const isOver = g => { const l = liveOf(g); return l && l.state ? l.state==='post' : !!g.ms && Date.now() > g.ms + 5*3600e3; };
+function stateText(g){ const l = liveOf(g);
+  if(l && l.state==='in') return `<span class="st live">● ${esc(l.score[0])}-${esc(l.score[1])} · ${esc(l.txt)}</span>`;
+  if(l && l.state==='post') return `<span class="st">${esc(l.score[0])}-${esc(l.score[1])} · ${esc(l.txt||'Final')}</span>`;
+  return `<span class="st">${g.ms ? time(g.ms)+' ET' : 'time unknown'}</span>`; }
+
+/* ---------- the board ---------- */
+const pid = p => p.sport+'|'+p.team+'|'+p.name;
+function playerRow(p, g, where){
+  const id = where+'|'+pid(p), open = OPEN.has(id), net = $('by').value==='net' && p.net!=null, sub = [p.team, p.pos, where==='top' && g && GAMES > 1 ? g.g+(isOver(g) ? '' : liveOf(g) && liveOf(g).state==='in' ? ' live' : g.ms ? ' '+time(g.ms) : '') : '', p.cpt ? 'captain '+p.cpt+'×' : ''].filter(Boolean).join(' · ');
+  let h = `<button type="button" class="pr" data-p="${esc(id)}" aria-expanded="${open}"><span class="nm"><b>${esc(p.name)}</b><span>${esc(sub)}</span></span>
+    <span class="sh"><b>${pc(p.share)}</b>${p.field!=null ? ' vs '+pc(p.field) : ''}<span class="track" style="display:block"><i style="width:${Math.min(100, p.share).toFixed(1)}%"></i>${p.field!=null ? `<u style="left:${Math.min(100, p.field).toFixed(1)}%"></u>` : ''}</span></span>
+    <span class="mo">${net ? (p.net > 0 ? '+' : '')+usd(Math.abs(p.net) < 1 ? p.net : Math.round(p.net)) : usd(p.money)}<span>${net ? usd(p.money)+' riding' : p.n+' of '+p.of}</span></span></button>`;
+  if(open) h += `<div class="det">${p.by.map(b=>{ const r = b.rec, other = b.name && b.name!==p.name && p.pos!=='DST' ? ` (listed as ${esc(b.name)})` : '';
+    return `<div><span class="pill ${r.site}">${r.site}</span> ${esc(RT.label(r))}${other}: <b>${b.n} of ${b.of}</b> lineups${r.sd && b.n ? `, ${b.cpt} at ${r.site==='DK' ? 'captain' : 'MVP'}` : ''}, ${pc(b.share)} of the money there, field ${b.field==null ? 'unknown' : '~'+pc(b.field)}</div>`; }).join('')}</div>`;
+  return h; }
+const list = (ps, n, key, gOf, where) => { const all = MORE.has(key), left = ps.length - n;
+  return ps.slice(0, all ? 1e9 : n).map(p=>playerRow(p, gOf(p), where)).join('') + (left > 0 ? `<button type="button" class="sm" data-more="${esc(key)}" style="margin-top:8px">${all ? 'Show fewer' : 'Show '+left+' more'}</button>` : ''); };
+const keyHtml = '<span class="key"><span><i class="a"></i>your money</span><span><i class="b"></i>projected field</span></span>';
+function render(){
+  const recs = STORE.recs, out = $('out'); files();
+  $('ctl').hidden = !recs.length;
+  if(!recs.length){ out.innerHTML = loaded ? `<section class="card"><h3>Nothing here yet</h3><p class="small" style="margin:6px 0 0">Download an upload file from the <a href="ss-score.html" style="color:var(--accent)">Picker</a> and its players show up here by themselves. Already downloaded today's files? Open the Picker and tap each slate marked "✓ downloaded", or add the files below.</p></section>` : '<div class="empty">Loading…</div>'; return; }
+  const full = RT.board(recs, espnGames()), days = [...new Set(full.games.map(g=>g.day))].sort();
+  if(!DAY || (DAY!=='all' && !days.includes(DAY))) DAY = days.includes(today()) ? today() : (full.games.find(g=>!isOver(g)) || {day: days[days.length-1]}).day || 'all';
+  const inDay = g => DAY==='all' || g.day===DAY, sports = [...new Set(full.games.filter(inDay).map(g=>g.sport))].sort(); if(!sports.includes(SPORT)) SPORT = '';
+  const chip = (k, v, on, t) => `<button type="button" data-${k}="${esc(v)}" aria-pressed="${on}">${esc(t)}</button>`;
+  $('days').innerHTML = days.length > 1 ? days.map(d=>chip('day', d, d===DAY, dayName(d))).join('')+chip('day', 'all', DAY==='all', 'All') : `<b>${esc(dayName(days[0] || today()))}</b>`;
+  $('sports').innerHTML = sports.length > 1 ? chip('sport', '', !SPORT, 'All sports')+sports.map(s=>chip('sport', s, s===SPORT, s||'Other')).join('') : '';
+  const games = full.games.filter(g=>inDay(g) && (!SPORT || g.sport===SPORT)), ids = new Set(games.map(g=>g.id)), byId = new Map(games.map(g=>[g.id, g])), gOf = p => byId.get(p.game);
+  GAMES = games.length;
+  const shown = recs.filter(r=>RT.board([r], espnGames()).games.some(g=>ids.has(g.id))||(!r.games.length && (!SPORT || r.sport===SPORT))), tot = RT.board(shown, espnGames());
+  /* players without a game (golf, MMA, F1 files) are kept when every sport and day they belong to is on screen */
+  const loose = full.players.filter(p=>!p.game && (!SPORT || p.sport===SPORT) && p.by.some(b=>shown.includes(b.rec))), here = full.players.filter(p=>ids.has(p.game)).concat(loose), up = here.filter(p=>!gOf(p) || !isOver(gOf(p)));
+  const by = $('by').value, top = RT.rootFor(up, by), bad = RT.rootAgainst(up), left = games.filter(g=>!isOver(g)).length, blind = tot.noOwn;
+  let h = `<div class="tiles"><div class="tile"><b>${usd(tot.money)}</b><span>in play</span></div><div class="tile"><b>${tot.entries.toLocaleString()}</b><span>entries</span></div><div class="tile"><b>${shown.length}</b><span>slate${shown.length===1 ? '' : 's'}</span></div><div class="tile"><b>${left} of ${games.length}</b><span>games left</span></div></div>`;
+  if(up.length) h += `<div class="two"><section class="card"><h3>Root for</h3>${keyHtml}${list(top, 10, 'top', gOf, 'top') || '<div class="empty">Nobody stands out.</div>'}</section>
+    <section class="card"><h3>Root against <span class="small muted">popular, and you're light</span></h3>${bad.length ? keyHtml+list(bad, 10, 'bad', gOf, 'top') : `<div class="empty">${blind.length===shown.length ? 'Needs projected ownership, which comes with files downloaded from the Picker.' : 'No popular player you\'re at least 8 points under the field on.'}</div>`}</section></div>`;
+  else h += '<section class="card"><h3>All games are final</h3></section>';
+  if(blind.length) h += `<div class="small muted" style="margin:-4px 2px 14px">No projected ownership for ${blind.map(r=>r.site+' '+(r.sport||'')+' '+RT.label(r)).map(esc).join(', ')}, so players there are counted in the money but not compared with the field.</div>`;
+  const card = g => { const ps = g.players.filter(p=>p.n), sorted = RT.rootFor(ps, by).concat(by==='net' ? ps.filter(p=>p.net!=null && p.net <= 0).sort((a, b)=>b.money-a.money) : []), ag = RT.rootAgainst(g.players), T = g.g.split('@'), w = T.map(t=>g.teams[t]||0), s = w[0]+w[1];
+    return `<section class="card"><div class="gh"><h3>${esc(g.g.replace('@', ' @ '))} <span class="small muted" style="font-weight:400">${esc(g.sport)}${DAY==='all' ? ' · '+esc(dayName(g.day)) : ''}</span></h3>${stateText(g)}</div>
+      ${s && T.length===2 ? `<div class="lean" role="img" aria-label="Your player money: ${esc(T[0])} ${pc(w[0]/s*100)}, ${esc(T[1])} ${pc(w[1]/s*100)}"><i style="flex:${w[0]}"></i><i style="flex:${w[1]}"></i></div><div class="leant"><span>${esc(T[0])} ${pc(w[0]/s*100)} of your player money</span><span>${pc(w[1]/s*100)} ${esc(T[1])}</span></div>` : ''}
+      ${sorted.length ? '<div class="sec">Your players</div>'+list(sorted, 6, 'g'+g.id, ()=>g, 'g') : '<div class="empty">None of your lineups use this game.</div>'}
+      ${ag.length ? '<div class="sec">Root against</div>'+list(ag, 3, 'a'+g.id, ()=>g, 'a') : ''}</section>`; };
+  const on = games.filter(g=>!isOver(g)), over = games.filter(isOver);
+  if(on.length) h += '<div class="two" style="align-items:start">'+on.map(card).join('')+'</div>';
+  if(over.length) h += `<details id="overD"${MORE.has('over') ? ' open' : ''} style="margin-bottom:14px"><summary>Finished games (${over.length})</summary><div class="two" style="align-items:start;margin-top:8px">${over.map(card).join('')}</div></details>`;
+  if(scoreErr) h += '<div class="tiny muted" style="margin:0 2px 12px">Live scores can\'t be loaded right now.</div>';
+  const keep = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.p : null; out.innerHTML = h;
+  if(keep){ const b = [...out.querySelectorAll('[data-p]')].find(x=>x.dataset.p===keep); if(b) b.focus({preventScroll: true}); }
+  if($('overD')) $('overD').ontoggle = ()=>{ $('overD').open ? MORE.add('over') : MORE.delete('over'); };
+}
+function files(){
+  $('fSum').textContent = `Files used (${STORE.recs.length})`;
+  $('fList').innerHTML = STORE.recs.map((r, i)=>`<div class="fl"><div><span class="pill ${r.site}">${r.site}</span> ${esc((r.sport||'')+' '+RT.label(r))} <span class="muted">· ${esc(dayName(r.date))} · ${r.en.length} entr${r.en.length===1 ? 'y' : 'ies'} · saved ${esc(at(r.at, {weekday: 'short', hour: 'numeric', minute: '2-digit'}))}</span></div><button type="button" class="sm" data-rm="${i}" aria-label="Remove ${esc(RT.label(r))}">Remove</button></div>`).join('');
+}
+const toggle = (s, k) => { s.has(k) ? s.delete(k) : s.add(k); render(); };
+$('out').onclick = e=>{ const p = e.target.closest('[data-p]'), m = e.target.closest('[data-more]'); if(p) toggle(OPEN, p.dataset.p); else if(m) toggle(MORE, m.dataset.more); };
+$('days').onclick = e=>{ const b = e.target.closest('[data-day]'); if(b){ DAY = b.dataset.day; render(); } };
+$('sports').onclick = e=>{ const b = e.target.closest('[data-sport]'); if(b){ SPORT = b.dataset.sport; render(); } };
+$('by').onchange = ()=>{ try{ localStorage.setItem('rootBy', $('by').value); }catch(e){} render(); };
+$('fList').onclick = async e=>{ const b = e.target.closest('[data-rm]'); if(!b) return; b.disabled = true; await RT.remove(STORE.recs[b.dataset.rm].key); reload(); };
+
+/* ---------- files added by hand: names come from the file itself, else from the slate's entries file (here or synced) ---------- */
+async function entriesFor(ids){
+  const fits = f => { try{ const l = RT.playerList(f.text); return ids.every(id=>l.has(id)); }catch(e){ return false; } }, newest = a => a.slice().sort((x, y)=>(y.at||0)-(x.at||0)).find(fits);
+  let saved = []; try{ saved = JSON.parse(localStorage.getItem('entryFiles')||'[]'); }catch(e){}
+  let f = newest(saved) || newest(await EntrySync.localFiles()); if(!f && EntrySync.configured()) try{ f = newest(await EntrySync.remoteFiles([])); }catch(e){}
+  return f; }
+async function add(fs){
+  const out = []; $('msg').textContent = 'Reading…';
+  for(const f of fs){ try{
+    const csv = await f.text(), L = RT.readLineups(csv); if(!L.rows.length) throw new Error('no filled lineups in it. Use the upload file from the Picker, or export your entries again after they have lineups.');
+    const ids = [...new Set(L.rows.flatMap(r=>r.ids))], own = RT.playerList(csv), src = ids.every(id=>own.has(id)) ? {text: csv, name: f.name} : await entriesFor(ids);
+    if(!src) throw new Error('no player names. Add the slate\'s entries file on Slate Locks first.');
+    const r = await RT.save({csv, entText: src.text, entName: src.name}); out.push(`Added ${esc(r.site+' '+r.sport+' '+RT.label(r))}: ${r.en.length} entr${r.en.length===1 ? 'y' : 'ies'}.`);
+  }catch(e){ out.push(`<span class="warn">${esc(f.name)}: ${esc(e.message)}</span>`); } }
+  $('msg').innerHTML = out.join('<br>'); reload(); }
+$('drop').onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) add(f); };
+addEventListener('dragover', e=>{ e.preventDefault(); document.body.classList.add('over'); }); addEventListener('dragleave', e=>{ if(!e.relatedTarget) document.body.classList.remove('over'); });
+addEventListener('drop', e=>{ e.preventDefault(); document.body.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) add(f); });
+
+async function reload(){ STORE = await RT.load(); loaded = true; render(); scores(); }
+const syncText = m => { $('sync').innerHTML = m==='off' ? 'Only files downloaded in this browser show here: History sync isn\'t set up in it. <a href="analytics.html#history" style="color:var(--accent)">Set it up</a>' : m==='ok' ? 'Synced with your other devices.' : 'Couldn\'t sync with your other devices: '+esc(m); };
+addEventListener('rooting-synced', e=>{ syncText(e.detail); reload(); });
+let seen = Date.now(); document.addEventListener('visibilitychange', async ()=>{ if(document.hidden || Date.now()-seen < 20e3) return; seen = Date.now(); syncText(await RT.sync()); reload(); });
+setInterval(()=>{ if(!document.hidden && STORE.recs.length) scores(); }, 60e3);
+render(); reload();
+</script>
+<script src="js/version.js?v=1"></script>
+</body>
+</html>
