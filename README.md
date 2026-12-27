@@ -59,6 +59,14 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file, only with the slate's entries file. Without one the main button asks for it, and "Picks list only" saves a list named "NOT FOR UPLOAD ..." (DK and FD reject it: no entry IDs or contests). Not part of the contest ledger.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
+## Trust checks (Backtest tab, Savant Score backtest)
+
+At the top of every run and in both copies. They don't change the verdicts or the Picker.
+
+- New slates only: each sport's current rule on slates played since it was chosen, next to the rule it replaced and your entries. The start dates are in `RULE_LOG` (js/ss-backtest-core.js). When a Picker rule changes, update that entry (from, pr, prev, id); a test fails until you do.
+- Watchlist: the close challengers (`WATCH`), in dollars against the current rules, on all slates and on the slates since each one joined the list.
+- Luck check: the run's days are redrawn 10,000 times, whole days together, to count how often a rule still beats the current rules. Under 8 days it says "too few days". A rule noticed because it led on the same slates reads too high there.
+
 ## How deep to dig, and what to loosen (Backtest tab, Savant Score backtest)
 
 - Every run also tests the current rules with only the digging and loosening steps changed (`SsBacktestCore.digSteps`): depth 5 / 10 / 25 / 50 / 100% of the pool, loosening before or after digging, smaller steps, letting go of "players different" first, the whole pool at +40 before the caps go, and never loosening. The table also shows how many picks were made after something loosened.

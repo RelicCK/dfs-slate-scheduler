@@ -575,7 +575,8 @@ function start(items){
   const you = mkCand({cap:'you'}, youRows); you.max = you; // your entries are the same in both modes
   // slates whose default pool stands in for min salary 0 (3+ games, one pool): left out of poolCompare
   const onePool = new Set(items.filter(it=>it.Z && it.Z.same).map(it=>it.key));
-  return {cands: [], skipped: [], plain, plain0, both, onePool, you, cur: null, _views: {}};
+  const dates = new Map(items.filter(it=>it.date).map(it=>[it.key, it.date])); // the luck check redraws whole days
+  return {cands: [], skipped: [], plain, plain0, both, onePool, you, dates, cur: null, _views: {}};
 }
 // a candidate in both modes: entries-mode fields at the top level, contest-max ones under .max
 const mkCand2 = (rule, rows, maxRows) => { const c = mkCand(rule, rows); c.max = mkCand(rule, maxRows); return c; };
@@ -914,6 +915,110 @@ function entryCounts(rows){
       hold: H.roi==null ? null : {roi: H.roi, full: H.def.roi, beat: H.beat, of: H.of, same: H.picks.filter(x=>x.c.count===bestRoi).length}}); }
   return out;
 }
-const api = {digSteps, digPlans, digText, digOwn, digRun, digCand, digFinish, usage, RANK_BANDS, rankItem, rankBands, jointScore, ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, H2H_CFB, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+/* ---------- trust checks (person, Dec 27: "yes" to three checks instead of more rules) ----------
+   1. New slates only (RULE_LOG): each sport's current rule scored on slates played since it was chosen, next to the rule it
+      replaced and your entries on the same slates.
+   2. Luck check (luckOf / compare): how often a rule still beats the current rules when whole days are redrawn.
+   3. Watchlist (WATCH): the few close challengers, in every run, in dollars, over all slates and over the slates since each
+      one joined the list.
+   None of it changes the verdicts, the holdouts or what the Picker plays.
+
+   RULE_LOG[format|sport]: from = first slate date that counts as new (US Eastern), checked against the merged PR: the slates
+   the rule was chosen on all end before it. pr = that PR. prev = the rule it replaced (run with CURRENT = that sport).
+   id = ruleSig() of the rule it describes. CHANGING A PICKER RULE: update from, pr, prev and id here (a test compares id
+   with the live rule, and the page says so when they differ). */
+const ruleSig = () => { const s = smallRule(CURRENT); return ruleId(CURRENT)+(FMT==='classic' ? '|'+curClText() : '|'+curSdText())+(s ? '|small '+ruleId(s) : ''); };
+const RULE_LOG = {
+  'showdown|NBA': {id:'current/same/5/1/10/off/off/savant/loosen/default/split/uf|no player cap, each captain\'s captain share +10 (NBA large-contest rule)|small share*2/same/5/2/10/off/off/p90 500/loosen/default/uf',
+    from:'2026-12-25', pr:229, prev: () => noDrop(CURRENT)},
+  'showdown|NFL': {id:'current/same/5/1/10/off/off/savant/loosen/default/split|pool share x1.5 (NFL large-contest rule)|small none/share+10/5/1/10/off/off/savant/loosen/default',
+    from:'2026-12-18', pr:173, prev: () => ({...BASE})},
+  'showdown|': {id:'current/same/5/1/10/off/off/savant/loosen/default|pool share x1.5 (current)',
+    from:'2026-12-14', pr:147, prev: () => ({...BASE, cap:'share+5'})}, // pool share x1.5, chosen on NBA slates
+  'classic|NBA': {id:'current/same/5/2/10/off/off/savant/stop/default|each player\'s pool share x2, 2 players different (NBA rule)',
+    from:'2026-12-23', pr:215, prev: () => OUTGOING()[0]},
+  'classic|NHL': {id:'current/same/5/2/10/off/off/p90 500/loosen/default|hard 50%, 2 players different, top 500 re-picked by P90 (NHL rule)',
+    from:'2026-12-23', pr:215, prev: () => OUTGOING()[0]},
+  'classic|NFL': {id:'current/same/5/1/10/off/off/savant/loosen/default/g5:top1*2/per:2/g5p:2|flat cap = top 3 avg + each player max pool share x2 (NFL rule)',
+    from:'2026-12-20', pr:192, prev: () => noPer(CURRENT)},
+  'classic|': {id:'current/same/5/1/10/off/off/savant/loosen/default/g5:top1*2/g5p:2|flat cap = top 3 avg',
+    from:'2026-12-20', pr:192, prev: () => noPer(CURRENT)}}; // changed 5+ game slates only
+const ruleLog = (sp, fmt) => RULE_LOG[fmt+'|'+sp] || RULE_LOG[fmt+'|'];
+/* from = first slate date after the challenger was put on the list (or in the head-to-head), so it was not picked for doing
+   well on those slates. That is its fair start, not the day the current rule was chosen. */
+const WATCH = {
+  'showdown|NFL': [{name:'Flat cap = top player\'s pool share +20', from:'2026-12-26', rule: () => ({...BASE, cap:'top1+20'})}],
+  'showdown|NBA': [{name:'Current rule, top 5% of the pool only', from:'2026-12-27', rule: () => ({...CURRENT, depth:5})}],
+  'classic|NBA': [{name:'Current rule at pool share x1.5 + top 500 by P90', from:'2026-12-27', rule: () => ({...CURRENT, cap:'share*1.5', order:'p90 500'})},
+    {name:'Current rule, skip the chalkiest 10%', from:'2026-12-27', rule: () => ({...CURRENT, chalk:10})}],
+  'classic|NHL': [{name:'Current rule with no player cap', from:'2026-12-23', rule: () => ({...OLD(), cap:'none'})}]};
+/* Luck check. The slates of one day move together, so whole days are redrawn: from D days, draw D days with repeats, add up
+   (rule - current) and count how often the rule comes out ahead; LUCK_DRAWS times, always the same draws (seeded), so a
+   rerun on the same slates gives the same answer. A tie counts half. Under LUCK_DAYS days: null (too few to say).
+   days: [[$ difference, sum of ROI differences]] -> {usd, roi}, each 0..1. */
+const LUCK_DRAWS = 10000, LUCK_DAYS = 8;
+function redraw(days){
+  const D = days.length; if(D < LUCK_DAYS) return null;
+  const A = Float64Array.from(days, d=>d[0]), B = Float64Array.from(days, d=>d[1]); let seed = 20261227, u = 0, r = 0;
+  const next = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed>>>15), 1 | seed); t = (t + Math.imul(t ^ (t>>>7), 61 | t)) ^ t; return ((t ^ (t>>>14))>>>0)/4294967296; };
+  const pt = v => v > 1e-9 ? 1 : v < -1e-9 ? 0 : 0.5;
+  for(let k=0;k<LUCK_DRAWS;k++){ let a = 0, b = 0; for(let i=0;i<D;i++){ const j = Math.floor(next()*D); a += A[j]; b += B[j]; } u += pt(a); r += pt(b); }
+  return {usd: u/LUCK_DRAWS, roi: r/LUCK_DRAWS};
+}
+/* One rule against another in one mode, slate by slate and day by day (cur = null: against breaking even, $0 / 0% ROI).
+   keep(slate) limits the slates. Returns {slates, days, net, fees, roi (per slate), top1, curNet, curFees, curRoi, curTop1,
+   diff ($), beat / worse (slates by ROI), trimDiff (without the day that helped the rule most), bestDay, luck}. */
+function compare(c, cur, dateOf, keep){
+  const zero = {pay: 0, cost: 0, top1: 0}, agg = c ? c.agg : new Map(), base = cur ? cur.agg : new Map(), by = new Map();
+  const o = {slates: 0, days: 0, net: 0, fees: 0, roi: null, top1: 0, curNet: 0, curFees: 0, curRoi: null, curTop1: 0, diff: 0, beat: 0, worse: 0, trimDiff: 0, bestDay: null, luck: null};
+  let ra = 0, na = 0, rb = 0, nb = 0;
+  for(const s of new Set([...agg.keys(), ...base.keys()])){ if(keep && !keep(s)) continue;
+    const a = agg.get(s) || zero, b = base.get(s) || zero; if(!a.cost && !b.cost && !a.pay && !b.pay) continue;
+    const x = (a.pay - a.cost) - (b.pay - b.cost), qa = a.cost ? a.pay/a.cost - 1 : null, qb = b.cost ? b.pay/b.cost - 1 : null, q = qa==null || (cur && qb==null) ? 0 : qa - (qb||0);
+    o.slates++; o.net += a.pay - a.cost; o.fees += a.cost; o.top1 += a.top1; o.curNet += b.pay - b.cost; o.curFees += b.cost; o.curTop1 += b.top1; o.diff += x;
+    if(qa!=null){ ra += qa; na++; } if(qb!=null){ rb += qb; nb++; } if(q > 1e-9) o.beat++; else if(q < -1e-9) o.worse++;
+    const d = (dateOf && dateOf.get(s)) || s, v = by.get(d); if(v){ v[0] += x; v[1] += q; } else by.set(d, [x, q]); }
+  o.days = by.size; o.roi = na ? ra/na : null; o.curRoi = nb ? rb/nb : null; o.trimDiff = o.diff;
+  for(const [d, v] of by) if(v[0] > 1e-9 && (!o.bestDay || v[0] > o.bestDay.usd)) o.bestDay = {date: d, usd: v[0]};
+  if(o.bestDay) o.trimDiff = o.diff - o.bestDay.usd;
+  o.same = !!cur && !o.beat && !o.worse && Math.abs(o.diff) < 1e-6; o.luck = o.same ? null : redraw([...by.values()]);
+  return o;
+}
+// both modes; your entries are the same in both, so they only have the first
+const compareBoth = (F, c, cur, keep) => ({e: compare(c, cur, F.dates, keep), m: c && c.max===c ? null : compare(c && (c.max||c), cur && (cur.max||cur), F.dates, keep)});
+// a rule of the run against the current rules on every slate; the current rules themselves against breaking even
+function luckOf(F, c){ if(!F.cur || !c) return null; return c._luck || (c._luck = compareBoth(F, c, c===F.cur ? null : F.cur)); }
+/* In words, by dollars, using the weaker of the two modes for "ahead" and the stronger one for "behind". A rule that was put
+   forward because it led these same slates reads too high here; only its new slates are a fair test. */
+function luckWord(x){
+  const L = [x && x.e, x && x.m].filter(Boolean); if(L.length && L.every(o=>o.same)) return 'same picks'; const p = L.filter(o=>!o.same).map(o=>o.luck && o.luck.usd);
+  if(!p.length || p.some(v=>v==null)) return 'too few days'; const lo = Math.min(...p), hi = Math.max(...p);
+  return lo >= 0.95 ? 'likely real' : lo >= 0.8 ? 'leaning better' : hi <= 0.05 ? 'likely worse' : hi <= 0.2 ? 'leaning worse' : 'could be luck';
+}
+/* A rule run outside F.cands (so the verdicts and holdouts stay as they were) on one sport's slates. make() builds it with
+   CURRENT = that sport. The run's own result is used when the grid already has the rule. Slates whose pool can't run it
+   (no P90 values, no ownership) are left out and counted. */
+function trustCand(F, items, sport, make){
+  const all = ALL; // read before inSport turns it off: an all-sports run's rule with the same id follows each sport, so it isn't this rule
+  const go = () => { const r = make(), id = ruleId(r), have = !all && F.cands.find(c=>ruleId(c.rule)===id), text = ruleText(r, FMT);
+    if(have) return {c: have, text, left: 0, keys: new Set(items.map(it=>it.key))};
+    const ok = items.filter(it=>canRun(it.S, r));
+    return {c: mkCand2(r, ok.flatMap(it=>runItem1(it, r)), ok.flatMap(it=>runItem1(it, r, false, 'max'))), text, left: items.length - ok.length, keys: new Set(ok.map(it=>it.key))}; };
+  return all ? inSport(sport, go) : go();
+}
+/* The pieces of the check, so the page can pause between them: trustSteps -> [fn], each adds to T. */
+function trustSteps(F, items, T){
+  if(!F.cur) return []; const steps = [], fmt = FMT || 'showdown', groups = new Map();
+  for(const it of items){ const sp = ALL ? String(it.sport||'').toUpperCase() : SPORT_RAW; if(!groups.has(sp)) groups.set(sp, []); groups.get(sp).push(it); }
+  for(const [sport, its] of [...groups].sort((a, b)=>a[0] < b[0] ? -1 : 1)){
+    const G = ruleLog(sport, fmt), since = d => { const k = new Set(its.filter(it=>it.date && it.date >= d).map(it=>it.key)); return s => k.has(s); };
+    steps.push(()=>{ const keep = since(G.from), P = trustCand(F, its, sport, G.prev), sig = ALL ? inSport(sport, ruleSig) : ruleSig();
+      T.fresh.push({sport, from: G.from, pr: G.pr, stale: !!G.id && G.id!==sig, cur: compareBoth(F, F.cur, null, keep), prev: compareBoth(F, P.c, F.cur, keep), prevText: P.text, you: compareBoth(F, F.you, F.cur, keep)}); });
+    for(const w of WATCH[fmt+'|'+sport] || []) steps.push(()=>{ const P = trustCand(F, its, sport, w.rule), keep = since(w.from);
+      T.watch.push({sport, name: w.name, from: w.from, text: P.text, left: P.left, all: compareBoth(F, P.c, F.cur, s=>P.keys.has(s)), fresh: compareBoth(F, P.c, F.cur, s=>P.keys.has(s) && keep(s))}); }); }
+  return steps;
+}
+function trustRun(F, items){ const T = {fresh: [], watch: []}; trustSteps(F, items, T).forEach(f=>f()); return T; }
+const api = {ruleSig, RULE_LOG, ruleLog, WATCH, LUCK_DRAWS, LUCK_DAYS, redraw, compare, compareBoth, luckOf, luckWord, trustCand, trustSteps, trustRun, digSteps, digPlans, digText, digOwn, digRun, digCand, digFinish, usage, RANK_BANDS, rankItem, rankBands, jointScore, ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, H2H_CFB, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

@@ -374,5 +374,40 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
     t('entry counts: no count listed past the group\'s largest limit', V.entryCounts(rows.filter(r=>r.id==='2'))[0].counts.map(c=>c.count).join()==='1,3');
     V.setSport('ALL', 'showdown'); const A = V.entryItem(it('x')); t('entry counts: all-sports run picks the same for the slate\'s sport', JSON.stringify(A.map(r=>[...r.at]))===JSON.stringify(rows.slice(0, 3).map(r=>[...r.at])) && V.isAllRun());
   }finally{ BC.lineupPoints = keep; } }
+{ // trust checks (Dec 27): new slates only, luck check by day, watchlist
+  for(const f of ['showdown', 'classic']) for(const sp of ['NBA', 'NFL', 'NHL', 'CFB', 'MLB']){ V.setSport(sp, f); const G = V.ruleLog(sp, f);
+    t(`rule log: ${sp} ${f} describes the live rule (changed a Picker rule? update RULE_LOG: from, pr, prev, id)`, G.id===V.ruleSig(), [G.id, V.ruleSig()]);
+    t(`rule log: ${sp} ${f} replaced rule differs from the current one`, !V.isCurrent(G.prev()) && /^\d{4}-\d\d-\d\d$/.test(G.from)); }
+  const days = (n, v) => Array.from({length: n}, (_, i)=>v(i));
+  t('luck: under 8 days says nothing', V.redraw(days(7, ()=>[5, 1]))===null);
+  t('luck: ahead every day = 100%, behind every day = 0%, ties = 50%', V.redraw(days(8, ()=>[5, -1])).usd===1 && V.redraw(days(8, ()=>[5, -1])).roi===0 && V.redraw(days(8, ()=>[0, 0])).usd===0.5);
+  { const one = V.redraw(days(20, i=>[i ? -1 : 1000, 0])).usd, want = 1 - Math.pow(0.95, 20); // ahead only when the one huge day is drawn
+    t('luck: one huge day out of 20 = the chance that day is drawn (64%)', Math.abs(one - want) < 0.015, [one, want]); }
+  t('luck: same answer on a rerun', V.redraw(days(12, i=>[i-5, 5-i])).usd===V.redraw(days(12, i=>[i-5, 5-i])).usd);
+  const agg = o => new Map(Object.entries(o).map(([k, [cost, pay]])=>[k, {cost, pay, top1: 0}])), dates = new Map([['a','2026-12-01'], ['b','2026-12-01'], ['c','2026-12-02']]);
+  const A = {agg: agg({a:[100,300], b:[100,0], c:[10,20]})}, B = {agg: agg({a:[100,100], b:[100,50], c:[10,30]})}, x = V.compare(A, B, dates);
+  t('compare: slates of one day add up to one day', x.slates===3 && x.days===2 && x.net===110 && x.curNet===-30 && x.diff===140 && x.beat===1 && x.worse===2 && x.bestDay.date==='2026-12-01' && x.bestDay.usd===150 && x.trimDiff===-10, x);
+  t('compare: only the kept slates; against breaking even; same picks', V.compare(A, B, dates, s=>s==='c').diff===-10 && V.compare(A, null, dates).diff===110 && V.compare(A, A, dates).same===true);
+  const L = (e, m) => V.luckWord({e: {luck: {usd: e}}, m: {luck: {usd: m}}});
+  t('luck in words goes by both modes', L(0.97, 0.96)==='likely real' && L(0.97, 0.5)==='could be luck' && L(0.85, 0.9)==='leaning better' && L(0.01, 0.04)==='likely worse' && V.luckWord({e: {luck: null}, m: {luck: null}})==='too few days');
+  // a whole run on made-up slates: one day before the rule date, one on it, one after
+  const BC = require('../js/backtest-core.js'), keep = BC.lineupPoints; BC.lineupPoints = row => ({points: 101 - (row.i*7) % 100, copies: 0});
+  try{ const table = {paid: 30, pays: [0, ...Array(30).fill(12)]}, opp = Array.from({length: 100}, (_, i)=>100-i), pc = S.parsePool(csv([['A','B','C','D','E','F','Proj','Own','P90'], ...rows.slice(1).map((r, i)=>[...r.slice(1, 6), String(200+i%7), '80', '100%', String(i%50)])]));
+    const mk = (k, date, sport) => ({key: k, date, site: 'DK', sport, S: V.prep(pc, z=>'q'+z, null), slate: {pool: pc}, cs: [{id: k+'1', name: 'C', fee: 5, maxN: 20, entries: 5, my: [], descEx: opp, std: {entries: {length: 100}}, A: {table}}], recs: [{id: k+'1', name: 'C', fee: '$5', entries: ['1','2','3','4','5']}]});
+    V.setSport('NBA', 'classic'); const items = [mk('a', '2026-12-22', 'NBA'), mk('b', '2026-12-23', 'NBA'), mk('c', '2026-12-28', 'NBA')];
+    const F = V.search(items, V.grid(V.parseLists({cap: 'current', uniques: '2', depth: '10', order: 'savant', fill: 'stop'}), 'classic')), n = F.cands.length, T = V.trustRun(F, items), f = T.fresh[0];
+    t('new slates: the day the rule was chosen counts, the day before doesn\'t', T.fresh.length===1 && f.from==='2026-12-23' && f.cur.m.slates===2 && f.prev.m.slates===2 && f.cur.m.days===2, f);
+    t('watchlist: a challenger\'s new slates start when it joined the list', T.watch.length===2 && T.watch.every(w=>w.all.m.slates===3 && w.fresh.m.slates===1 && w.from==='2026-12-27'), T.watch.map(w=>[w.all.m.slates, w.fresh.m.slates]));
+    t('watchlist: missing ownership leaves nothing out here, and the verdict list is untouched', T.watch.every(w=>w.left===0) && F.cands.length===n);
+    const w0 = T.watch[0], own = V.runItem(items[0], V.WATCH['classic|NBA'][0].rule(), false, 'max')[0].picker; t('watchlist rule = that rule\'s own run', Math.abs(own.pay-own.cost - V.compare(V.trustCand(F, items, 'NBA', V.WATCH['classic|NBA'][0].rule).c.max, null, F.dates, s=>s==='a').net) < 1e-9 && w0.text.includes('x1.5'));
+    // all sports: each challenger only on its own sport's slates, same numbers as that sport's own run
+    V.setSport('ALL', 'classic'); const all = [...items, mk('d', '2026-12-24', 'NHL')], FA = V.search(all, V.grid(V.parseLists({cap: 'current'}), 'classic').slice(0, 1)), TA = V.trustRun(FA, all);
+    t('all sports: one new-slates line per sport, challengers on their own sport', TA.fresh.map(z=>z.sport).join()==='NBA,NHL' && TA.watch.map(z=>z.sport+z.all.m.slates).join()==='NBA3,NBA3,NHL1' && V.isAllRun(), TA.watch.map(z=>z.sport+z.all.m.slates));
+    t('all sports: same dollars as the sport\'s own run', [0, 1].every(i=>TA.watch[i].all.m.net===T.watch[i].all.m.net && TA.watch[i].all.m.curNet===T.watch[i].all.m.curNet) && TA.fresh[0].prev.m.net===f.prev.m.net);
+    { // NBA showdown's replaced rule has the same id as the all-sports current rule: it still has to run as NBA's old rule
+      V.setSport('ALL', 'showdown'); const n = {...mk('n', '2026-12-26', 'NBA'), S: SP, slate: {pool}}, cur = {rule: {...V.CURRENT}, rows: [], agg: new Map()}; cur.max = cur;
+      const F2 = {cands: [cur], cur, dates: new Map([['n', '2026-12-26']])}, P = V.trustCand(F2, [n], 'NBA', V.RULE_LOG['showdown|NBA'].prev);
+      t('all sports: a rule is never taken from the run by id alone', P.c!==cur && P.c.max.rows.length===1 && V.isAllRun()); }
+  }finally{ BC.lineupPoints = keep; } }
 V.setSport('');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
