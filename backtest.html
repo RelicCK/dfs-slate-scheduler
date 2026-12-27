@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/backtest-core.js?v=35"></script>
 <script src="js/ss-score-core.js?v=20"></script>
-<script src="js/ss-backtest-core.js?v=42"></script>
+<script src="js/ss-backtest-core.js?v=43"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1186,7 +1186,9 @@ async function run(){
     const digC = [F.cur], plans = SV.digPlans(fmt), bandRows = [], pause = async m => { if(Date.now()-t > 120){ say(m, 1); await tick(); t = Date.now(); } };
     for(let i=0;i<plans.length;i++){ digC.push(SV.digCand(items, plans[i])); await pause(`How deep to dig: plan ${i+1} of ${plans.length}…`); }
     for(let i=0;i<items.length;i++){ bandRows.push(...SV.rankItem(items[i])); await pause(`Lineups by pool rank: slate ${i+1} of ${items.length}…`); }
-    SVF = {F, items, entries: SV.entryCounts(entRows), dig: SV.digFinish(F, digC), bands: SV.rankBands(bandRows), notes, fmt, sport, src, site: $('svSite').value, at: new Date()};
+    // trust checks: new slates only, watchlist (the luck check is worked out as it is shown)
+    const T = {fresh: [], watch: []}, steps = SV.trustSteps(F, items, T); for(let i=0;i<steps.length;i++){ steps[i](); await pause(`Trust checks: ${i+1} of ${steps.length}…`); }
+    SVF = {F, items, trust: T, entries: SV.entryCounts(entRows), dig: SV.digFinish(F, digC), bands: SV.rankBands(bandRows), notes, fmt, sport, src, site: $('svSite').value, at: new Date()};
     // every slate the run looked at counts as seen, including ones left out (the results line names them and why),
     // so a slate that can't be used doesn't stay "new" forever
     if(src!=='old'){ if(sport==='ALL'){ const by = {}; for(const x of list) (by[x.r.sport||'?'] = by[x.r.sport||'?'] || []).push(x.key); markRuns(Object.entries(by), fmt); } else markRun(sport, fmt, list.map(x=>x.key)); }
@@ -1208,7 +1210,8 @@ function render(){
   let h = `<div class="small" style="margin-top:10px">${items.length} ${esc(spName(SVF.sport))} ${fmt} slate${items.length===1?'':'s'}${SVF.sport==='ALL' ? ' ('+esc(sportCounts(items))+')' : ''}, ${contestsOf(F)} contests, your entries handed out as the page's upload file does.${SVF.sport==='ALL' ? ' <b>All sports:</b> "current rules" = each slate\'s own sport\'s current rule, and a rule that changes one thing (say a hard 30% cap) keeps the rest of each sport\'s current rule (NHL classic keeps 2 different + P90 500); rules that set everything run the same on every sport.' : ''} ${src==='old' ? '<span class="warn">Stand-in: older pools ranked by Top 1%, not Savant Score.</span>' : src==='both' ? 'Both Savant Score pools on every slate: each rule ran on the default pool and on the min salary 0 pool (rules on the min salary 0 pool say so).' : src==='sv0' ? 'Savant Score pools exported with min salary 0.' : 'Savant Score pools (default min salary).'} Every slate counts once, whatever its fees (contests on one slate move together).${notes.length ? ` <span class="warn">${notes.length} left out: ${esc(notes.join(' · '))}</span>` : ''}</div>`;
   if(splitNote()) h += `<div class="small" style="margin-top:4px">${esc(splitNote())}</div>`;
   h += `<div class="small" style="margin-top:4px">${esc(SHARE_NOTE)}</div>`;
-  h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><button class="sm" data-svcopy="entries">Copy entry counts only</button><button class="sm" data-svcopy="dig">Copy dig test only</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = dollars, entries per tournament, verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
+  h += `<div class="row" style="margin-top:8px"><button class="sm primary" data-svcopy="short">Copy short results</button><button class="sm" data-svcopy="full">Copy full results</button><button class="sm" data-svcopy="entries">Copy entry counts only</button><button class="sm" data-svcopy="dig">Copy dig test only</button><span class="small" data-svcopymsg></span><span class="tiny muted">Short = trust checks, dollars, entries per tournament, verdicts, head-to-head, top 10 that win both modes, short DK vs FD and contest size checks; fits one chat message.</span></div>`;
+  h += trustHtml(SVF.F, SVF.trust, fmt);
   h += moneyHtml(SVF.F, fmt);
   h += entriesHtml(SVF.entries);
   h += digHtml(SVF.dig, SVF.bands);
@@ -1231,6 +1234,59 @@ function render(){
   $('svOut').innerHTML = h;
   $('svOut').querySelectorAll('[data-svcopy]').forEach(b=>b.onclick = async ()=>{ const what = b.dataset.svcopy, t = what==='short' ? shortText() : what==='entries' ? entriesText() : what==='dig' ? digTextAll() : exportText(), ok = await copyText(t), msg = b.parentNode.querySelector('[data-svcopymsg]');
     msg.innerHTML = ok ? `<span class="good"> Copied ${what==='entries' ? 'entry counts' : what==='dig' ? 'the dig test' : what+' results'} (${t.length.toLocaleString()} characters). Paste it into the chat.</span>` : '<textarea class="exptxt" readonly>'+esc(t)+'</textarea>'; });
+}
+/* Trust checks (person, Dec 27): new slates only, luck check, watchlist (SV.trustSteps, SV.luckOf). */
+const dayOf = d => { const m = /^\d{4}-(\d\d)-(\d\d)$/.exec(d||''); return m ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m[1]-1]+' '+(+m[2]) : String(d||''); };
+const pct = v => v==null ? '–' : v > 0.995 && v < 1 ? '>99%' : v < 0.005 && v > 0 ? '<1%' : Math.round(v*100)+'%';
+const luckP = (o, k) => !o ? '–' : o.same ? 'same picks' : o.luck ? pct(o.luck[k||'usd']) : 'too few days';
+const sl = o => `${o.slates} slate${o.slates===1?'':'s'}, ${o.days} day${o.days===1?'':'s'}`;
+const slD = o => `${o.slates} sl/${o.days} day${o.days===1?'':'s'}`;
+const LUCK_NOTE = () => `Redraw the run's days at random ${SV.LUCK_DRAWS.toLocaleString()} times (whole days, because one day's slates move together) and count how often the rule still makes more money than the current rules. 50% = a coin flip. ${SV.LUCK_DAYS} days or more needed.`;
+const PICKED_NOTE = 'A rule that got noticed because it led on these same slates reads too high; its new slates are the fair test.';
+// the replaced rule made the same lineups on all of these slates (CFB classic so far: the change was for 5+ games)
+const samePrev = x => x.prev.m.same && (!x.cur.e.slates || x.prev.e.same);
+const staleTxt = x => x.stale ? ' (the Picker\'s rule has changed since this start date was set, so the date is out of date)' : '';
+function trustHtml(F0, T, fmt){
+  if(!T || !F0.cur) return '';
+  const cell = v => `<td class="nw ${v > 0.5 ? 'pos' : ''}">${usdS(v)}</td>`, dash = '<td class="muted">–</td>';
+  let h = `<h4 style="margin:12px 0 4px">Trust checks <span class="muted tiny" style="font-weight:400">is it real or luck?</span></h4>`;
+  h += `<div class="small"><b>1. New slates only</b> <span class="muted">net dollars on slates played since each current rule was chosen, so it could not have been picked for doing well on them. The replaced rule and your entries are scored on the same slates.</span></div>`;
+  h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Current rule</th><th rowspan="2">New slates</th><th colspan="3">Your entries, net</th><th colspan="2">Contest max, net</th></tr><tr><th>Current</th><th>Rule it replaced</th><th>You (played)</th><th>Current</th><th>Rule it replaced</th></tr>`;
+  h += T.fresh.map(x=>`<tr><td>${esc(sportShort(x.sport))} ${fmt}, since ${dayOf(x.from)}<div class="tiny muted">replaced: ${esc(x.prevText)}${x.cur.m.slates && samePrev(x) ? ' (same picks on these slates)' : ''}${esc(staleTxt(x))}</div></td>`
+    + (!x.cur.m.slates ? '<td colspan="6" class="muted">none yet</td>' : `<td>${sl(x.cur.m)}</td>${x.cur.e.slates ? cell(x.cur.e.net)+cell(x.prev.e.net)+cell(x.you.e.net) : dash.repeat(3)}${cell(x.cur.m.net)}${cell(x.prev.m.net)}`) + '</tr>').join('') + '</table></div>';
+  h += `<div class="small" style="margin-top:8px"><b>2. Watchlist</b> <span class="muted">the close challengers, checked in every run. Net dollars, challenger vs current on the same slates. "New" = slates since the challenger joined the list, not since the current rule was chosen.</span></div>`;
+  if(!T.watch.length) h += `<div class="small muted">No challenger on the list for this sport and slate type.</div>`;
+  else { h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Challenger</th><th rowspan="2">Slates</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th><th rowspan="2">Reads as</th></tr><tr>${'<th>Challenger</th><th>Current</th><th title="How often it still beats the current rules when the days are redrawn">Luck check</th>'.repeat(2)}</tr>`;
+    const row = (name, n, o) => `<tr><td>${name}</td><td>${n}</td>${[o.e, o.m].map(q=>q.slates ? cell(q.net)+cell(q.curNet)+`<td class="nw">${luckP(q)}</td>` : dash.repeat(3)).join('')}<td class="nw">${SV.luckWord(o)}</td></tr>`;
+    h += T.watch.map(x=>row(`<b>${esc(sportShort(x.sport))}:</b> ${esc(x.name)}${x.left ? `<div class="tiny muted">${x.left} slate${x.left===1?'':'s'} left out (its pool can't run this rule)</div>` : ''}`, 'All: '+sl(x.all.m), x.all)
+      + (x.fresh.m.slates ? row(`<span class="muted">same, new slates only</span>`, `Since ${dayOf(x.from)}: ${sl(x.fresh.m)}`, x.fresh) : `<tr><td class="muted">same, new slates only</td><td colspan="8" class="muted">Since ${dayOf(x.from)}: none yet</td></tr>`)).join('') + '</table></div>'; }
+  h += `<div class="small" style="margin-top:8px"><b>3. Luck check</b> <span class="muted">${esc(LUCK_NOTE())} ${esc(PICKED_NOTE)}</span></div>`;
+  const D = SV.money(F0, 3), rows = D ? D.rows.filter(r=>r.kind!=='plain') : [];
+  h += `<div class="svt"><table class="tbl small"><tr><th rowspan="2">Rule</th><th colspan="3">Your entries</th><th colspan="3">Contest max</th><th rowspan="2">Reads as</th></tr><tr>${'<th title="By net dollars">By dollars</th><th title="By ROI, every slate counting once">By ROI per slate</th><th title="Dollars ahead of the current rules, leaving out the one day that helped the rule most">Ahead without best day</th>'.repeat(2)}</tr>`;
+  h += rows.map(r=>{ const cur = r.kind==='current', o = SV.luckOf(F0, r.e);
+    return `<tr><td>${cur ? 'Current rules <span class="muted">(chance of any profit; dollars = net)</span>' : esc(moneyName(r, fmt))+(r.kind==='both' ? ' <span class="muted">(leads this run)</span>' : '')}</td>${[o.e, o.m].map(q=>!q ? '<td colspan="3" class="muted">same as your entries</td>' : `<td class="nw"><b>${luckP(q)}</b></td><td class="nw">${luckP(q, 'roi')}</td>${cell(q.trimDiff)}`).join('')}<td class="nw">${cur ? '' : SV.luckWord(o)}</td></tr>`; }).join('') + '</table></div>';
+  return h;
+}
+// both copies; short = fewer words (the head-to-head lines carry their own luck figures there)
+const luckEM = o => `luck E ${luckP(o.e)}${o.m ? ', M '+luckP(o.m) : ''}`;
+function trustLines(F0, T, fmt, short){
+  if(!T || !F0.cur) return [];
+  const L = ['', short ? 'NEW SLATES ONLY (since each rule was chosen; net $)' : 'TRUST CHECK 1: NEW SLATES ONLY (slates played since each current rule was chosen; net $ on the same slates; E = your entries, M = contest max)'];
+  for(const x of T.fresh){ const e = x.cur.e.slates, c = x.cur, p = x.prev;
+    L.push(`${sportShort(x.sport)} since ${dayOf(x.from)}: `+(!c.m.slates ? 'none yet' : `${slD(c.m)}, current ${e ? 'E '+usdS(c.e.net)+' ' : ''}M ${usdS(c.m.net)}; rule it replaced ${samePrev(x) ? 'picks the same here' : `${e ? 'E '+usdS(p.e.net)+' ' : ''}M ${usdS(p.m.net)}`}${e ? '; you '+usdS(x.you.e.net) : ''}`)+(short ? '' : ` [replaced: ${x.prevText}]`)+staleTxt(x)); }
+  L.push('', short ? 'WATCHLIST (net $ vs current on the same slates; luck = how often it still beats current with days redrawn, 50% = coin flip)' : 'TRUST CHECK 2: WATCHLIST (close challengers, net $ vs current on the same slates; "new" = since the challenger joined the list)');
+  if(!T.watch.length) L.push('none for this sport and slate type');
+  const vs = o => `E ${usdS(o.e.net)} vs ${usdS(o.e.curNet)}, M ${usdS(o.m.net)} vs ${usdS(o.m.curNet)}`;
+  for(const x of T.watch){ const a = x.all, f = x.fresh;
+    L.push(`${sportShort(x.sport)} ${x.name}: ${a.m.slates} sl: ${vs(a)}${short ? '' : `, ROI/slate E ${p0(a.e.roi)} vs ${p0(a.e.curRoi)}, M ${p0(a.m.roi)} vs ${p0(a.m.curRoi)}, better/worse slates E ${a.e.beat}/${a.e.worse}, M ${a.m.beat}/${a.m.worse}, ahead w/o best day E ${usdS(a.e.trimDiff)}, M ${usdS(a.m.trimDiff)}`}, ${luckEM(a)} (${SV.luckWord(a)}) | new since ${dayOf(x.from)}: ${f.m.slates ? `${slD(f.m)}: ${vs(f)}${f.m.luck ? ', '+luckEM(f) : ''}` : 'none yet'}${x.left ? ` (${x.left} slates left out)` : ''}`); }
+  const cur = SV.luckOf(F0, F0.cur), you = SV.luckOf(F0, F0.you), day = o => o.bestDay ? `, best day ${dayOf(o.bestDay.date)} ${usdS(o.bestDay.usd)}` : '';
+  L.push('', short ? 'LUCK CHECK' : 'TRUST CHECK 3: LUCK CHECK. '+LUCK_NOTE()+' '+PICKED_NOTE);
+  L.push(`Current rules profitable at all: E ${luckP(cur.e)} (w/o best day ${usdS(cur.e.trimDiff)}${day(cur.e)}), M ${luckP(cur.m)} (w/o best day ${usdS(cur.m.trimDiff)}${day(cur.m)})`);
+  if(short) return L;
+  L.push(`Your entries beat the current rules: ${luckP(you.e)}`);
+  const D = SV.money(F0, 3);
+  for(const r of D ? D.rows : []) if(r.kind==='h2h' || r.kind==='both'){ const o = SV.luckOf(F0, r.e), q = z => `${luckP(z)} by $, ${luckP(z, 'roi')} by ROI/slate, ahead ${usdS(z.diff)} (${usdS(z.trimDiff)} w/o best day)`; L.push(`${moneyName(r, fmt)}: E ${q(o.e)} | M ${q(o.m)} => ${SV.luckWord(o)}`); }
+  return L;
 }
 /* Dollars (person, Dec 21): totals across the run in $, both modes, overall + by sport (all-sports runs) + by site. */
 const usd = v => v==null || !isFinite(v) ? '–' : (v < -0.5 ? '-' : '')+'$'+Math.abs(Math.round(v)).toLocaleString();
@@ -1265,12 +1321,12 @@ function moneyExport(F0, fmt){
   return L;
 }
 // short copy: same rules, one line each
-function moneyShort(F0, fmt){
+function moneyShort(F0, fmt, tight){ // tight: the head-to-head rules' dollars go on their head-to-head lines instead; 2 = also no "no diversification" line
   const D = SV.money(F0, 1); if(!D) return []; // top 1 both-modes rule only, to leave room in one chat message
   const one = o => !o || !o.contests ? '-' : `fees ${usd(o.fees)}, pay ${usd(o.pay)}, net ${usdS(o.net)} (w/o best ${usdS(o.trimNet)})`;
   const grp = (r, mode, key, groups) => groups.length < 2 ? '' : '; '+groups.map(g=>{ const o = r[mode] && r[mode][key][g]; return `${key==='sport' ? sportShort(g) : g} ${!o || !o.contests ? '-' : usdS(o.net)+'/'+usd(o.fees)}`; }).join(', ');
   const L = ['', 'DOLLARS (totals; E = your entries, M = all contests at max; splits = net/fees)'];
-  for(const r of D.rows) L.push(`${moneyShortName(r, fmt)}: E ${one(r.e$ && r.e$.all)}${grp(r, 'e$', 'sport', D.sports)}${grp(r, 'e$', 'site', D.sites)}${r.kind==='you' ? '' : ` | M ${one(r.m$ && r.m$.all)}${grp(r, 'm$', 'sport', D.sports)}${grp(r, 'm$', 'site', D.sites)}`}`);
+  for(const r of D.rows) if((!tight || r.kind!=='h2h') && (tight!==2 || r.kind!=='plain')) L.push(`${moneyShortName(r, fmt)}: E ${one(r.e$ && r.e$.all)}${grp(r, 'e$', 'sport', D.sports)}${grp(r, 'e$', 'site', D.sites)}${r.kind==='you' ? '' : ` | M ${one(r.m$ && r.m$.all)}${grp(r, 'm$', 'sport', D.sports)}${grp(r, 'm$', 'site', D.sites)}`}`);
   return L;
 }
 /* Entries per tournament (person, Dec 22): the current rules at several entry counts per contest (SV.entryCounts). */
@@ -1480,6 +1536,7 @@ function exportText(){
   L0.push(SHARE_NOTE); if(splitNote()) L0.push(splitNote());
   if(SVF.notes.length) L0.push(`LEFT OUT: ${SVF.notes.join(' | ')}`);
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : `${v.change ? 'CHANGE' : 'KEEP'} (${SV.ruleText(v.top.c.rule, SVF.fmt)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`; L0.push(`BY ${name.toUpperCase().replace('CONTEST','SLATE')}: entries ${t(a)} | max ${t(b)}`); }
+  L0.push(...trustLines(F0, SVF.trust, SVF.fmt, false));
   L0.push(...moneyExport(F0, SVF.fmt));
   L0.push(...entriesExport(SVF.entries, true));
   L0.push(...digExport(SVF.dig, SVF.bands));
@@ -1515,20 +1572,22 @@ function shortText(){
   if(F0.cur.short || M.cur.short) head.push(`Current rules left entries empty (caps never loosen) on ${F0.cur.short} slates E, ${M.cur.short} M`);
   head.push(ln('No diversification', SV.stats(F0.plain, F0.cur.agg), SV.stats(M.plain, M.cur.agg)));
   { const a = SV.stats(F0.you, F0.cur.agg); head.push(`Your entries (what you played): ${p0(a.roi)}, w/o best ${p0(a.trim)}, top1 ${a.top1}`); }
-  head.push(...moneyShort(F0, fmt));
-  const entAt = head.length;
+  head.push(...trustLines(F0, SVF.trust, fmt, true));
+  const dolAt = head.length;
   head.push('', 'VERDICTS');
   for(const [m, name] of BC.METHODS){ const a = SV.verdict(F0, m), b = SV.verdict(M, m), t = v => !v.top ? '-' : SV.isCurrent(v.top.c.rule) ? 'KEEP (current first)' : `${v.change ? 'CHANGE' : 'KEEP'} (${rt(v.top.c.rule)} ${p0(v.top.st.roi)}; ${v.why}${v.H && v.H.roi!=null ? `; holdout ${p0(v.H.roi)} vs ${p0(v.H.def.roi)}` : ''})`;
     head.push(`${name.replace('contest','slate').replace('defaults','current rules')}: E ${t(a)} | M ${t(b)}`); }
   const HH = fmt==='showdown' || SV.h2h().length ? SV.headToHead(F0) : null;
-  if(HH){ head.push('', 'HEAD-TO-HEAD (current vs '+SV.h2hLabel()+')');
-    HH.rules.forEach(x=>head.push(`${ln(rt(x.c.rule), x.a, x.b)}${hot(x.H)} => ${x.change ? 'CHANGE' : 'KEEP'} (${x.why})`)); }
+  // tight (when the full lines don't fit): shorter heading, net dollars on the same line, no reason after KEEP, no holdout where
+  // the holdout never switched to the rule (it is the current rules' own result then)
+  const h2hL = tight => { if(!HH) return []; const L = ['', tight ? 'HEAD-TO-HEAD vs current (net = $; w/o best slate)' : 'HEAD-TO-HEAD (current vs '+SV.h2hLabel()+')'], net = c => { const o = SV.moneyOf(c); return `${usdS(o.net)} (${usdS(o.trimNet)})`; };
+    HH.rules.forEach(x=>L.push(`${ln(rt(x.c.rule), x.a, x.b)}${tight ? ` | net E ${net(x.c)}, M ${net(x.c.max)}` : ''}${tight && x.H && !x.H.adopted ? '' : hot(x.H)} | ${luckEM(SV.luckOf(F0, x.c))} => ${x.change ? 'CHANGE' : 'KEEP'}${tight && !x.change ? '' : ` (${x.why})`}`)); return L; };
   const B = SV.bothModes(F0), BL = SV.bothListHoldout(F0);
   const both = n => { const L = ['', `WINS >HALF OF SLATES IN BOTH MODES: ${B.length} rules${B.length > n ? ', top '+n : ''}`];
     if(BL) L.push(`List holdout: E ${p0(BL.entries.roi)} vs ${p0(BL.entries.def)}, M ${p0(BL.max.roi)} vs ${p0(BL.max.def)}, chosen on ${BL.adopted}/${BL.slates} => ${BL.wins ? 'BEATS current in both' : 'does NOT beat current in both'}`);
     B.slice(0, n).forEach((x, i)=>L.push(`${i+1}. ${ln(rt(x.c.rule), x.a, x.b)}${hot(SV.pairHoldout(F0, x.c))}`)); return L; };
   // split checks: current + head-to-head + flagged rules only (flagged first if it has to be cut)
-  let lean = 0; // 1: split checks drop "without best"; 2: split checks also drop the head-to-head rules (current + flagged only)
+  let lean = 0; // 1: split checks drop "without best"; 2: split checks also drop the head-to-head rules (current + flagged only); 3: also no "no diversification" dollars
   const one = (s, cur) => `${p0(s.roi)}${lean ? '' : ' w/o '+p0(s.trim)}${!cur && s.slatesOf ? ' '+s.slatesBeat+'/'+s.slatesOf : ''}`;
   const split = (S, keys, nameOf, title, maxFlag) => { if(!S) return []; const fl = x => ` FLAG (${x.flags.map(f=>'wins '+nameOf(f.wins)+', loses '+nameOf(f.loses)+' '+(f.mode==='max' ? 'M' : 'E')).join('; ')})`;
     const pickR = S.rules.filter(x=>x.cur || (x.h2h && lean < 2)), flagged = S.rules.filter(x=>!x.cur && !x.h2h && x.flags.length);
@@ -1546,9 +1605,11 @@ function shortText(){
   const sizeL = mf => !Sz || Sz.groups.length < 2 ? [] : split(Sz, Sz.groups, sizeAb, `BY CONTEST SIZE (SE / Small <5,000 / Large 5,000+; E ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.entries[g].slates+' sl'+(Sz.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.max[g].slates+' sl'+(Sz.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
   const cntAb = g => g==='n1' ? '1' : g==='n20' ? '2-20' : '21-150';
   const countL = mf => !Sn || Sn.groups.length < 2 ? [] : split(Sn, Sn.groups, cntAb, `BY LINEUP COUNT (contest entry limit 1 / 2-20 / 21-150; E ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.entries[g].slates+' sl'+(Sn.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.max[g].slates+' sl'+(Sn.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
+  // all sports: the current rule's description lists every sport and repeats in most rule names
+  const ALLCUR = SVF.sport==='ALL' ? SV.capText('current', fmt) : '';
   let t = '';
-  for(const [n, mf, ln2] of [[10, 5, 0], [10, 2, 0], [10, 2, 1], [7, 1, 1], [5, 0, 1], [3, 0, 1], [5, 1, 2], [3, 0, 2]]){ lean = ln2;
-    t = [...head.slice(0, entAt), ...entriesExport(SVF.entries, false, ln2), ...head.slice(entAt), ...both(n), ...sportL(mf), ...siteL(mf), ...sizeL(mf), ...countL(mf)].join('\n'); if(t.length <= SHORT_MAX) return t; }
+  for(const [n, mf, ln2] of [[10, 5, 0], [10, 2, 0], [10, 2, 1], [7, 1, 1], [5, 0, 1], [3, 0, 1], [5, 1, 2], [3, 0, 2], [3, 0, 3]]){ lean = ln2;
+    t = [...head.slice(0, dolAt), ...moneyShort(F0, fmt, ln2 > 2 ? 2 : ln2 > 0), ...entriesExport(SVF.entries, false, ln2), ...head.slice(dolAt), ...h2hL(ln2 > 0), ...both(n), ...sportL(mf), ...siteL(mf), ...sizeL(mf), ...countL(mf)].join('\n'); if(ALLCUR) t = t.split(ALLCUR).join('each sport\'s current rule'); if(t.length <= SHORT_MAX) return t; }
   return t.length > SHORT_MAX ? t.slice(0, SHORT_MAX - 40) + '\n[cut to fit; use Copy full results]' : t;
 }
 function exportMode(F){
