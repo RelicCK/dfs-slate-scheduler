@@ -19,7 +19,7 @@ h3{font-size:15px;margin:0 0 8px}
 .apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
 .apptabs a:hover{color:var(--ink)}
 .apptabs a.on{background:var(--accent);color:#fff}
-@media (max-width:600px){.top{flex-wrap:wrap;row-gap:6px}.apptabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1 0 100%;box-sizing:border-box}.apptabs a{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 4px;font-size:16px}}
+@media (max-width:600px){.top{flex-wrap:wrap;row-gap:6px}.apptabs{display:flex;flex-wrap:wrap;flex:1 0 100%;box-sizing:border-box}.apptabs a{display:flex;flex:1 1 auto;align-items:center;justify-content:center;min-height:44px;padding:0 4px;font-size:16px}}
 @media (max-width:385px){.apptabs a{font-size:15px}}
 @media (max-width:350px){.apptabs a{font-size:13px;padding:0 2px}}
 /* wide screens: tab bar sits top-left like the other pages; content stays a readable width under it */
@@ -103,7 +103,7 @@ a.fdbtn,a.fdbtn:visited{display:inline-block;background:var(--fd,#1493ff);color:
 <main>
   <header class="hdr">
     <div class="top">
-      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="ss-score.html" class="on" aria-current="page">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="analytics.html">Dupe Checker</a></nav>
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="ss-score.html" class="on" aria-current="page">Picker</a><a href="rooting.html">Rooting</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="analytics.html">Dupe Checker</a></nav>
 <script>/* Bankroll tab pulses until yesterday's balances are entered */
 function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll')||'{}'), y = new Date(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())+'T12:00Z'); y.setUTCDate(y.getUTCDate()-1); const k = y.toISOString().slice(0,10), v = b[k], due = !(v && !v.del);
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
@@ -157,6 +157,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=39"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=35"></script>
+<script src="js/ss-score-core.js?v=21"></script>
+<script src="js/settings-sync.js?v=2"></script>
+<script src="js/rooting.js?v=1"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/ss-start.js?v=5"></script>
 <script>
@@ -498,6 +501,7 @@ $('dl').onclick = ()=>{
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([up.csv], {type:'text/csv'}));
   a.download = (S.entName.replace(/\.csv$/i,'') || 'DKEntries')+'-picked.csv';
   if(window.Ledger && S.ledgerKey) Ledger.attachFile(S.ledgerKey, 'upload', a.download, up.csv, rulesNow()).catch(e=>console.error(e)); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  { const o = {csv: up.csv, entText: S.entText, entName: S.entName, sport: S.sport}, pool = S.pool, ent = S.ent; if(window.Rooting && o.entText) setTimeout(()=>Rooting.save({...o, own: Rooting.poolOwn(pool, ent)}).catch(e=>console.warn('Rooting:', e.message)), 50); } // Rooting tab
   const site = S.ent.site==='FD' ? 'FanDuel' : 'DraftKings', how = S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.';
   if(S.se){ $('msg').innerHTML = '<span class="'+(up.filled<up.toFill?'warn':'good')+'">Filled '+up.filled+' of '+up.toFill+' single-entry entries with the Picker. '+(up.kept ? up.kept+' other entr'+(up.kept===1?'y is':'ies are')+' in the file exactly as they were. ' : '')+(up.blank ? up.blank+' other entr'+(up.blank===1?'y was':'ies were')+' blank, so '+(up.blank===1?'it is':'they are')+' left out and keep whatever lineup '+(up.blank===1?'it has':'they have')+' on '+site+'. ' : '')+how+'</span>'; return; }
   if(S.keep){ $('msg').innerHTML = '<span class="'+(up.filled<up.toFill?'warn':'good')+'">Filled '+up.filled+' of '+up.toFill+' entries with the Picker'+(S.mix ? ' ('+Math.min(up.filled, S.mix.res.picks.length)+' single-entry with the single entry rules)' : '')+'. '+(keepMulti(kaKey()) ? 'Multi-entry' : 'Small multi-entry')+' contests: '+(up.kept ? up.kept+' entr'+(up.kept===1?'y is':'ies are')+' in the file exactly as '+(up.kept===1?'it was':'they were')+'. ' : '')+(up.blank ? up.blank+' blank entr'+(up.blank===1?'y is':'ies are')+' left out and keep whatever lineup '+(up.blank===1?'it has':'they have')+' on '+site+'. ' : '')+how+'</span>'; return; }

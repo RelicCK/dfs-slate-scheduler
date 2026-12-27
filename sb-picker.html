@@ -19,7 +19,7 @@ h3{font-size:15px;margin:0 0 8px}
 .apptabs a{font-size:15px;font-weight:600;padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;white-space:nowrap;line-height:1.3}
 .apptabs a:hover{color:var(--ink)}
 .apptabs a.on{background:var(--accent);color:#fff}
-@media (max-width:600px){.top{flex-wrap:wrap;row-gap:6px}.apptabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1 0 100%;box-sizing:border-box}.apptabs a{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 4px;font-size:16px}}
+@media (max-width:600px){.top{flex-wrap:wrap;row-gap:6px}.apptabs{display:flex;flex-wrap:wrap;flex:1 0 100%;box-sizing:border-box}.apptabs a{display:flex;flex:1 1 auto;align-items:center;justify-content:center;min-height:44px;padding:0 4px;font-size:16px}}
 @media (max-width:385px){.apptabs a{font-size:15px}}
 @media (max-width:350px){.apptabs a{font-size:13px;padding:0 2px}}
 /* wide screens: tab bar sits top-left like the other pages; content stays a readable width under it */
@@ -127,7 +127,7 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 <main>
   <header class="hdr">
     <div class="top">
-      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="ss-score.html" class="on">Picker</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="analytics.html">Dupe Checker</a></nav>
+      <nav class="apptabs" aria-label="Pages"><a href="./">Slate Locks</a><a href="ss-score.html" class="on">Picker</a><a href="rooting.html">Rooting</a><a href="bankroll.html">Bankroll</a><a href="backtest.html">Backtest</a><a href="contests.html">Contests</a><a href="analytics.html">Dupe Checker</a></nav>
     </div>
     <div class="subnav"><a href="sabersim.html">Slates &amp; Dupe study</a><b>SaberSim Picker</b></div>
     <div class="small muted statusline">Fill your DraftKings or FanDuel entries file from a SaberSim lineup pool, keeping lineups that won't be heavily duplicated.</div>
@@ -187,6 +187,9 @@ td input.fld{width:80px;padding:3px 5px;font:inherit;font-size:13px;text-align:r
 <script src="js/backtest-core.js?v=34"></script>
 <script src="js/sb-picker-core.js?v=13"></script>
 <script src="js/entry-sync.js?v=4"></script>
+<script src="js/ss-score-core.js?v=21"></script>
+<script src="js/settings-sync.js?v=2"></script>
+<script src="js/rooting.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore, SB = window.SaberSimCore, PC = window.PickerCore, SP = window.SbPickerCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -355,7 +358,9 @@ function renderStats(cs){
 }
 $('expView').onchange = renderExp; $('expAll').onchange = renderExp;
 $('dl').onclick = ()=>{ if(!RES) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([RES.upload.csv], {type:'text/csv'}));
-  a.download = (F.ent.name.replace(/\.csv$/i,'') || 'DKEntries')+'-sabersim.csv'; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+  a.download = (F.ent.name.replace(/\.csv$/i,'') || 'DKEntries')+'-sabersim.csv';
+  { const o = {csv: RES.upload.csv, entText: F.ent.text, entName: F.ent.name}, pt = F.pool.text; if(window.Rooting) setTimeout(()=>{ const pool = SB.parsePool(pt), ent = PC.parseEntries(o.entText); Rooting.save({...o, sport: PC.detectSport('', pool, ent), own: Rooting.poolOwn(pool, ent)}).catch(e=>console.warn('Rooting:', e.message)); }, 50); } // Rooting tab
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 const dz = $('drop');
 dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
 dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');

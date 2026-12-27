@@ -59,6 +59,16 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file, only with the slate's entries file. Without one the main button asks for it, and "Picks list only" saves a list named "NOT FOR UPLOAD ..." (DK and FD reject it: no entry IDs or contests). Not part of the contest ledger.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
+## Rooting (`rooting.html`)
+
+Who to root for and against, from the final upload files the pickers hand you.
+
+- Every upload downloaded from a picker is saved as one record per slate (`Rooting.save`), in IndexedDB `dfsRooting` and, with History sync on, in the private repo (`settings/rooting.json`). A newer file for the same slate replaces its entries one by one (matched on entry ID). Slates drop out 36 hours after their last game. Files can also be added by hand on the page.
+- Money = entry fees riding on a player, across all slates and both sites. Field = projected ownership worked out from the pool's Own column (`SsScoreCore.poolOwn`); "above the field" = his money minus what the field's share would be. Root against = you're at least 8 points under the field.
+- One player on DraftKings and FanDuel: same team, names compared without accents, dots and Jr / III; team defenses by team; then last name plus first letter (Alex / Alexandre Sarr), or a last name only he has on that team with a shared position. Two players on one site are never joined. See `people()` in `js/rooting.js`.
+- Scores and game status come from ESPN's scoreboard every minute; finished games fold away and leave the lists.
+- `node tests/rooting-tests.js [DK entries.csv FD entries.csv [sport]]` runs the checks; with two real files of the same games it lists the names it joined.
+
 ## Trust checks (Backtest tab, Savant Score backtest)
 
 At the top of every run and in both copies. They don't change the verdicts or the Picker.
