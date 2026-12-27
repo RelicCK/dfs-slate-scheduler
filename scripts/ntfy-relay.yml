@@ -26,5 +26,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
         run: |
-          curl -fsSL https://raw.githubusercontent.com/RelicCK/dfs-slate-scheduler/main/scripts/ntfy_relay.py -o /tmp/ntfy_relay.py
+          # raw.githubusercontent.com sometimes answers 503 (four failed runs on Dec 27, 2026), so retry, then
+          # get the same file through the GitHub API instead.
+          curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --max-time 20 https://raw.githubusercontent.com/RelicCK/dfs-slate-scheduler/main/scripts/ntfy_relay.py -o /tmp/ntfy_relay.py ||
+            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/RelicCK/dfs-slate-scheduler/contents/scripts/ntfy_relay.py?ref=main' -o /tmp/ntfy_relay.py
           python3 /tmp/ntfy_relay.py
