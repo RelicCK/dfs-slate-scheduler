@@ -64,6 +64,7 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 Who to root for and against, from the final upload files the pickers hand you.
 
 - Every upload downloaded from a picker is saved as one record per slate (`Rooting.save`), in IndexedDB `dfsRooting` and, with History sync on, in the private repo (`settings/rooting.json`). A newer file for the same slate replaces its entries one by one (matched on entry ID). Slates drop out 36 hours after their last game. Files can also be added by hand on the page.
+- Slates with no saved download (other browser) are rebuilt once they start, from the Savant pool and entries file in the contest ledger with the Savant Score Picker's rules (`Rooting.rebuild`); a real download always replaces a rebuilt one.
 - Money = entry fees riding on a player, across all slates and both sites. Field = projected ownership worked out from the pool's Own column (`SsScoreCore.poolOwn`); "above the field" = his money minus what the field's share would be. Root against = you're at least 8 points under the field.
 - One player on DraftKings and FanDuel: same team, names compared without accents, dots and Jr / III; team defenses by team; then last name plus first letter (Alex / Alexandre Sarr), or a last name only he has on that team with a shared position. Two players on one site are never joined. See `people()` in `js/rooting.js`.
 - Scores and game status come from ESPN's scoreboard every minute; finished games fold away and leave the lists.
