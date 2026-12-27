@@ -999,11 +999,12 @@ function luckWord(x){
    CURRENT = that sport. The run's own result is used when the grid already has the rule. Slates whose pool can't run it
    (no P90 values, no ownership) are left out and counted. */
 function trustCand(F, items, sport, make){
-  const go = () => { const r = make(), id = ruleId(r), have = !ALL && F.cands.find(c=>ruleId(c.rule)===id), text = ruleText(r, FMT);
+  const all = ALL; // read before inSport turns it off: an all-sports run's rule with the same id follows each sport, so it isn't this rule
+  const go = () => { const r = make(), id = ruleId(r), have = !all && F.cands.find(c=>ruleId(c.rule)===id), text = ruleText(r, FMT);
     if(have) return {c: have, text, left: 0, keys: new Set(items.map(it=>it.key))};
     const ok = items.filter(it=>canRun(it.S, r));
     return {c: mkCand2(r, ok.flatMap(it=>runItem1(it, r)), ok.flatMap(it=>runItem1(it, r, false, 'max'))), text, left: items.length - ok.length, keys: new Set(ok.map(it=>it.key))}; };
-  return ALL ? inSport(sport, go) : go();
+  return all ? inSport(sport, go) : go();
 }
 /* The pieces of the check, so the page can pause between them: trustSteps -> [fn], each adds to T. */
 function trustSteps(F, items, T){

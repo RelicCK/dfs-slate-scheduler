@@ -404,6 +404,10 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
     V.setSport('ALL', 'classic'); const all = [...items, mk('d', '2026-12-24', 'NHL')], FA = V.search(all, V.grid(V.parseLists({cap: 'current'}), 'classic').slice(0, 1)), TA = V.trustRun(FA, all);
     t('all sports: one new-slates line per sport, challengers on their own sport', TA.fresh.map(z=>z.sport).join()==='NBA,NHL' && TA.watch.map(z=>z.sport+z.all.m.slates).join()==='NBA3,NBA3,NHL1' && V.isAllRun(), TA.watch.map(z=>z.sport+z.all.m.slates));
     t('all sports: same dollars as the sport\'s own run', [0, 1].every(i=>TA.watch[i].all.m.net===T.watch[i].all.m.net && TA.watch[i].all.m.curNet===T.watch[i].all.m.curNet) && TA.fresh[0].prev.m.net===f.prev.m.net);
+    { // NBA showdown's replaced rule has the same id as the all-sports current rule: it still has to run as NBA's old rule
+      V.setSport('ALL', 'showdown'); const n = {...mk('n', '2026-12-26', 'NBA'), S: SP, slate: {pool}}, cur = {rule: {...V.CURRENT}, rows: [], agg: new Map()}; cur.max = cur;
+      const F2 = {cands: [cur], cur, dates: new Map([['n', '2026-12-26']])}, P = V.trustCand(F2, [n], 'NBA', V.RULE_LOG['showdown|NBA'].prev);
+      t('all sports: a rule is never taken from the run by id alone', P.c!==cur && P.c.max.rows.length===1 && V.isAllRun()); }
   }finally{ BC.lineupPoints = keep; } }
 V.setSport('');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
