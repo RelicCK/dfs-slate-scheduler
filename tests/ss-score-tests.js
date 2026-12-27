@@ -171,4 +171,12 @@ t('default showdown cap = share x1.5: 30% of 20 -> 9, 2% of 20 -> 1 (5% min cap)
   const a = P.uploadCSV(dp, ent, dp.rows.slice(0, 2)).assigned;
   t('upload says which lineup each entry got', a.length===2 && a.find(x=>x.entry.contestId==='A').pick===dp.rows[0] && a.find(x=>x.entry.id==='0').pick===dp.rows[1]);
 }
+{ const mk = (slots, rows) => ({slots, capIdx:-1, rows: rows.map((ids, i)=>({i, ids}))}), k = x=>x, show = r => r.groups.map(g=>g+':'+[...r.of].filter(x=>x[1].pos===g).map(x=>x[0]+(x[1].all.includes('/') ? '('+x[1].all+')' : '')).join(',')).join(' ');
+  const nba = mk(['PG','SG','SF','PF','C','G','F','UTIL'], [['a','b','c','d','e','f','g','h']]), np = {a:'PG/G/UTIL', b:'PG/SG/G/UTIL', c:'SF/F/UTIL', d:'PF/C/F/UTIL', e:'C/UTIL', f:'SG/G/UTIL', g:'PF/F/UTIL', h:'C/UTIL'};
+  t('positions: NBA, each player once under his first position, G/F/UTIL ignored', show(S.positions(nba, k, x=>np[x]))==='PG:a,b(PG/SG) SG:f SF:c PF:d(PF/C),g C:e,h', show(S.positions(nba, k, x=>np[x])));
+  const nfl = mk(['QB','RB','WR','TE','FLEX','DEF'], [['q','r','w','t','x','z'], ['q','x','w','t','r','z'], ['q','r','w','t','y','z']]);
+  t('positions: no player list -> the slots used in the pool; FLEX only -> Other', show(S.positions(nfl, k, null))==='QB:q RB:r,x WR:w TE:t DEF:z Other:y', show(S.positions(nfl, k, null)));
+  t('positions: FanDuel defense "D" goes under DEF', S.positions(nfl, k, x=>x==='z' ? 'D' : '').of.get('z').pos==='DEF');
+  t('positions: NHL keeps G (goalie) and D', S.positions(mk(['C','W','D','G','UTIL'], [['1','2','3','4','5']]), k, x=>({1:'C',2:'W',3:'D',4:'G',5:'W'})[x]).groups.join()==='C,W,D,G');
+  t('positions: one-position sports have one group', S.positions(mk(['G','G','G'], [['1','2','3']]), k, null).groups.length===1); }
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);

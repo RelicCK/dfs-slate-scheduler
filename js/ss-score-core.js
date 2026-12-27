@@ -298,6 +298,30 @@ function exposure(pool, ent, res){
     return row; }).sort((a,b)=>b.pool-a.pool || b.picks-a.picks);
 }
 
+/* Classic: the position each player is listed under. posOf(id) = the site's position text ("PG/SG", "PG/G/UTIL") or ''.
+   Roster slots that take several positions (FLEX, UTIL; G and F when the roster has PG) don't count. A player with several
+   positions goes under the first one, so nobody is listed twice; one without a known position goes under the slot he fills
+   most in the pool. Returns {groups: position labels in roster order, of: Map player key -> {pos, all: "PG/SG"}}. */
+function positions(pool, key, posOf){
+  const up = v => String(v||'').toUpperCase().split('/').map(x=>x.trim()).filter(Boolean);
+  const hoops = pool.slots.some(s=>up(s).includes('PG'));
+  const wide = x => /FLEX$|^(UTIL|UT)$/.test(x) || (hoops && (x==='G' || x==='F'));
+  const slots = pool.slots.map(s=>up(s).filter(x=>!wide(x))), order = [...new Set(slots.flat())];
+  const def = order.find(x=>x==='DEF' || x==='DST'); // defenses: FanDuel lists them as "D"
+  const fix = x => def && !order.includes(x) && /^(D|DEF|DST)$/.test(x) ? def : x;
+  const seen = new Map(), idOf = new Map();
+  for(const r of pool.rows) r.ids.forEach((id, j)=>{ const k = key(id); if(!idOf.has(k)) idOf.set(k, new Set()); idOf.get(k).add(id);
+    const p = slots[j].join('/'); if(p){ const m = seen.get(k) || new Map(); m.set(p, (m.get(p)||0)+1); seen.set(k, m); } });
+  const of = new Map();
+  for(const [k, ids] of idOf){
+    let all = []; for(const id of ids){ all = [...new Set(up(posOf && posOf(id)).map(fix).filter(x=>!wide(x)))]; if(all.length) break; }
+    if(!all.length && seen.has(k)) all = [[...seen.get(k)].sort((a,b)=>b[1]-a[1])[0][0]];
+    of.set(k, all.length ? {pos: all[0], all: all.join('/')} : {pos: 'Other', all: ''});
+  }
+  const at = p => { const i = order.indexOf(p.split('/')[0]); return p==='Other' ? 1e6 : i<0 ? 1e5 : i; };
+  return {groups: [...new Set([...of.values()].map(x=>x.pos))].sort((a,b)=>at(a)-at(b)), of};
+}
+
 /* Rules for small contests under the size split: the main rules with the small player / captain cap settings. */
 function smallOpt(o){ const s = {noPlayerCap: !!o.sNoPl, cptCap: o.sCptCap==='share' ? 'share' : 'same', cptTol: Math.max(0, Number(o.sCptTol)||0), repick: Math.max(0, Math.floor(Number(o.sRepick)||0)), uniqDrop: !!o.sUniqDrop};
   if(Number(o.sMult) > 0){ s.mult = Number(o.sMult); s.tol = Math.max(0, Number(o.sTol)||0); } // own player cap: pool share x sMult
@@ -368,6 +392,6 @@ function picksCSV(pool, res){
   return DC.toCSV([[...pool.slots, ...(pool.byFile ? [] : [pool.scoreCol]), 'Rank'], ...res.picks.map(r=>[...r.ids, ...(pool.byFile ? [] : [isNaN(r.score) ? '' : r.score]), r.rank])])+'\r\n';
 }
 
-const api = {dropUniq, poolOwn, dupeRate, schedule, CLASSIC_DIG, bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, picksCSV, smallOpt, pickBySize};
+const api = {dropUniq, poolOwn, dupeRate, schedule, CLASSIC_DIG, bigSlate, DEFAULTS, SD_SETS, sdSet, sdDefaults, CL_SETS, clSet, clDefaults, walkOrder, LOOSEN, flatCap, capPct, capCount, hasScore, isTop1Pool, parsePool, order, poolShares, pick, exposure, positions, picksCSV, smallOpt, pickBySize};
 if(isNode) module.exports = api; else root.SsScoreCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
