@@ -213,9 +213,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=36"></script>
 <script src="js/entry-sync.js?v=4"></script>
-<script src="js/backtest-core.js?v=35"></script>
+<script src="js/backtest-core.js?v=36"></script>
 <script src="js/ss-score-core.js?v=20"></script>
-<script src="js/ss-backtest-core.js?v=43"></script>
+<script src="js/ss-backtest-core.js?v=44"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1192,7 +1192,7 @@ async function run(){
     // every slate the run looked at counts as seen, including ones left out (the results line names them and why),
     // so a slate that can't be used doesn't stay "new" forever
     if(src!=='old'){ if(sport==='ALL'){ const by = {}; for(const x of list) (by[x.r.sport||'?'] = by[x.r.sport||'?'] || []).push(x.key); markRuns(Object.entries(by), fmt); } else markRun(sport, fmt, list.map(x=>x.key)); }
-    say(''); $('svProg').hidden = true; render();
+    say('Putting the results together…', 1); await tick(); render(); say(''); $('svProg').hidden = true;
   }catch(err){ console.error(err); say('<span class="warn">'+esc(err.message)+'</span>'); }
   finally{ $('svRun').disabled = false; }
 }

@@ -605,7 +605,8 @@ function bothModes(F){
     if(a.slatesOf && b.slatesOf && a.slatesBeat > a.slatesOf/2 && b.slatesBeat > b.slatesOf/2) out.push({c, a, b, score: Math.min(a.trim, b.trim)}); });
   return out.sort((x, y)=>y.score-x.score || simpler(x.c.rule)-simpler(y.c.rule));
 }
-const stats = (c, curAgg, skip) => BC.aggStats(c.agg, curAgg, skip, true);
+// skip: one slate left out (holdouts), from totals kept per candidate; only the parts a holdout needs
+const stats = (c, curAgg, skip) => skip==null ? BC.aggStats(c.agg, curAgg, null, true) : BC.looSlates(c.agg, curAgg, skip);
 const beatsHalf = s => !!s.slatesOf && s.slatesBeat > s.slatesOf/2;
 // every slate in either mode (the held-out slates)
 const slateKeys = F => { const M = modeView(F, 'max'); return [...new Set([...F.cur.agg.keys(), ...M.cur.agg.keys()])]; };
@@ -633,9 +634,10 @@ function pairHoldout(F, c){
    the list and take its top rule (best lower "without best slate"); none -> current. */
 function bothListHoldout(F){
   const M = modeView(F, 'max'); if(!F.cur) return null; if(F._blh && F._blh.n===F.cands.length) return F._blh.r; // slow on big grids: once per run
+  const curI = F.cands.map(c=>isCurrent(c.rule)), ties = F.cands.map(c=>simpler(c.rule));
   const r = bothHoldoutBy(F, s => { let best = -1, bv = -Infinity, bt = Infinity;
-    F.cands.forEach((c, i)=>{ if(isCurrent(c.rule)) return; const a = stats(c, F.cur.agg, s); if(!beatsHalf(a)) return; const b = stats(M.cands[i], M.cur.agg, s); if(!beatsHalf(b)) return;
-      const v = Math.min(a.trim, b.trim), t = simpler(c.rule); if(v > bv + 1e-12 || (Math.abs(v-bv)<=1e-12 && t < bt)){ best = i; bv = v; bt = t; } });
+    F.cands.forEach((c, i)=>{ if(curI[i]) return; const a = stats(c, F.cur.agg, s); if(!beatsHalf(a)) return; const b = stats(M.cands[i], M.cur.agg, s); if(!beatsHalf(b)) return;
+      const v = Math.min(a.trim, b.trim), t = ties[i]; if(v > bv + 1e-12 || (Math.abs(v-bv)<=1e-12 && t < bt)){ best = i; bv = v; bt = t; } });
     return best; });
   F._blh = {n: F.cands.length, r}; return r;
 }

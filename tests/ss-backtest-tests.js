@@ -409,5 +409,10 @@ t('flex cap parses for players, not captains', V.parseLists({cap:'flex30', cpt:'
       const F2 = {cands: [cur], cur, dates: new Map([['n', '2026-12-26']])}, P = V.trustCand(F2, [n], 'NBA', V.RULE_LOG['showdown|NBA'].prev);
       t('all sports: a rule is never taken from the run by id alone', P.c!==cur && P.c.max.rows.length===1 && V.isAllRun()); }
   }finally{ BC.lineupPoints = keep; } }
+{ // one slate left out from kept totals (Dec 28) = walking every slate again
+  const BC = require('../js/backtest-core.js'), mk = () => new Map(Array.from({length: 40}, (_, i)=>['s'+i, {cost: i%9 ? 10 : 0, pay: Math.round(rnd()*4)*7, top1: 0, top01: 0, contests: 1, copies: 0, heavy: 0, known: 0}])), d = mk(); d.delete('s4');
+  let bad = 0; for(let k=0;k<20;k++){ const a = mk(); if(k%2) a.delete('s7'); for(const s of [...d.keys(), 's4', 'nope']){ const x = BC.aggStats(a, d, s, true), y = BC.looSlates(a, d, s);
+    if(Math.abs(x.roi-y.roi) > 1e-12 || Math.abs(x.trim-y.trim) > 1e-12 || x.slatesBeat!==y.slatesBeat || x.slatesOf!==y.slatesOf || x.slates!==y.slates) bad++; } }
+  t('holdout shortcut = the full walk, ties and free slates included', bad===0, bad); }
 V.setSport('');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
