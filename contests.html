@@ -122,7 +122,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label class="small"><input type="checkbox" id="fExtra"> Contests I didn't enter</label>
     </div>
     <div id="list"></div>
-    <div class="note">Results are read from the finished standings saved in your contest ledger (added on the Picker the day after). Your entries are found by entry ID: real rank, field size, top 1% and top 0.1% by rank. Winnings: FanDuel results files carry the real prizes; DraftKings standings don't, so DK winnings are estimates from the Dupe Checker payout model (13% rake, 20% of the field paid, 1st gets 30%, min cash 1.5x fee), marked "est.". Bankroll change is the real daily change in your DK + FD balances from the Bankroll tab (it includes deposits and withdrawals). Results are worked out once per contest and kept on this device.</div>
+    <div class="note">Results are read from the finished standings saved in your contest ledger (added on the Picker the day after). Your entries are found by entry ID: real rank, field size, top 1% and top 0.1% by rank. Winnings are the real prizes: FanDuel results files carry them, and for DraftKings your finishing places are paid from the contest's own prize table (ties share). The tables are fetched for you through your History repo, usually within a couple of minutes; until then a contest shows an estimate (13% rake, 20% of the field paid, 1st gets 30%, min cash 1.5x fee), marked "est.". Bankroll change is the real daily change in your DK + FD balances from the Bankroll tab (it includes deposits and withdrawals). Results are worked out once per contest and kept on this device.</div>
   </section>
 </main>
 
@@ -131,7 +131,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/picker-core.js?v=39"></script>
 <script src="js/ledger.js?v=36"></script>
 <script src="js/entry-sync.js?v=4"></script>
-<script src="js/contests-core.js?v=1"></script>
+<script src="js/contests-core.js?v=2"></script>
+<script src="js/settings-sync.js?v=2"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id), K = window.ContestsCore;
@@ -192,8 +193,8 @@ function renderCalendar(filtered){
   $('tiles').innerHTML = T.contests || bankN ? [
     tile(T.contests.toLocaleString(), `contests, ${T.entries.toLocaleString()} entries`),
     tile(usd0(T.fees), 'entry fees'),
-    T.read ? tile(signed(T.net), `${T.real ? '' : 'est. '}result, ${T.read}/${T.withRes + T.pending} read`, cls(T.net)) : '',
-    T.read ? tile(pct(T.roi), 'ROI'+(T.real ? '' : ' (est.)'), cls(T.roi)) : '',
+    T.read ? tile(signed(T.net), `result, ${T.read}/${T.withRes + T.pending} read${T.estimated ? `, ${T.estimated===T.read ? 'all' : T.estimated} est.` : ''}`, cls(T.net)) : '',
+    T.read ? tile(pct(T.roi), T.estimated && T.estimated===T.read ? 'ROI (est.)' : 'ROI', cls(T.roi)) : '',
     T.read ? tile(T.top1+(T.top01 ? ` <small class="muted">(${T.top01})</small>` : ''), 'top 1% finishes'+(T.top01 ? ' (top 0.1%)' : '')) : '',
     bankN ? tile(signed(bankNet), 'bankroll change', cls(bankNet)) : ''].join('') : '<div class="small muted">No contests this month'+(ST.site||ST.sport||ST.format||ST.q ? ' with these filters' : '')+'.</div>';
   const first = new Date(Date.UTC(y, mo-1, 1)).getUTCDay(), last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
@@ -211,7 +212,7 @@ function renderCalendar(filtered){
   }
   $('cal').innerHTML = h;
   $('calNote').textContent = ST.view==='bank' ? 'Bankroll change: each day you saved on the Bankroll tab minus the day saved before it ("2d" = covers a skipped day). Tap a day to list its contests.'
-    : 'Contest results: winnings minus fees for contests with finished standings (DraftKings winnings are estimates; "…" = standings not read yet or still missing). Tap a day to list its contests.';
+    : 'Contest results: winnings minus fees for contests with finished standings, from the real prizes'+(T.estimated ? ` (except ${T.estimated} DraftKings contest${T.estimated===1 ? '' : 's'} still on an estimate)` : '')+'. "…" = standings not read yet or still missing. Tap a day to list its contests.';
 }
 
 function renderList(filtered){
@@ -274,7 +275,7 @@ function nextToRead(){
   const range = ST.day ? {from: ST.day, to: ST.day} : monthRange(ST.month);
   // the list in view first, then the rest of the month for the calendar
   const scopes = [K.filterRows(allRows(), Object.assign({site: ST.site, sport: ST.sport, format: ST.format, q: ST.q}, range)), K.filterRows(allRows(), monthRange(ST.month))];
-  for(const rows of scopes) for(const r of rows) for(const c of r.contests){ const k = K.sumKey(c); if(c.result && !c.sum && !failed.has(k)) return {r, c, k}; }
+  for(const rows of scopes) for(const r of rows) for(const c of r.contests){ const k = K.sumKey(c); if(c.result && (!c.sum || c.old) && !failed.has(k)) return {r, c, k}; }
   return null;
 }
 async function textOf(f){
@@ -289,7 +290,7 @@ async function loadAll(){
     for(let job; (job = nextToRead()); ){
       n++; $('status').textContent = `Reading finished standings: ${job.r.label}, ${job.c.name}…`;
       try{
-        const sum = K.summarize(await textOf(job.c.result), job.c.result.name, job.c);
+        const sum = K.applyPrizes(K.summarize(await textOf(job.c.result), job.c.result.name, job.c), prizeOf(job.r, job.c));
         sums = LS.get('contestSums', {}); sums[job.k] = sum; LS.set('contestSums', sums);
       }catch(e){ failed.set(job.k, e.message || String(e)); }
       rerender();
@@ -297,6 +298,44 @@ async function loadAll(){
     }
   }finally{ loading = false; }
   statusLine(n);
+  loadPrizes();
+}
+
+// ---------- real DraftKings prizes ----------
+/* DraftKings refuses its prize tables to other web pages, so a job in the History repo saves them there (prizes/dk-<month>.json,
+   scripts/dk_prizes.py). This reads the months in view and swaps estimates for real winnings. When a table is missing it
+   asks for a run by writing settings/dk-prizes.json, then looks again a few times. */
+const prizes = {}; // month -> {contests, at} (this visit only: once applied, the real winnings are kept with the result)
+const ASK_EVERY = 6*3600e3, PRIZE_FRESH = 60e3, LOOKS = [60e3, 60e3, 120e3, 300e3];
+let prizing = false, looks = 0, lookTimer = null;
+function prizeOf(r, c){ const p = prizes[r.date.slice(0,7)]; return r.site==='DK' && p && p.contests[c.id] || null; }
+function estimated(){ // DraftKings contests of the month in view still on an estimate that a prize table could settle
+  return K.filterRows(allRows(), monthRange(ST.month)).filter(r=>r.site==='DK').flatMap(r=>r.contests.filter(c=>!c.extra && /^\d+$/.test(c.id) && c.sum && c.sum.won==null && c.sum.pos).map(c=>({r, c})));
+}
+async function loadPrizes(){
+  if(prizing || loading || !SettingsSync.configured() || !ST.month) return;
+  const month = ST.month; let todo = estimated(); if(!todo.length) return;
+  prizing = true;
+  try{
+    if(!prizes[month] || Date.now()-prizes[month].at > PRIZE_FRESH){
+      const j = await SettingsSync.readFile(`prizes/dk-${month}.json`);
+      prizes[month] = {contests: (j && j.format==='dk-prizes' && j.contests) || {}, at: Date.now()};
+    }
+    let n = 0; sums = LS.get('contestSums', {});
+    for(const {r, c} of todo){ const k = K.sumKey(c), was = sums[k], now = K.applyPrizes(was, prizeOf(r, c)); if(now!==was){ sums[k] = now; n++; } }
+    if(n){ LS.set('contestSums', sums); rerender(); }
+    const left = todo.filter(({r, c})=>!prizeOf(r, c)).map(({c})=>c.id).sort();
+    if(left.length) await askForPrizes(left);
+  }catch(e){ /* offline or GitHub refused: the estimates stay, the next visit tries again */ }
+  finally{ prizing = false; }
+}
+async function askForPrizes(ids){
+  const last = LS.get('prizeAsk', null), known = new Set(last && Date.now()-last.at < ASK_EVERY ? last.ids : []);
+  if(ids.some(id=>!known.has(id))){
+    const at = Date.now(); if(!await SettingsSync.push('dk-prizes', {ids}, at)) return;
+    LS.set('prizeAsk', {at, ids}); looks = 0;
+  }
+  if(looks < LOOKS.length && !lookTimer) lookTimer = setTimeout(()=>{ lookTimer = null; loadPrizes(); }, LOOKS[looks++]);
 }
 function statusLine(n){
   const L = Ledger.load(), c = Ledger.syncCfg();

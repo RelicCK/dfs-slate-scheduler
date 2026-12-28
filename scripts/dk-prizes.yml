@@ -1,0 +1,31 @@
+# DraftKings prize tables for the Contests page (https://relicck.github.io/dfs-slate-scheduler/contests.html).
+# Lives in your private dfs-history repo as .github/workflows/dk-prizes.yml.
+# DraftKings refuses its public prize tables to other web pages, so this job reads the contest ledger here and saves
+# the table of each finished DraftKings contest you entered to prizes/dk-<month>.json. No DraftKings login is used.
+# Script: scripts/dk_prizes.py in RelicCK/dfs-slate-scheduler.
+name: DK prizes
+on:
+  push:
+    branches: [main]
+    paths: ['settings/dk-prizes.json']   # the page asks for a run
+  schedule:
+    - cron: '41 13 * * *'   # every morning, 8:41 AM Eastern (9:41 in summer)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dk-prizes
+  cancel-in-progress: false
+jobs:
+  prizes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Save DraftKings prize tables
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # raw.githubusercontent.com sometimes answers 503, so retry, then get the same file through the GitHub API.
+          curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors --max-time 20 https://raw.githubusercontent.com/RelicCK/dfs-slate-scheduler/main/scripts/dk_prizes.py -o /tmp/dk_prizes.py ||
+            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/RelicCK/dfs-slate-scheduler/contents/scripts/dk_prizes.py?ref=main' -o /tmp/dk_prizes.py
+          python3 /tmp/dk_prizes.py
