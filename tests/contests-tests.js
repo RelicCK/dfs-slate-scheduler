@@ -13,6 +13,17 @@ t('best rank 1, top 1% counts rank 1 only', s.best===1 && s.top1===1 && s.top01=
 t('estimate: rank 1 paid, rank 10 not', s.cashed===1 && s.est > 0, s);
 t('DK has no real winnings', s.won===null);
 
+// Real DraftKings prizes: places paid from the contest's own table, ties share, places dropped once paid
+t('places kept until paid: 1st alone, 10th alone', JSON.stringify(s.pos)==='[[1,1,1],[10,1,1]]', s.pos);
+const paid = K.applyPrizes(s, {p:[[1,1,20],[2,3,5]]});
+t('real prizes: 1st wins $20, 10th nothing', paid.won===20 && paid.cashed===1 && !paid.pos && s.won===null, paid);
+t('ties share: 2 of 3 entries tied for 2nd over $10, $6, $0 -> 2 x $5.33', K.payPlaces([[2,3,2]], [[1,1,50],[2,2,10],[3,3,6]]).won===10.67);
+t('a tie across the last paid place, inside a wide tier', K.payPlaces([[95,10,1]], [[1,1,500],[2,100,8]]).won===4.8);
+t('no table yet, or DraftKings dropped the contest: estimate stays', K.applyPrizes(s, null)===s && K.applyPrizes(s, {gone:1})===s);
+{ const tie = [SH]; for(let i=0;i<4;i++) tie.push([String(i<3?1:4), String(20+i), 'u'+i, '0', i<3?'50':'40', 'CPT A FLEX B FLEX C FLEX D FLEX E FLEX F'+i]);
+  const x = K.summarize(C.toCSV(tie), 'contest-standings-1.csv', {id:'1', fee:'$5', entries:['20','21','23']});
+  t('summarize: 2 of mine in a 3-way tie for 1st, one 4th', JSON.stringify(x.pos)==='[[1,3,2],[4,1,1]]', x.pos); }
+
 // FD results file with a Won column
 const FH = ['Rank','Entry Id','Entry Name','Points','Lineup','Won'];
 const fd = [FH, ['1','7','me','90','MVP A UTIL B UTIL C UTIL D UTIL E','$25.00'], ['2','8','x','80','MVP B UTIL A UTIL C UTIL D UTIL E','$0']];
@@ -32,6 +43,11 @@ t('two slates, newest first, extras left out', R.length===2 && R[0].key==='b' &&
 t('fees = fee x entries', R[1].fees===10 && R[0].fees===5);
 t('format from games', R[0].format==='classic' && R[1].format==='showdown');
 t('extras on request', K.slateRows(L, sums, true)[1].contests.length===2);
+{ const ck = K.sumKey(L.slates.a.contests['900']), c0 = m => K.slateRows(L, m)[1].contests[0];
+  const v1 = c0({[ck]: {...s, v:1, pos: undefined}}), fd1 = c0({[ck]: {...s2, v:1}});
+  t('results cached before real prizes: DK shown but read again, FD kept', v1.sum && v1.old===true && fd1.sum && fd1.old===false);
+  const T1 = K.addUp(K.slateRows(L, sums)), T2 = K.addUp(K.slateRows(L, {[ck]: paid}));
+  t('totals count estimates, and are real once paid', T1.estimated===1 && !T1.real && T2.estimated===0 && T2.real && T2.net===10, [T1, T2]); }
 const T = K.addUp(R);
 t('totals: 1 contest read, back = est', T.read===1 && T.paidIn===10 && Math.abs(T.back - s.est) < 1e-9 && T.pending===1, T);
 const D = K.byDay(R);
