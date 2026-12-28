@@ -337,6 +337,21 @@ function aggSlates(agg, defAgg, skip){
   return {roi, trim, top1, top01, top1Slates, contests, slates: n, slatesBeat: sw, slatesOf: so, jackpot: sumP>0 ? bestP/sumP : 0, pay, cost,
     avgCopies: known ? copies/known : null, heavyShare: known ? heavy/known : null, perSlate: true};
 }
+/* aggSlates with one slate left out, for the holdouts: the parts scoreOf and the holdouts use ({roi, trim, slates, slatesBeat,
+   slatesOf}), from totals worked out once per candidate instead of walking every slate again for every slate left out.
+   (Dec 28: that walk grew with slates x slates x rules and froze the page for half a minute on 218 slates.)
+   An agg must not change after it is first used here. */
+const LOO = new WeakMap();
+function looSlates(agg, defAgg, skip){
+  let x = LOO.get(agg);
+  if(!x || x.def!==defAgg){ x = {def: defAgg, n: 0, sum: 0, b1: -Infinity, b2: -Infinity, sw: 0, so: 0, by: new Map()};
+    for(const [s, a] of agg){ if(!a.cost) continue; const r = a.pay/a.cost, d = defAgg && defAgg.get(s), o = d && d.cost ? 1 : 0, w = o && r > d.pay/d.cost + 1e-9 ? 1 : 0;
+      x.n++; x.sum += r; x.sw += w; x.so += o; if(r > x.b1){ x.b2 = x.b1; x.b1 = r; } else if(r > x.b2) x.b2 = r; x.by.set(s, {r, w, o}); }
+    LOO.set(agg, x); }
+  const q = x.by.get(skip), n = x.n - (q ? 1 : 0), sum = q ? x.sum - q.r : x.sum, best = q && q.r===x.b1 ? x.b2 : x.b1;
+  const roi = n ? sum/n - 1 : null, trim = n > 1 ? (sum-best)/(n-1) - 1 : roi;
+  return {roi, trim, slates: n, slatesBeat: x.sw - (q ? q.w : 0), slatesOf: x.so - (q ? q.o : 0)};
+}
 function scoreOf(st, method){
   if(!st || st.roi==null) return -Infinity;
   if(method==='roi') return st.roi;
@@ -350,9 +365,10 @@ function holdout(cands, defAgg, method, tie, perSlate){
   const slates = [...defAgg.keys()], picks = [];
   let pay = 0, cost = 0, dp = 0, dc = 0, beat = 0, of = 0, sr = 0, sd = 0;
   if(slates.length < 2) return {slates: slates.length, picks, roi:null, def:{roi:null}, beat, of};
+  const ties = cands.map(c=>tie ? tie(c) : 0);
   for(const s of slates){
     let best = null, bv = -Infinity, bt = Infinity;
-    for(const c of cands){ const v = scoreOf(aggStats(c.agg, defAgg, s, perSlate), method), t = tie ? tie(c) : 0;
+    for(let i=0;i<cands.length;i++){ const c = cands[i], v = scoreOf(perSlate ? looSlates(c.agg, defAgg, s) : aggStats(c.agg, defAgg, s), method), t = ties[i];
       if(v > bv + 1e-12 || (Math.abs(v-bv)<=1e-12 && t < bt)){ best = c; bv = v; bt = t; } }
     if(!best) continue; picks.push({slate: s, c: best});
     const a = best.agg.get(s), d = defAgg.get(s); if(!a || !d) continue;
@@ -604,6 +620,6 @@ const sbComboOf = id => { const p = id.split('|'), s = p.pop(), lim = p.pop(), p
 
 /* Dupe cap comparison (Find best settings): the defaults with "max projected copies" at each of these values. */
 const DUPE_CAPS = [20, 10, 5, 3, 2, 1];
-const api = {SB_PER_K, SB_BREAK_K, SB_BETAS, SB_PRED_BASE, sbPoolPairs, sbFieldPreds, sbPairAcc, sbPairCheck, sbColumns, SB_SAL_TOP, sbContestCols, sbPatterns, sbLineupRows, sbPctl, SB_LOW, SB_GROUPS, sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, slimContest, lineupPoints, runSlate, summarize, wins, money};
+const api = {SB_PER_K, SB_BREAK_K, SB_BETAS, SB_PRED_BASE, sbPoolPairs, sbFieldPreds, sbPairAcc, sbPairCheck, sbColumns, SB_SAL_TOP, sbContestCols, sbPatterns, sbLineupRows, sbPctl, SB_LOW, SB_GROUPS, sbDupeStudy, sbComboOf, sbReal, sbPreds, sbSimColumn, SB_LIMITS, SB_BUCKETS, SB_CALIB_TOP, prepareSaberSim, sbSlate, sbRules, SB_GRID, sbGrid, sbColumnStats, DUPE_CAPS, HEAVY, fieldCopies, PLAIN, plainRules, seDefaults, SE_SPORT, isSE, seOpts, gridFor, GAMES, gamesGroup, METHODS, slateAgg, aggStats, looSlates, scoreOf, holdout, GRID_KEYS, gridSize, MIN_SALS, GRIDS, gridStd, SIZES, sizeOf, playedOf: playedResult, parseSet, scoreSet, slotsPoints, GRID, grid, ruleId, metricOf, leaveOneOut, BASE, SPORT, CLASSIC, defaults, ruleKey, fmtOf, maxEntries, prepareSlate, prepareContest, slimContest, lineupPoints, runSlate, summarize, wins, money};
 if(isNode) module.exports = api; else root.BacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);
