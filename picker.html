@@ -72,6 +72,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .apptabs a.due::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
 @keyframes duePulse{50%{background:color-mix(in srgb,var(--warn) 32%,transparent);color:var(--ink)}}
 #ledgerBox a{color:var(--accent)}
+.lgtools{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.lgget{display:flex;align-items:center;gap:12px}
+#ledgerBox .lgnext{flex:none;min-width:104px;text-align:center;font:inherit;font-weight:600;padding:10px 14px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;text-decoration:none;cursor:pointer}
+.lgwhat{min-width:0;font-size:13px}
+.lgwhat div:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lgfold{margin-top:2px}
 .gsz{font-size:12px;padding:2px 7px;white-space:nowrap}
 .gsz.small{border-color:var(--amber)}
 .keep{color:var(--muted)}
@@ -156,7 +162,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=39"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=35"></script>
+<script src="js/results-folder.js?v=1"></script>
+<script src="js/ledger.js?v=36"></script>
 <script src="js/ss-score-core.js?v=21"></script>
 <script src="js/settings-sync.js?v=2"></script>
 <script src="js/rooting.js?v=2"></script>

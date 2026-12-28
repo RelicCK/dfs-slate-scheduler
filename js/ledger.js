@@ -477,18 +477,22 @@ async function attachFile(key, kind, name, text, rules){
 }
 
 /* Add a contest standings file. target {key, cid} when chosen from a row; otherwise matched by the
-   contest ID in the file name, then by your entry IDs. Returns a message. */
-async function addResult(file, target){
+   contest ID in the file name, then by your entry IDs. Returns a message. o.auto (results folder): a contest that
+   already has its results is left alone ({ok, skip}). */
+async function addResult(file, target, o={}){
   const P = root.DupeCore && root.DupeCore.parseCSV; if(!P) throw new Error('Reload the page and try again.');
+  const nm = /contest-(\d+-\d+)/i.exec(file.name) || /(\d{6,})/.exec(file.name); // FanDuel Contest-<slate>-<contest>.csv
+  const have = {ok: true, skip: true, msg: file.name+': already in the ledger.'};
+  if(o.auto && nm && Object.values(load().slates).some(r=>((r.contests||{})[nm[1]]||{}).result)) return have; // no need to read it
   const bytes = new Uint8Array(await file.arrayBuffer());
   const zip = bytes[0]===0x50 && bytes[1]===0x4b;
-  const text = zip ? (await unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes);
+  const notResults = m => Object.assign(new Error(m), {notResults: true});
+  let text; try{ text = zip ? (await unzipFirstCsv(bytes)).text : new TextDecoder().decode(bytes); }catch(e){ throw /^No CSV/.test(e.message) ? notResults(e.message) : e; }
   const info = standingsInfo(text, P);
-  if(!info) throw new Error(file.name+' is not a contest standings / results file (Rank, EntryId, …, Lineup).');
+  if(!info) throw notResults(file.name+' is not a contest standings / results file (Rank, EntryId, …, Lineup).');
   const ids = info.ids;
   let L = load(), hit = null;
   const overlap = c => c.entries.filter(e=>ids.has(e)).length;
-  const nm = /contest-(\d+-\d+)/i.exec(file.name) || /(\d{6,})/.exec(file.name); // FanDuel Contest-<slate>-<contest>.csv
   // a slate saved without its entries file: add the contest from the standings (ID from the file name, your entries by your DK name)
   const newContest = async key => {
     const mine = info.byUser.get(myName()) || [];
@@ -515,6 +519,7 @@ async function addResult(file, target){
     }
     if(!hit) return {ok:false, msg: `${file.name}: no saved slate has this contest. Use "Start a slate from standings" in the Contest ledger box to log it.`};
   }
+  if(o.auto && ((L.slates[hit.key].contests||{})[hit.cid]||{}).result) return have;
   const f = await storeBytes(file.name, bytes);
   L = load(); const r = L.slates[hit.key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const c = (r.contests||{})[hit.cid] || hit.make;
@@ -523,6 +528,23 @@ async function addResult(file, target){
   delete L.deleted[hit.key];
   save(L);
   return {ok:true, msg: `Added results for ${c.name || 'contest '+hit.cid} (${r.label}, ${rows.toLocaleString()} entries).`};
+}
+/* Several results files at once: each finds its own contest. One bad file doesn't stop the rest. */
+async function addResults(files, onStep){
+  const added = [], bad = [];
+  for(const [i, f] of files.entries()){ if(onStep) onStep(`Reading ${i+1} of ${files.length}: ${f.name}…`);
+    try{ const r = await addResult(f); (r.ok ? added : bad).push(r.msg); }catch(e){ bad.push(e.message.includes(f.name) ? e.message : f.name+': '+e.message); } }
+  const names = added.map(m=>m.replace(/^Added results for /, '').replace(/\.$/, '')).join(' · ');
+  return {ok: added.length, bad: bad.length, msg: [added.length && `Added ${added.length} of ${files.length}: ${names}.`, bad.length && `${bad.length} not added: ${bad.join(' ')}`].filter(Boolean).join(' ')};
+}
+/* The contest "Get next" opens: the first one waiting that wasn't opened in the last 12 hours (or since "start over"),
+   your own contests before the extra ones. due = dueList rows as shown. */
+const OPEN_FOR = 12*3600e3;
+function nextResult(due, now, since=0){
+  const list = due.flatMap(d=>d.open.map(c=>({key: d.key, rec: d.rec, c, url: /^\d+$/.test(c.id) ? dkLink(c.id) : fdParts(c.id) ? fdLink(c.id) : ''}))).filter(x=>x.url);
+  list.sort((a, b)=>!!a.c.extra - !!b.c.extra); // stable: keeps the order on screen
+  const left = list.filter(x=>!(x.c.opened > Math.max(now - OPEN_FOR, since)));
+  return {next: left[0] || null, left: left.length, total: list.length};
 }
 /* Share of a standings file's players found in the slate's projections file (null when it can't be told). */
 async function playerMatch(r, players){
@@ -1130,18 +1152,33 @@ function filterBar(v, sports){
   const sp = sports.length > 1 || v.sport ? `<span class="lggrp lgsport">${b('sport','','All sports')}${sports.map(s=>b('sport', s, s===NO_SPORT ? 'Other' : s)).join('')}</span>` : '';
   return `<div class="row lgfilt">${sp}<span class="lggrp">${b('site','','All sites')}${b('site','DK','DK')}${b('site','FD','FD')}</span><span class="lggrp">${b('fmt','','All types')}${b('fmt','showdown','Showdown')}${b('fmt','classic','Classic')}</span></div>`;
 }
-function mount(el){ box = el; root.addEventListener('ledger-change', ()=>paint()); paint(); }
+function mount(el){ box = el; root.addEventListener('ledger-change', ()=>paint()); paint();
+  if(root.ResultsFolder) root.ResultsFolder.start({paint, say, add: f=>addResult(f, null, {auto: true}),
+    sig: ()=>Object.values(load().slates).reduce((n, r)=>n+1+Object.keys(r.contests||{}).length, 0)}); }
 function say(text, bad){ note = {text, bad}; paint(); }
 const dkLink = cid => `https://www.draftkings.com/contest/exportfullstandingscsv/${encodeURIComponent(cid)}`;
 function contestRow(key, c, due){
   const st = c.result ? `<span class="good">✓ ${esc(kb(c.result.size))}</span> <a href="#" data-dl="${esc(key)}|r|${esc(c.id)}">download</a>`
     : c.skip ? `<span class="muted">skipped</span> <a href="#" data-unskip="${esc(key)}|${esc(c.id)}">undo</a>` : '';
-  const acts = c.result || c.skip ? '' : `<button class="sm${due?' primary':''}" data-add="${esc(key)}|${esc(c.id)}">Add results</button>${/^\d+$/.test(c.id) ? ` <a class="small" href="${dkLink(c.id)}" target="_blank" rel="noopener">Get from DK</a>` : fdParts(c.id) ? ` <a class="small" href="${fdLink(c.id)}" target="_blank" rel="noopener" data-fdopen="${esc(key)}|${esc(c.id)}">${c.opened ? 'Open on FanDuel ✓' : 'Open on FanDuel'}</a>` : ''} <button class="sm" data-skip="${esc(key)}|${esc(c.id)}">Skip</button>`;
+  const acts = c.result || c.skip ? '' : `<button class="sm${due?' primary':''}" data-add="${esc(key)}|${esc(c.id)}">Add results</button>${/^\d+$/.test(c.id) ? ` <a class="small" href="${dkLink(c.id)}" target="_blank" rel="noopener" data-fdopen="${esc(key)}|${esc(c.id)}">${c.opened ? 'Get from DK ✓' : 'Get from DK'}</a>` : fdParts(c.id) ? ` <a class="small" href="${fdLink(c.id)}" target="_blank" rel="noopener" data-fdopen="${esc(key)}|${esc(c.id)}">${c.opened ? 'Open on FanDuel ✓' : 'Open on FanDuel'}</a>` : ''} <button class="sm" data-skip="${esc(key)}|${esc(c.id)}">Skip</button>`;
   const who = c.extra ? `not entered · ${(c.extra.size||0).toLocaleString()} spots${c.extra.max===1 ? ' · single entry' : c.extra.max ? ' · max '+c.extra.max : ''}` : `${c.entries.length} ${c.entries.length===1?'entry':'entries'}`;
   return `<div class="lgc"><div class="lgn"><span>${esc(c.name || 'Contest '+c.id)}</span> <span class="muted tiny">${esc(c.fee)}${c.fee?' · ':''}${esc(who)}</span></div><div class="row">${st}${acts}</div></div>`;
 }
-function openedContest(key, cid){ const L = load(), r = L.slates[key]; if(!r || !r.contests[cid] || r.contests[cid].opened) return;
+function openedContest(key, cid){ const L = load(), r = L.slates[key]; if(!r || !r.contests[cid]) return;
   r.contests[cid] = {...r.contests[cid], opened: Date.now()}; r.updatedAt = Date.now(); save(L); }
+// the steps that cover every waiting contest at once: get the next file, add all files, watch a folder
+function toolsRow(due){
+  const n = nextResult(due, Date.now(), LS.get('ledgerRestart', 0)), x = n.next;
+  const get = x ? `<a class="lgnext" href="${x.url}" target="_blank" rel="noopener" data-fdopen="${esc(x.key)}|${esc(x.c.id)}">Get next</a>`
+    : n.total ? `<button class="lgnext" id="lgAgain">Start over</button>` : '';
+  const line = x ? `<b>${esc(x.rec.site)} ${esc(x.rec.label)}</b> · ${esc(x.c.name || 'Contest '+x.c.id)}` : 'You opened every contest here.';
+  const sub = x ? `${n.left} left to get${x.rec.site==='FD' ? ' · opens on FanDuel, download the results there' : ''}` : `${n.total} still waiting for ${n.total===1 ? 'its file' : 'their files'}`;
+  return `<div class="lgtools">${n.total ? `<div class="lgget">${get}<div class="lgwhat"><div>${line}</div><div class="muted tiny">${sub}</div></div></div>` : ''}
+    <div class="lgfold"><button class="sm" id="lgMany">Add all files</button> <span class="muted tiny">Pick every results file at once. Each one finds its contest.</span></div>
+    ${folderHtml()}${noteHtml()}</div>`;
+}
+const noteHtml = () => note.text ? `<div class="msg ${note.bad?'warn':'good'}" style="margin-top:2px">${esc(note.text)}</div>` : '';
+const folderHtml = () => root.ResultsFolder ? root.ResultsFolder.html(esc) : '';
 function pendingRows(key){
   const mine = pending.map((p,i)=>({p,i})).filter(x=>x.p.key===key);
   if(!mine.length) return '';
@@ -1201,7 +1238,7 @@ function paint(){
   if(dueAll && !v.open) h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▸</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'} waiting${due.length < dueAll ? ` (${dueAll - due.length} more hidden by the filters)` : ''}</span></div>`;
   else if(dueAll && !due.length) h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a><div class="note" style="margin:4px 0 0">No waiting slates match these filters (${dueAll} hidden). <a href="#" data-lgf="clear|">Show all</a></div></div>`;
   if(due.length && v.open){
-    h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'}${due.length < dueAll ? ` (${dueAll - due.length} hidden by the filters)` : ''}</span><div class="note" style="margin:2px 0 6px">${ssPaused() ? `Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here. SaberSim files (projections, pool, the lineups you played) go on the SaberSim tab, which shares these standings and entries. Sim Savant is paused, so its sets, pools and projections aren't asked for or shown here.` : `Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). Both: the three Top 1% Weighted sets (Concentrated, Moderate, Spread). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).`}</div>`;
+    h += `<div class="lgdue"><a href="#" class="lgtog" id="lgTog"><span class="lgcar">▾</span> <b>Add yesterday's finished contests</b></a> <span class="muted tiny">${due.length} slate${due.length===1?'':'s'}${due.length < dueAll ? ` (${dueAll - due.length} hidden by the filters)` : ''}</span>${toolsRow(due)}<details class="tiny muted" style="margin:6px 0"><summary style="cursor:pointer">How this works</summary>${ssPaused() ? `Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here. SaberSim files (projections, pool, the lineups you played) go on the SaberSim tab, which shares these standings and entries. Sim Savant is paused, so its sets, pools and projections aren't asked for or shown here.` : `Download each contest's standings (DraftKings: Get from DK, or My Contests, contest, Export; FanDuel: Open on FanDuel, then download the results CSV) and add the zip or CSV here, plus the slate's Sim Savant sets. Showdown: Top 1% Coverage with no dupe mitigation and with recommended dupe mitigation (the Diversified sets are optional, under More sets). Classic: Top 1% Coverage and the five Diversified sets (lowest to highest penalty). Both: the three Top 1% Weighted sets (Concentrated, Moderate, Spread). You can also drop several files anywhere on this page: standings are matched by contest ID and your entry IDs, sets go to the slate holding their entry IDs and you pick which set each file is (Sim Savant's file names don't say).`}</details>`;
     for(const d of due){
       h += `<div class="lgs"><div class="small">${slateTitle(d.rec)}</div>`;
       if(d.noContests) h += `<div class="note" style="margin:2px 0 4px">This slate was saved without its entries file, so its contests aren't known${backfilling ? ' (looking for the entries file…)' : ''}. Add each contest's standings here; your entries are found by your DraftKings name (${esc(myName())}).</div>
@@ -1221,7 +1258,8 @@ function paint(){
   else if(!all.length) h += `<div class="note" style="margin-top:0">Each slate you load here (pool with projections or entries) is saved: date, sport, contests and entry IDs, and the files. From the next day you'll be asked here for the finished DraftKings contest standings. A newer file for the same slate replaces the older one.</div>`;
   else { const r = all[0][1], ns = SETS.filter(([k])=>(r.files||{})[k]).length, fk = Object.keys(r.files||{}).filter(k=>r.files[k] && !/^ss_/.test(k) && !(ssPaused() && (k==='pool' || k==='proj'))).map(k=>KINDS[k]||k).concat(ns && !ssPaused() ? [ns+' Sim Savant set'+(ns===1?'':'s')] : []);
     h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
-  if(note.text) h += `<div class="msg ${note.bad?'warn':'good'}">${esc(note.text)}</div>`;
+  if(!(due.length && v.open)) h += folderHtml();
+  if(!(due.length && v.open)) h += noteHtml(); // else it's up by the buttons (toolsRow)
   h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
   h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgEnt">Start a slate from an entries file</a><a href="sabersim.html">SaberSim files →</a><a href="#" id="lgSS" title="${ssPaused() ? 'Sim Savant sets, pools and projections are on hold: not asked for, hidden here and left out of the Backtest. Nothing is deleted.' : 'Put Sim Savant on hold: stop asking for its sets, pools and projections and hide them. Nothing is deleted.'}">${ssPaused() ? 'Sim Savant: paused · turn on' : 'Pause Sim Savant'}</a><a href="#" id="lgNew">${showNew?'Cancel':'…or from standings'}</a></div>`;
   if(showNew){ const sp = ['NFL','NBA','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','F1','OTHER'];
@@ -1233,7 +1271,13 @@ function paint(){
   if(showAll) h += all.map(([k, r])=>`<div class="lgs"><div class="row" style="justify-content:space-between"><div class="small">${slateTitle(r)}</div><button class="sm" data-del="${esc(k)}">Delete</button></div>
     ${filesRow(k, r, true)}
     ${Object.values(r.contests||{}).map(x=>contestRow(k, x, false)).join('')}${!ssPaused() && (r.site==='DK' || r.site==='FD' || SETS.some(([s])=>(r.files||{})[s])) ? setsRow(k, r, false) : ''}</div>`).join('');
+  const howOpen = !!box.querySelector('.lgdue details[open]');
   box.innerHTML = h;
+  if(howOpen){ const d = box.querySelector('.lgdue details'); if(d) d.open = true; }
+  if(root.ResultsFolder) root.ResultsFolder.bind(box);
+  const many = box.querySelector('#lgMany'); if(many) many.onclick = ()=>pickFiles('.csv,.zip,text/csv,application/zip', true, async files=>{ if(!files.length) return;
+    const r = await addResults(files, t=>say(t)); say(r.msg, !r.ok); });
+  const again = box.querySelector('#lgAgain'); if(again) again.onclick = ()=>{ LS.set('ledgerRestart', Date.now()); paint(); };
   const split = s => s.split('|');
   const keyOf = parts => parts.slice(0, -1).join('|');
   box.querySelectorAll('[data-add]').forEach(b=>b.onclick = ev=>{ ev.preventDefault(); const p = split(b.dataset.add), key = keyOf(p), cid = p[p.length-1];
@@ -1293,7 +1337,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, addResults, nextResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, lastDay, laterGames, fillLater, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load, repair: L=>repair(norm0(L)), FIXES};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
