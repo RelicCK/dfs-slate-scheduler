@@ -59,6 +59,16 @@ t('gone 36 hours after the last game', R.mergeStores({recs:[a]}, {}, a.games[0].
 const fin = R.build({csv: dk.replace(/LV@CLE 12\/27\/2026 08:20PM ET/g,'In Progress'), entText: dk.replace(/LV@CLE 12\/27\/2026 08:20PM ET/g,'In Progress'), sport:'NFL', at: now+9000, locks:{x:{contests:[{id:'900'}], games:[{label:'LV@CLE', ms:a.games[0].ms}]}}});
 t('file from after the start gets its game from Slate Locks', fin.games.length===1 && fin.pl.every(p=>p.g==='LV@CLE') && fin.date==='2026-12-27');
 
+console.log('rebuilt from the ledger');
+const SS = require('../js/ss-score-core.js'), po = savantO => R.savantOpt(SS, savantO, 'NFL', false);
+t('default rules = the sport\'s own', JSON.stringify(po({dv:6, sets:{}}))===JSON.stringify(SS.sdDefaults('NFL')) && ['NBA','NFL','NHL'].every(s=>JSON.stringify(R.savantOpt(SS, {}, s, true))===JSON.stringify(SS.clDefaults(s))));
+t('your saved settings count', po({dv:6, depth:20, sets:{NFL:{mult:3}}}).mult===3 && po({depth:20}).depth===20);
+const pool = ['CPT,FLEX,FLEX,Proj,Own,Savant Score', '11,22,24,50,100,9', '12,21,24,49,90,8', '14,21,22,48,80,7', '11,23,24,47,70,6'].join('\n');
+const est = R.rebuild({SS, poolText: pool, poolName: 'nfl-dk.csv', entText: dkFile([['1','NFL A','900','$5','','',''],['2','NFL A','900','$5','','','']], dkP), sport: 'NFL'});
+t('rebuilt lineups, marked as such', est.est===1 && est.at===1 && est.en.length===2 && est.pl[est.lus[0][0]].n==='Alexandre Sarr', est);
+const mx = R.mergeStores({recs:[est]}, {recs:[a]}, now).recs; t('a real download replaces it', mx.length===1 && !mx[0].est && mx[0].at===now && mx[0].en.length===3);
+t('and is never replaced by it', JSON.stringify(R.mergeStores({recs:[a]}, {recs:[est]}, now).recs[0].lus)===JSON.stringify(mx[0].lus) && !R.mergeStores({recs:[a]}, {recs:[est]}, now).recs[0].est);
+
 if(process.argv[3]){ console.log('real files');
   const [x, y] = process.argv.slice(2, 4).map(f=>R.playerList(fs.readFileSync(f, 'utf8')));
   const rec = (l, site) => { const s = new Map([...l.values()].map(p=>[p.n+p.t, p])), v = [...s.values()], c = f => v.filter(f).length;

@@ -127,6 +127,27 @@ function build(o){
   return {v: 1, key: site+'|'+en[0][0], at, site, sport, sd: sd ? 1 : 0, date: times.length ? etDay(Math.min(...times)) : dm ? dm[1] : (locks[0] && locks[0].date) || etDay(at),
     games: [...games].map(([g, ms])=>({g, ms})), own: o.own ? 1 : 0, pl, cs, lus, en};
 }
+/* Slates downloaded in another browser, or before this tab existed: the contest ledger has their Savant pool and entries file,
+   and the Savant Score Picker's rules always give the same lineups from the same files, so they're worked out again (on
+   ARI@NO FanDuel, Dec 27, all 7 matched the downloaded file). Marked est, with at 1: a real download always wins.
+   saved: this browser's Savant Score Picker settings (localStorage ssScoreOpts), read the way that page's loadOpt() does;
+   a cap or game count typed for one slate only isn't known here. */
+const CAPF = ['mult','tol','noPlayerCap','cptCap','cptTol','sizeSplit','sNoPl','sCptCap','sCptTol','sMult','sTol','sUniq','sRepick','sUniqDrop','clShare','clTol','clHard','clPer','clMult','clStop','bigMult'];
+function savantOpt(SS, saved, sport, classic){
+  const v = {...(saved||{})}, sets = v.sets||{}, k = classic ? 'cl:'+SS.clSet(sport) : SS.sdSet(sport); delete v.sets; delete v.dv; delete v.classicCap;
+  const o = {...SS.DEFAULTS, ...v}; if(!k) return o;
+  const d = classic ? SS.clDefaults(sport) : SS.sdDefaults(sport), sp = (classic ? SS.CL_SETS[SS.clSet(sport)] : SS.SD_SETS[k]) || {};
+  for(const f of [...CAPF, 'uniques', 'repick']) if(f!=='uniques' || f in sp) o[f] = d[f];
+  return Object.assign(o, sets[k]||{}); }
+/* o: {poolText, poolName, entText, entName, sport, games (how many), saved, locks, SS} -> record */
+function rebuild(o){
+  const SS = o.SS || root.SsScoreCore, pool = SS.parsePool(o.poolText), ent = PC.parseEntries(o.entText), sport = o.sport || PC.detectSport(o.poolName, pool, ent);
+  if(pool.slots.length!==ent.slots.length) throw new Error('The pool and the entries file have different roster slots.');
+  const opt = {...savantOpt(SS, o.saved, sport, pool.capIdx!==0), n: ent.entries.length, games: o.games||0}, by = SS.pickBySize(pool, ent, opt);
+  const up = by ? PC.uploadCSV(pool, ent, null, {groups: by.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(pool, ent, SS.pick(pool, ent, opt).picks);
+  const key = PC.identity(pool, ent).key, own = SS.poolOwn(pool, key);
+  return {...build({csv: up.csv, entText: o.entText, entName: o.entName, sport, locks: o.locks, own: own && ((id, c)=>own(key(id), c))}), at: 1, est: 1};
+}
 const label = r => r.games.length===1 ? r.games[0].g : r.games.length ? r.games.length+' games' : (r.cs[0] ? r.cs[0].name : 'slate');
 
 // ---------- merging ----------
@@ -219,11 +240,12 @@ function sync(){ return chain = chain.then(async ()=>{
 /* Save one file's lineups here, then send them on. Resolves once it's saved in this browser. */
 async function save(o){ let locks = o.locks; if(!locks) try{ locks = JSON.parse(localStorage.getItem('slates')||'{}'); }catch(e){}
   const rec = build({...o, locks}); await mergeIn({recs: [rec]}); sync(); return rec; }
+const addRec = async rec => { await mergeIn({recs: [rec]}); return rec; };
 async function remove(key){ await mergeIn({gone: {[key]: Date.now()}}); return sync(); }
 /* For the pickers: field ownership by player ID, worked out from the pool's summed Own column (null when it can't be) */
 function poolOwn(pool, ent){ const SS = root.SsScoreCore; if(!SS || !pool) return null; try{ const key = PC.identity(pool, ent).key, own = SS.poolOwn(pool, key); return own && ((id, c)=>own(key(id), c)); }catch(e){ return null; } }
 
-const api = {team, gameKey, nameKey, people, playerList, readLineups, build, label, mergeRec, mergeStores, lastMs, etDay, board, rootFor, rootAgainst, load, save, remove, sync, poolOwn};
+const api = {team, gameKey, nameKey, people, playerList, readLineups, build, savantOpt, rebuild, gameIndex, addRec, label, mergeRec, mergeStores, lastMs, etDay, board, rootFor, rootAgainst, load, save, remove, sync, poolOwn};
 if(isNode) module.exports = api;
 else { root.Rooting = api; setTimeout(()=>load().then(s=>{ if(s.recs.length || document.body.dataset.rooting) sync().then(m=>root.dispatchEvent(new CustomEvent('rooting-synced', {detail: m}))); }), 1500); }
 })(typeof window!=='undefined' ? window : globalThis);

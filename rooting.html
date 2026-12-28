@@ -99,6 +99,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row"><div class="chips" id="sports" role="group" aria-label="Sport"></div>
     <select id="by" aria-label="Order players by"><option value="net">Order: most above the field</option><option value="money">Order: most money riding</option></select></div>
   </div>
+  <div class="small muted" id="fill" role="status" style="margin:0 2px 12px" hidden></div>
   <div id="out"></div>
   <section class="card">
     <details id="files"><summary id="fSum">Files</summary><div id="fList"></div></details>
@@ -114,7 +115,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ledger.js?v=35"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/settings-sync.js?v=2"></script>
-<script src="js/rooting.js?v=1"></script>
+<script src="js/ss-score-core.js?v=21"></script>
+<script src="js/rooting.js?v=2"></script>
 <script>
 const $ = id => document.getElementById(id), RT = window.Rooting;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -139,11 +141,11 @@ async function fetchDay(sport, day){
 const espnGames = () => [...SB.values()].flatMap(x=>x.list);
 async function scores(){
   const want = new Set(), now = Date.now();
-  for(const r of STORE.recs){ if(!ESPN[r.sport]) continue;
+  for(const r of [...STORE.recs, ...waiting()]){ if(!ESPN[r.sport]) continue;
     for(const g of r.games){ if(g.ms) want.add(r.sport+'|'+RT.etDay(g.ms)); else for(let i=0; i<(/NFL|CFB/.test(r.sport) ? 7 : 2); i++) want.add(r.sport+'|'+nextDay(r.date, i)); } }
   const due = [...want].filter(k=>{ const x = SB.get(k); return !x || (now - x.at > 50e3 && x.list.some(g=>g.state!=='post' && g.ms < now + 15*60e3)) || now - x.at > 30*60e3; });
-  if(!due.length) return;
-  const got = await Promise.allSettled(due.map(k=>fetchDay(...k.split('|')))); scoreErr = got.some(x=>x.status==='rejected'); render();
+  if(!due.length){ fromLedger(); return; }
+  const got = await Promise.allSettled(due.map(k=>fetchDay(...k.split('|')))); scoreErr = got.some(x=>x.status==='rejected'); render(); fromLedger();
 }
 const liveOf = g => espnGames().find(x=>x.sport===g.sport && RT.gameKey(x.g)===g.g && (!g.ms || Math.abs(x.ms-g.ms) < 18*3600e3));
 const isOver = g => { const l = liveOf(g); return l && l.state ? l.state==='post' : !!g.ms && Date.now() > g.ms + 5*3600e3; };
@@ -151,6 +153,32 @@ function stateText(g){ const l = liveOf(g);
   if(l && l.state==='in') return `<span class="st live">● ${esc(l.score[0])}-${esc(l.score[1])} · ${esc(l.txt)}</span>`;
   if(l && l.state==='post') return `<span class="st">${esc(l.score[0])}-${esc(l.score[1])} · ${esc(l.txt||'Final')}</span>`;
   return `<span class="st">${g.ms ? time(g.ms)+' ET' : 'time unknown'}</span>`; }
+
+/* ---------- slates you played but that never got here (downloaded in another browser, or before this tab existed) ----------
+   Once a slate has started its lineups are final, so it's rebuilt from the pool and entries file in the contest ledger. */
+const tried = new Set(); let filling = false, fillMsg = '';
+const lsGet = k => { try{ return JSON.parse(localStorage.getItem(k)||'{}') || {}; }catch(e){ return {}; } };
+function waiting(){ // ledger slates of today (until 6 AM also last night's) with both files and no lineups here
+  const now = Date.now(), from = RT.etDay(now - 6*3600e3), to = today(), have = new Set(STORE.recs.flatMap(r=>r.en.map(e=>r.site+'|'+e[0]))), locks = Object.values(lsGet('slates'));
+  let L = {}; try{ L = Ledger.load().slates; }catch(e){}
+  return Object.entries(L).filter(([k, r])=>r.date >= from && r.date <= to && (r.files||{}).entries && r.files.sv_pool && !tried.has(k+r.files.sv_pool.hash+r.files.entries.hash)).map(([k, r])=>{
+    const cs = r.contests||{}, ids = Object.values(cs).flatMap(c=>c.extra ? [] : (c.entries||[]).map(e=>r.site+'|'+(e && e.id || e))), lk = locks.find(s=>s && s.site===r.site && (s.contests||[]).some(c=>cs[c.id]));
+    if(!ids.length || ids.some(id=>have.has(id) || STORE.gone[id])) return null;
+    return {k, r, site: r.site, sport: r.sport, date: r.date, games: (r.games||[]).map(g=>({g, ms: ((lk && lk.games || []).find(x=>RT.gameKey(x.label)===RT.gameKey(g))||{}).ms || 0}))}; }).filter(Boolean);
+}
+async function fromLedger(){
+  if(filling || !loaded) return; const find = RT.gameIndex(STORE.recs, espnGames());
+  const todo = waiting().filter(w=>{ const ms = w.games.map(g=>find(w, g.g).ms).filter(Boolean); return !ms.length || Math.min(...ms) <= Date.now(); }); if(!todo.length) return; // no start time anywhere: load it
+  filling = true; const bad = []; let n = 0;
+  try{ for(const w of todo){ const {r, k} = w, name = r.site+' '+(r.sport||'')+' '+r.label; tried.add(k+r.files.sv_pool.hash+r.files.entries.hash);
+    fillMsg = `Loading ${++n} of ${todo.length} slates from your contest ledger…`; render();
+    try{ const txt = async f => new TextDecoder().decode(await Ledger.fileBytes(f)), [poolText, entText] = await Promise.all([txt(r.files.sv_pool), txt(r.files.entries)]); await new Promise(ok=>setTimeout(ok, 20));
+      await RT.addRec(RT.rebuild({poolText, poolName: r.files.sv_pool.name, entText, entName: r.files.entries.name, sport: r.sport, games: (r.games||[]).length, saved: lsGet('ssScoreOpts'), locks: lsGet('slates')})); STORE = await RT.load(); }
+    catch(e){ bad.push(name+' ('+e.message+')'); } }
+  } finally { filling = false; fillMsg = bad.length ? 'Couldn\'t load '+bad.join(', ')+'. Add the upload file below.' : ''; }
+  render(); RT.sync().then(syncText); scores();
+}
+addEventListener('ledger-synced', ()=>{ if(loaded) scores(); });
 
 /* ---------- the board ---------- */
 const pid = p => p.sport+'|'+p.team+'|'+p.name;
@@ -167,8 +195,8 @@ const list = (ps, n, key, gOf, where) => { const all = MORE.has(key), left = ps.
 const keyHtml = '<span class="key"><span><i class="a"></i>your money</span><span><i class="b"></i>projected field</span></span>';
 function render(){
   const recs = STORE.recs, out = $('out'); files();
-  $('ctl').hidden = !recs.length;
-  if(!recs.length){ out.innerHTML = loaded ? `<section class="card"><h3>Nothing here yet</h3><p class="small" style="margin:6px 0 0">Download an upload file from the <a href="ss-score.html" style="color:var(--accent)">Picker</a> and its players show up here by themselves. Already downloaded today's files? Open the Picker and tap each slate marked "✓ downloaded", or add the files below.</p></section>` : '<div class="empty">Loading…</div>'; return; }
+  $('ctl').hidden = !recs.length; $('fill').hidden = !fillMsg; $('fill').textContent = fillMsg;
+  if(!recs.length){ out.innerHTML = loaded ? `<section class="card"><h3>Nothing here yet</h3><p class="small" style="margin:6px 0 0">Download an upload file from the <a href="ss-score.html" style="color:var(--accent)">Picker</a> and its players show up here by themselves. Already downloaded today's files? They load from your contest ledger once each slate starts, or add the files below.</p></section>` : '<div class="empty">Loading…</div>'; return; }
   const full = RT.board(recs, espnGames()), days = [...new Set(full.games.map(g=>g.day))].sort();
   if(!DAY || (DAY!=='all' && !days.includes(DAY))) DAY = days.includes(today()) ? today() : (full.games.find(g=>!isOver(g)) || {day: days[days.length-1]}).day || 'all';
   const inDay = g => DAY==='all' || g.day===DAY, sports = [...new Set(full.games.filter(inDay).map(g=>g.sport))].sort(); if(!sports.includes(SPORT)) SPORT = '';
@@ -185,6 +213,7 @@ function render(){
   if(up.length) h += `<div class="two"><section class="card"><h3>Root for</h3>${keyHtml}${list(top, 10, 'top', gOf, 'top') || '<div class="empty">Nobody stands out.</div>'}</section>
     <section class="card"><h3>Root against <span class="small muted">popular, and you're light</span></h3>${bad.length ? keyHtml+list(bad, 10, 'bad', gOf, 'top') : `<div class="empty">${blind.length===shown.length ? 'Needs projected ownership, which comes with files downloaded from the Picker.' : 'No popular player you\'re at least 8 points under the field on.'}</div>`}</section></div>`;
   else h += '<section class="card"><h3>All games are final</h3></section>';
+  const est = shown.filter(r=>r.at===1); if(est.length) h += `<div class="small muted" style="margin:-4px 2px 14px">${est.length} of ${shown.length} slates ${est.length===1 ? 'is' : 'are'} rebuilt from the pool and entries file in your contest ledger with the Picker's rules, not read from the file you downloaded. If you changed lineups or typed a cap for one slate, add its file below.</div>`;
   if(blind.length) h += `<div class="small muted" style="margin:-4px 2px 14px">No projected ownership for ${blind.map(r=>r.site+' '+(r.sport||'')+' '+RT.label(r)).map(esc).join(', ')}, so players there are counted in the money but not compared with the field.</div>`;
   const card = g => { const ps = g.players.filter(p=>p.n), sorted = RT.rootFor(ps, by).concat(by==='net' ? ps.filter(p=>p.net!=null && p.net <= 0).sort((a, b)=>b.money-a.money) : []), ag = RT.rootAgainst(g.players), T = g.g.split('@'), w = T.map(t=>g.teams[t]||0), s = w[0]+w[1];
     return `<section class="card"><div class="gh"><h3>${esc(g.g.replace('@', ' @ '))} <span class="small muted" style="font-weight:400">${esc(g.sport)}${DAY==='all' ? ' · '+esc(dayName(g.day)) : ''}</span></h3>${stateText(g)}</div>
@@ -201,7 +230,7 @@ function render(){
 }
 function files(){
   $('fSum').textContent = `Files used (${STORE.recs.length})`;
-  $('fList').innerHTML = STORE.recs.map((r, i)=>`<div class="fl"><div><span class="pill ${r.site}">${r.site}</span> ${esc((r.sport||'')+' '+RT.label(r))} <span class="muted">· ${esc(dayName(r.date))} · ${r.en.length} entr${r.en.length===1 ? 'y' : 'ies'} · saved ${esc(at(r.at, {weekday: 'short', hour: 'numeric', minute: '2-digit'}))}</span></div><button type="button" class="sm" data-rm="${i}" aria-label="Remove ${esc(RT.label(r))}">Remove</button></div>`).join('');
+  $('fList').innerHTML = STORE.recs.map((r, i)=>`<div class="fl"><div><span class="pill ${r.site}">${r.site}</span> ${esc((r.sport||'')+' '+RT.label(r))} <span class="muted">· ${esc(dayName(r.date))} · ${r.en.length} entr${r.en.length===1 ? 'y' : 'ies'} · ${r.at===1 ? 'rebuilt from your contest ledger' : 'saved '+esc(at(r.at, {weekday: 'short', hour: 'numeric', minute: '2-digit'}))}</span></div><button type="button" class="sm" data-rm="${i}" aria-label="Remove ${esc(RT.label(r))}">Remove</button></div>`).join('');
 }
 const toggle = (s, k) => { s.has(k) ? s.delete(k) : s.add(k); render(); };
 $('out').onclick = e=>{ const p = e.target.closest('[data-p]'), m = e.target.closest('[data-more]'); if(p) toggle(OPEN, p.dataset.p); else if(m) toggle(MORE, m.dataset.more); };
