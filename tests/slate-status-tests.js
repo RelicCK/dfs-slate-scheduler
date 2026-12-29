@@ -1,0 +1,23 @@
+// node tests/slate-status-tests.js
+const S = require('../js/slate-status.js'); let bad = 0, n = 0;
+const t = (name, ok) => { n++; if(!ok){ bad++; console.log('FAIL', name); } };
+const now = 1000, rec = {c:['11','12'], at: 500, n:'computer'};
+t('file found by contest ID, newest wins', S.fileFor([12], [rec, {c:['12'], at: 700}, {c:['99'], at: 900}]).at===700);
+t('no file for another slate', S.fileFor(['5'], [rec])===null);
+t('broken records are skipped', S.fileFor(['11'], [null, {}, rec])===rec);
+t('needs pool', S.status({lock: 2000, now})==='pool');
+t('file ready', S.status({lock: 2000, now, rec})==='file');
+t('opened the upload page', S.status({lock: 2000, now, rec, opened: 600})==='sent');
+t('a newer file asks for a new upload', S.status({lock: 2000, now, rec, opened: 400})==='file');
+t('marked beats all', S.status({lock: 900, now, rec, done: true})==='up');
+t('locked without a mark', S.status({lock: 900, now, rec})==='locked' && S.status({lock: 0, started: true, now})==='locked');
+t('no start time yet is not locked', S.status({lock: 0, now})==='pool');
+t('axis starts at the next lock, not now', S.axis([14, 17.5, 22.5], 14.5).join()==='14,23');
+t('axis: a lock on the hour gets some room', S.axis([14, 22.5], 14).join()==='13,23');
+t('axis: at least 4 hours, inside the day', S.axis([23.5], 23.5).join()==='20,24' && S.axis([0.1], 0.1).join()==='0,4');
+const lab = (w, ...p) => S.labels(p.map(([x,text])=>({x,text})), w).map(l=>l.text).join('|');
+t('9:40 and 10 apart on a wide graph', lab(900, [70,'9:40'], [74,'10'])==='9:40|10');
+t('joined on a narrow one', lab(220, [70,'9:40'], [74,'10'])==='9:40 · 10');
+t('joining goes back as far as needed', lab(160, [55,'7'], [66,'8'], [77,'9'], [85,'9:40'], [89,'10'])==='7 · 8 · 9 · 9:40 · 10');
+t('no width measured yet: no crash', S.labels([{x:1,text:'2'}], 0)[0].x===0);
+console.log(`${n-bad} of ${n} passed`); process.exit(bad ? 1 : 0);

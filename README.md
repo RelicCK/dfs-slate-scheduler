@@ -8,11 +8,20 @@ Open the GitHub Pages site, drop in your entry files, enter your ntfy topic, and
 - FanDuel times are matched to same-day DraftKings games, then looked up on ESPN's scoreboard. If neither has a time, you can type it in.
 - Everything runs in your browser. Files are never uploaded anywhere.
 
+## Slate Locks (`index.html`, `js/slate-status.js`)
+
+- Each slate has one status and one button: **Needs pool** (Add pool opens the Picker on it), **File ready** (Upload to DK / FD opens the site's upload page), **Did it upload?** (Mark uploaded) and **Uploaded**. The page can't see DraftKings or FanDuel, so you confirm the upload. "Uploaded" is the same mark as the First Lock dot, which is what the lock alerts go by.
+- "File ready" comes from the Picker: it notes each upload file it hands over (contest IDs, time, device) in localStorage `poolFiles` and, with History sync, in `settings/pool-files.json`.
+- The top line counts today's slates and always covers all of them. Sport, type and site filters narrow the graph, the list and the to-do list, never the alerts.
+- The to-do list has one group per lock time, the next one first. Click a slate there or in the graph for its lock marks, notes, entries file and Remove (with Undo).
+- Colors are by status: grey needs a pool, blue has a file, green is done, amber is a swap you flagged. A failed sync or alert shows as a red bar; the rest of the sync text is under the gear.
+- `node tests/slate-status-tests.js` runs the checks.
+
 ## Soccer (`js/soccer.js`)
 
 - Every competition (EPL, UCL, SER-A, MLS ...) is one sport, `SOC`, on every page. DraftKings' "TOT vs BHA" is read as `BHA@TOT`, like FanDuel and the other sports write it.
 - FanDuel start times and live scores come from ESPN's `soccer/all` scoreboard; a game needs both teams to match, or the page asks for the time.
-- Slate cards say when starting lineups usually come out (75 minutes before kickoff in the Premier League, about an hour elsewhere).
+- The to-do list says when starting lineups usually come out (75 minutes before kickoff in the Premier League, about an hour elsewhere).
 - The Savant Score Picker uses its "Other sports" rules until there are soccer results. FanDuel classic has a 100-point budget.
 - `node tests/soccer-tests.js` runs the checks.
 
@@ -63,7 +72,7 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - NBA showdown small contests ask for 2 players different; when lineups run out, 1 player different is allowed before any cap loosens (`sUniqDrop`, since Dec 25).
 - Only the pool's top 25% by Savant Score is used until the last loosening step, so the caps loosen before weak lineups get in. When that runs out, the tolerance loosens (+5, +10, +20, +40 points, then no limit), keeping earlier picks.
 - Sim Savant's export (Dec 13) has no Savant Score column; the file comes sorted by it, best first, so without the column the page ranks by file order.
-- Several pools can be chosen at once: each is a slate with its own chip, matched to its entries file, and stays in this browser for 12 hours (IndexedDB `dfsSavantPage`). "Pick" on a Slate Locks card opens the page on that slate (`?for=<slate key>`). The download button is in the sticky header (on a phone the tabs scroll away and the button stays); after a download it offers the site's upload page and the next slate. "Downloaded" only shows while the picks still match the file you downloaded.
+- Several pools can be chosen at once: each is a slate with its own chip, matched to its entries file, and stays in this browser for 12 hours (IndexedDB `dfsSavantPage`). "Add pool" on Slate Locks opens the page on that slate (`?for=<slate key>`). The download button is in the sticky header (on a phone the tabs scroll away and the button stays); after a download it offers the site's upload page and the next slate. "Downloaded" only shows while the picks still match the file you downloaded.
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file, only with the slate's entries file. Without one the main button asks for it, and "Picks list only" saves a list named "NOT FOR UPLOAD ..." (DK and FD reject it: no entry IDs or contests). Not part of the contest ledger.
 - Upload files for every slate at once (`js/pool-folder.js`, `node tests/pool-folder-tests.js`):
   - Computers (Chrome / Edge): choose the folder you export Sim Savant pools to (not Downloads itself). While the page is open, each slate's upload file is kept in `Ready to upload/<date>/` there, with entries files taken from Slate Locks. It's remade when a newer pool, a newer entries file or your settings change it, and left alone from the slate's first lock on.
