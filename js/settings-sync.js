@@ -45,12 +45,29 @@ function push(name, value, at){
   };
   return chains[name] = (chains[name]||Promise.resolve()).then(run, run);
 }
+/* Change a value several devices write to: change(value there now, or null) -> the new value. Read and written as one step: when
+   another device writes in between, GitHub refuses and it starts again from what's there then. Resolves true when saved. */
+function update(name, change){
+  if(!cfg()) return Promise.resolve(false);
+  const run = async () => {
+    for(let tries=0; tries<TRIES; tries++){
+      if(tries) await pause(tries-1);
+      try{
+        const cur = await gh(path(name)); let d = null; if(cur) try{ d = JSON.parse(unb64(cur.content||'')); }catch(e){}
+        const value = change(d && d.format===FORMAT ? d.value : null), at = Math.max(Date.now(), (d && Number(d.at) || 0)+1);
+        await gh(path(name), {method:'PUT', body:{message:'settings: '+name, content: b64(JSON.stringify({format:FORMAT, version:VERSION, at, value})), ...(cur ? {sha: cur.sha} : {})}}); return true;
+      }catch(e){ if(!temporary(e) || (typeof navigator!=='undefined' && navigator.onLine===false)) return false; }
+    }
+    return false;
+  };
+  return chains[name] = (chains[name]||Promise.resolve()).then(run, run);
+}
 /* Read any JSON file of the History repo (e.g. the alert relay's relay/ntfy-sent.json) -> parsed JSON or null. */
 async function readFile(p){
   if(!cfg()) return null;
   const j = await gh(`/repos/${cfg().repo}/contents/${p.split('/').map(encodeURIComponent).join('/')}`); if(!j) return null;
   return JSON.parse(unb64(j.content||''));
 }
-const api = {pull, push, readFile, configured: ()=>!!cfg()};
+const api = {pull, push, update, readFile, configured: ()=>!!cfg()};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.SettingsSync = api;
 })(typeof window!=='undefined' ? window : globalThis);

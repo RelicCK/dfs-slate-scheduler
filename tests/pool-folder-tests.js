@@ -31,6 +31,12 @@ const NOW = Date.now(), file = (name, text, age=0) => new File([text], name, {la
   t('older pool, other slate or our own record: fine', !P.newerElsewhere([rec('phone','B',50), rec('phone','B',200,['9']), rec('pc','B',200)], me));
   t('the same pool copied to the phone later is not newer', !P.newerElsewhere([rec('phone','A',900)], me));
   t('a pool the phone dates late counts from its first use', !P.newerElsewhere([rec('phone','B',900), rec('laptop','B',50)], me));
+  const seenA = {...rec('pc','B',200), p:[['B',200],['A',100]]};
+  t('an old pool added again on the phone does not win', P.newerElsewhere([seenA], {c:['2'], h:'A', pa:900, d:'phone'}).n==='pc' && !P.newerElsewhere([{...rec('phone','A',900), at:NOW+5}, seenA], {c:['2'], h:'B', pa:200, d:'pc'}));
+  t('and the slate still goes by the newer pool', P.current([{...rec('phone','A',900), at:NOW+5}, seenA], ['2']).d==='pc');
+  t('same pool: the file made by hand elsewhere counts', P.newerElsewhere([{...rec('pc','A',100), m:1, f:500, l:'x'}], {c:['2'], h:'A', pa:100, d:'phone', l:'y'}).m===1 && !P.newerElsewhere([{...rec('pc','A',100), m:1, f:500, l:'x'}], {c:['2'], h:'A', pa:100, d:'phone', l:'x'}));
+  t('chosen here over a newer pool', !P.newerElsewhere([rec('phone','B',200)], {...me, f:300}) && P.newerElsewhere([{...rec('pc','A',100), f:300}], {c:['2'], h:'B', pa:200, d:'phone'}).n==='pc');
+  t('no records', P.current([], ['1'])===null && P.current(null, null)===null);
   const m = P.mergeRecs([rec('pc','A',1)], [{...rec('pc','Z',0), at:NOW-5}, rec('phone','B',2), {...rec('x','C',3), at:NOW-25*3600e3}], NOW);
   t('one record per slate and device, a day at most', m.length===2 && m.find(x=>x.d==='pc').h==='A', m);
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
