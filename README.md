@@ -14,6 +14,7 @@ Open the GitHub Pages site, drop in your entry files, enter your ntfy topic, and
 - **Download all uploads (N)** saves every file that's ready and not uploaded yet, or changed since, one CSV per slate (`freshUps()`). Locked slates are left out.
 - "File ready" comes from the Picker: it notes each upload file it hands over (contest IDs, time, device) in localStorage `poolFiles` and, with History sync, in `settings/pool-files.json`.
 - The top line counts today's slates and always covers all of them. Sport, type and site filters narrow the graph, the list and the to-do list, never the alerts.
+- Today's graph starts a little before now and moves on with the clock, so the now line and the gap to the next lock always show. Long stretches without a lock are drawn shorter, hatched and labeled ("4h cut").
 - The to-do list has one group per lock time, the next one first. Click a slate there or in the graph for its lock marks, notes, entries file and Remove (with Undo).
 - Colors are by status: grey needs a pool, blue has a file, green is done, amber is a swap you flagged. Upload buttons are filled in their site's color (DraftKings green, FanDuel blue). In the graph only slate names, ready uploads and the next lock are bright; SD means Showdown or FanDuel Single game. A failed sync or alert shows as a red bar; the rest of the sync text is under the gear.
 - `node tests/slate-status-tests.js` runs the checks.

@@ -80,6 +80,8 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .gtick{position:absolute;top:1px;width:20px;height:20px;margin-left:-10px;border-radius:50%;border:2px solid var(--card);background:var(--ink)}
 .gtick.first{background:var(--warn)}
 .gtick.past{opacity:.4}
+.gnowl{color:var(--warn);font-weight:700}.gcutl{font-style:italic}
+.gcut{position:absolute;top:0;bottom:0;z-index:1;border:dashed color-mix(in srgb,var(--muted) 45%,transparent);border-width:0 1px;background:repeating-linear-gradient(115deg,transparent 0 5px,color-mix(in srgb,var(--muted) 16%,var(--card)) 5px 8px)}
 .gnow{position:absolute;top:0;bottom:0;width:2px;background:var(--warn);z-index:2}
 .dfin{margin:6px 0 0}.dfin button{padding:3px 10px;font-size:12px;color:var(--muted)}
 .legend{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
@@ -418,7 +420,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>
 <script src="js/pool-folder.js?v=3"></script>
-<script src="js/slate-status.js?v=1"></script>
+<script src="js/slate-status.js?v=2"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
@@ -1246,19 +1248,22 @@ function renderDay(){
   const nDone = new Set(dayEv.filter(e=>finished(e.slate)).map(e=>e.slate)).size;
   const shown = showFinished ? dayEv : dayEv.filter(e=>!finished(e.slate));
   const ev = shown.length ? shown : dayEv; // all finished: keep the time axis of the day
-  // hours shown: from just before the next lock, so no hours are left empty (every hour once finished slates are shown)
+  // hours shown: today from just before now, another day from its first lock; long stretches without a lock are cut short
   const [y,m,d] = day.split('-').map(Number), day0 = etToMs(y,m,d,0,0);
   const hourMs = h => day0 + h*3600e3, hourOf = t => (t-day0)/3600e3;
-  const next = ev.find(e=>e.t>now)?.t;
-  const [h0,h1] = SlateStatus.axis(ev.map(e=>hourOf(e.t)), next && !showFinished ? hourOf(next) : null);
-  const pct = t => ((t - hourMs(h0)) / (hourMs(h1)-hourMs(h0)) * 100);
-  const wide = !narrow.matches, step = !wide && h1-h0 > 5 ? 2 : 1;
+  const isToday = day==todayKey(), X = SlateStatus.scale({locks: ev.map(e=>hourOf(e.t)), now: isToday ? hourOf(now) : null, all: showFinished}), t0 = hourMs(X.start);
+  const pct = t => X.pos(hourOf(t));
+  const wide = !narrow.matches, W = trackW || 600, px = h => X.pos(h)/100*W, hourW = px(X.end)-px(X.end-1), step = hourW < (wide ? 40 : 26) ? 2 : 1;
+  const inCut = h => X.cuts.some(c=>h>c.from-.01 && h<c.to+.01), nowX = isToday ? px(hourOf(now)) : -99;
   let axis='', grid='';
-  for(let h=h0; h<=h1; h++){
-    const x = pct(hourMs(h));
-    grid += `<div class="ggrid" style="${h==h1?'right:0':`left:${x}%`}"></div>`;
-    if((h-h0)%step==0 && h<h1) axis += `<span style="left:${x}%">${((h+11)%12)+1}${wide ? (h<12||h==24?' AM':' PM') : (h<12||h==24?'a':'p')}</span>`;
+  for(let h=Math.ceil(X.start); h<=X.end; h++){
+    if(inCut(h)) continue; const x = X.pos(h);
+    grid += `<div class="ggrid" style="${h==X.end?'right:0':`left:${x}%`}"></div>`;
+    if(h%step==0 && h<X.end && Math.abs(px(h)-nowX) > (wide ? 32 : 24)) axis += `<span style="left:${x}%">${((h+11)%12)+1}${wide ? (h<12||h==24?' AM':' PM') : (h<12||h==24?'a':'p')}</span>`;
   }
+  for(const c of X.cuts){ const l = X.pos(c.from), r = X.pos(c.to), n = Math.round(c.to-c.from);
+    axis += `<span class="gcutl" style="left:${Math.max((l+r)/2, (nowX+(wide ? 40 : 21))/W*100)}%" title="About ${n} hours without a lock, drawn shorter than they are">${wide ? n+'h cut' : '⋯'}</span>`; grid += `<div class="gcut" style="left:${l}%;width:${r-l}%"></div>`; }
+  if(isToday) axis += `<span class="gnowl" style="left:${pct(now)}%">Now</span>`;
   // rows: one per slate with events this day
   const upNext = every.find(e=>e.t>now)?.t; // the next lock time across all slates
   const slateEvs = new Map();
@@ -1266,15 +1271,15 @@ function renderDay(){
   // order: next lock still to come on this day, then slates whose next lock is a later day, then finished ones
   const nextOn = ([sl,es]) => es.find(e=>e.t>now)?.t ?? nextLock(sl);
   const rows = [...slateEvs.entries()].filter(([sl])=>shown.length && (showFinished || !finished(sl))).sort((a,b)=> nextOn(a)-nextOn(b) || bySlate(a[0],b[0]));
-  const nowLine = (now>hourMs(h0) && now<hourMs(h1)) ? `<div class="gnow" style="left:${pct(now)}%"></div>` : '';
+  const nowLine = isToday ? `<div class="gnow" style="left:${pct(now)}%"></div>` : '';
   const body = rows.map(([s,es])=>{
     const startedBefore = slateEvents(s).some(e=>e.t<es[0].t) || s.games.some(g=>g.started);
     const goesOn = slateEvents(s).some(e=>e.t>es[es.length-1].t); // more locks on a later day
     // glow: in the next lock, and either a First Lock not yet done, or a Late Swap flagged "swap needed"
     const glow = upNext && es.some(e=>e.t==upNext && (e.kind=='first' ? !isDone(s,e.t) : isNeeded(s,e.t)));
-    const before = startedBefore || es[0].t < hourMs(h0); // began before the hours shown
+    const before = startedBefore || es[0].t < t0; // began before the hours shown
     const lo = before ? 0 : pct(es[0].t), hi = goesOn ? 100 : Math.max(0, pct(es[es.length-1].t));
-    const seen = es.filter(e=>e.t >= hourMs(h0)), st = statusOf(s), P = nameParts(s);
+    const seen = es.filter(e=>e.t >= t0), st = statusOf(s), P = nameParts(s);
     const ticks = seen.map(e=>`<button class="gtick ${e.kind=='first'?'first':''} ${e.t<now?'past':''} ${isDone(e.slate,e.t)?'tdone':''} ${isNeeded(e.slate,e.t)?'tneed':''}" data-key="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${fmtTime(e.t)} ${kindLabel(e)}: ${e.games.join(', ')}. ${markTitle(e.slate,e.t)}. Hold (or right-click) for a note${noteOf(e.slate,e.t)?': '+esc(noteOf(e.slate,e.t)):''}">${isDone(e.slate,e.t)?'✓':isNeeded(e.slate,e.t)?'!':''}</button>${noteOf(e.slate,e.t)?`<button class="gnote" style="left:${pct(e.t)}%" data-note="${encodeURIComponent(s.key)}" data-t="${e.t}" title="${esc(noteOf(e.slate,e.t))}" aria-label="Note">${NOTE_SVG}</button>`:''}`).join('')
       + SlateStatus.labels(seen.map(e=>({x: pct(e.t), text: fmtTime(e.t).replace(/ [AP]M/,'').replace(':00','')})), trackW).map(l=>`<span class="gtime" style="left:${l.x}%">${l.text}</span>`).join('');
     return `<div class="grow${selKey==s.key?' sel':''}"><div class="glabel ${glow?'glow':''}"><button class="gtxt" data-sel="${encodeURIComponent(s.key)}" title="${esc(slateName(s))}. Shows its details."><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b class="sname">${esc(P.name)}</b>`:''}</span>${P.sub?`<span class="gl2 muted">${P.sub}</span>`:''}</button>${moneyTag(s)}${actBtn(s)}</div>
