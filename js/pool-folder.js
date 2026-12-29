@@ -17,16 +17,20 @@ const isCandidate = name => /\.csv$/i.test(name) && !/^\./.test(name);
 /* Files this site made itself: "... upload.csv" and "NOT FOR UPLOAD ...", also a browser's copies like "... upload (1).csv".
    DK's and FD's own entries files are named DKEntries... and FanDuel-...-entries-upload-template.csv. */
 const isOurs = name => / upload( ?\(\d+\)| - Copy)*\.csv$/i.test(name) || /^NOT FOR UPLOAD /.test(name);
+/* Late swap output some other tool saves: "dk-entries-swapped.csv", "fd-entries-swapped (1).csv". It holds lineups after a swap,
+   so it's never a slate's entries file. */
+const isSwap = name => /(^|[-_ ])entries-swapped( ?\(\d+\)| - Copy)*\.csv$/i.test(name);
 const fileKey = f => f.name+'|'+f.size+'|'+f.lastModified;
 
-/* Pool files not taken yet, oldest first (so the newest pool of a slate is taken last). isPool(text) tells a pool from other files. */
+/* Pool files not taken yet, oldest first (so the newest pool of a slate is taken last). isPool(text) tells a pool from other files.
+   other = files that aren't pools, told once: {name, text, file, entries: true for a DK / FD entries file}. */
 async function newPools(files, seen, isPool, now=Date.now()){
   const out = [], other = [], here = new Set(); let changed = false;
   for(const f of files){
     if(!isCandidate(f.name) || !f.size) continue;
     const k = fileKey(f); here.add(k);
     if(seen[k] || now - f.lastModified > KEEP_MS) continue;
-    const t = await f.text(); if(isPool(t)) out.push(f); else { seen[k] = 1; changed = true; if(!isOurs(f.name)) other.push({name: f.name, entries: /entry[ _]id/i.test(t.slice(0, 200))}); }
+    const t = await f.text(); if(isPool(t)) out.push(f); else { const quiet = isOurs(f.name) || isSwap(f.name), entries = /entry[ _]id/i.test(t.slice(0, 200)); seen[k] = entries && !quiet ? 'e' : 1; changed = true; if(!quiet) other.push({name: f.name, text: t, file: f, entries}); }
   }
   for(const k of Object.keys(seen)) if(!here.has(k)){ delete seen[k]; changed = true; }
   return {pools: out.sort((a,b)=>a.lastModified-b.lastModified), other, changed};
@@ -82,7 +86,10 @@ function current(recs, c){
   return l.sort((a,b)=>timeOf(T, b)-timeOf(T, a) || b.at-a.at)[0] || null;
 }
 
-const api = {isOurs, newPools, isCandidate, fileKey, etMs, etDate, firstLock, mergeRecs, newerElsewhere, poolTimes, timeOf, current, shares, stamp, OUT, KEEP_MS};
+/* What a page that just opened still has to look at again: entries files, as their slate may not be on Slate Locks yet */
+const reopen = seen => { for(const k of Object.keys(seen)) if(seen[k]==='e') delete seen[k]; return seen; };
+
+const api = {isOurs, isSwap, reopen, newPools, isCandidate, fileKey, etMs, etDate, firstLock, mergeRecs, newerElsewhere, poolTimes, timeOf, current, shares, stamp, OUT, KEEP_MS};
 if(typeof module!=='undefined' && module.exports){ module.exports = api; return; }
 
 // ---------- storage ----------
@@ -116,7 +123,7 @@ async function tick(){
 function run(){
   if(release) return; set('wait');
   const go = async () => { // another tab may have changed the folder, or taken pools, while this one waited
-    try{ dir = await get('dir') || null; seen = await get('seen') || {}; token = await get('token') || ''; }catch(e){}
+    try{ dir = await get('dir') || null; seen = reopen(await get('seen') || {}); token = await get('token') || ''; }catch(e){}
     if(!dir) return set('off');
     if(await dir.queryPermission({mode:'readwrite'})!=='granted') return set('ask');
     await new Promise(done=>{ release = done; set('on'); hooks.paint(); tick(); }); };

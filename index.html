@@ -423,7 +423,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>
-<script src="js/pool-folder.js?v=4"></script>
+<script src="js/pool-folder.js?v=5"></script>
 <script src="js/slate-status.js?v=4"></script>
 <script>
 const TZ = 'America/New_York';
@@ -649,6 +649,7 @@ async function handleFiles(files){
     const rows = parseCSV(text.replace(/^﻿/,''));
     if(!rows.length) continue;
     if(PoolFolder.isOurs(f.name)){ log(`Skipped ${f.name}: an upload file made here`); continue; } // it has no player list, so it can't stand in for the slate's entries file
+    if(PoolFolder.isSwap(f.name)){ log(`Skipped ${f.name}: late swap lineups, not the slate's entries file`); continue; }
     let s;
     if(rows[0].includes('Entry ID')){ s = parseDK(rows, f.name); keepEntryFile(f.name, text); }
     else if(rows[0].includes('entry_id')){ s = parseFD(rows, f.name); keepEntryFile(f.name, text); }
@@ -1022,8 +1023,8 @@ function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? 
 
 // ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
 // It watches the pool folder and makes every file with the Picker's own code and rules. This part only shows it.
-let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], slates:[]}, engSig = '', engT = null, engWait = null;
-const ENGINE_URL = 'ss-score.html?engine=7'; // raise the number when ss-score.html or its scripts change what this page relies on
+let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], found:[], slates:[]}, engSig = '', engT = null, engWait = null;
+const ENGINE_URL = 'ss-score.html?engine=8'; // raise the number when ss-score.html or its scripts change what this page relies on
 function engineUp(){
   return engWait ||= new Promise(ok=>{
     const fr = document.createElement('iframe'); fr.hidden = true; fr.title = 'Upload file maker'; fr.src = ENGINE_URL; const t0 = Date.now();
@@ -1035,10 +1036,32 @@ function engineUp(){
 }
 const engOf = s => { const ids = new Set(s.contests.map(c=>String(c.id))); return ENGI.slates.find(x=>x.cids.some(c=>ids.has(c))); };
 function engDraw(){
-  const i = ENG.info(), sig = JSON.stringify(i); if(sig===engSig) return; engSig = sig; ENGI = i;
+  const i = ENG.info(), sig = JSON.stringify(i); if(sig===engSig) return; engSig = sig; ENGI = i; lookFound();
   setFail('folder', i.state=='ask' ? `your browser needs your OK to use ${i.folder} again. No upload files are made there until then.` : '');
   setFail('folderGone', i.state=='on' && i.error ? i.error : '');
   FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), PoolFolder.mergeRecs(ENG.known(), FILES)); render();
+}
+/* DK / FD entries files that sit in the pool folder. Only one whose slate isn't on this page is worth a line; the rest stay quiet. */
+const FOUND = new Map(); // id -> {file, name, s: slate read from it (null = nothing to offer), lock}
+async function lookFound(){
+  for(const id of ENGI.found) if(!FOUND.has(id)){
+    const x = {s: null}; FOUND.set(id, x);
+    try{
+      const {file} = ENG.found(id), text = await Soccer.readText(file), rows = parseCSV(text.replace(/^\uFEFF/,''));
+      const s = rows[0].includes('Entry ID') ? parseDK(rows, file.name) : rows[0].includes('entry_id') ? parseFD(rows, file.name) : null;
+      if(!s || !s.contests.length || s.date < todayKey() || /\(LOCKED\)/.test(text)) continue;
+      if(s.site=='FD') await resolveFD(s);
+      Object.assign(x, {file, s, lock: Math.min(...s.games.map(g=>g.started ? 0 : g.ms || Infinity))}); render();
+    }catch(e){ console.warn('entries file in the pool folder:', e.message); }
+  }
+}
+function foundNew(){ // newest file per slate
+  const now = Date.now(), skip = LS.get('foundSkip', []), have = new Set(Object.values(slates).flatMap(s=>s.contests.map(c=>String(c.id)))), out = [];
+  for(const [id, x] of [...FOUND].filter(([id, x])=>x.s && x.lock>now && !skip.includes(id)).sort((a,b)=>b[1].file.lastModified-a[1].file.lastModified)){
+    const c = x.s.contests.map(y=>String(y.id)); if(slates[x.s.key] || c.some(y=>have.has(y))) continue;
+    c.forEach(y=>have.add(y)); out.push([id, x]);
+  }
+  return out;
 }
 function renderPools(){
   const box = document.getElementById('poolBox'), i = ENGI; if(!ENG){ box.hidden = true; return; }
@@ -1054,6 +1077,7 @@ function renderPools(){
     soon.length ? `<li class="ph"><b class="needtag">${soon.length} slate${soon.length==1?' needs':'s need'} a pool</b> <span class="muted">Locking within the hour</span></li>`
       + soon.slice(0, soon.length>6 ? 5 : 6).map(s=>{ const P = nameParts(s), t = firstEv(s).t; return `<li class="pn1"><button class="ptx" data-sel="${enc(s)}" title="${esc(slateName(s).replace(/<[^>]+>/g,''))}. Shows its details."><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b>${esc(P.name)}</b>`:''}${P.sub?` · ${P.sub}`:''}</button><span class="pin" title="Locks at ${dayTime(t)}">${inStr(t-now)}</span><button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.">Add pool</button></li>`; }).join('')
       + (soon.length>6 ? `<li class="pn1 muted">and ${soon.length-5} more, in the list below</li>` : '') : '',
+    ...foundNew().map(([id, {s, file}])=>{ const P = nameParts(s); return `<li class="pn1"><span class="ptx" title="${esc(file.name)} is in your pool folder, and its slate isn't on this page yet."><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b>${esc(P.name)}</b>`:''}${P.sub?` · ${P.sub}`:''}</span>${act('entadd:'+esc(id),'Add entries file')}${act('entskip:'+esc(id),'Skip')}</li>`; }),
     ...lost.map(x=>`<li><span><b>${esc(x.ent ? x.n : x.pool)}</b> <span class="${x.bad||!x.ent?'warn':'muted'}">${x.ent ? esc(x.t)+'. Its slate isn\'t on this page' : 'matches none of your slates. Add that slate\'s entries file to get an upload file'}</span></span>${x.ent ? '' : act('add','Add entries file')}${act('remove:'+esc(x.id),'Remove')}</li>`),
     ...i.slates.filter(x=>x.held && !x.locked).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.t)}. It stays until you switch</span></span>${act('use:'+esc(x.id),'Use the new one')}</li>`),
     ...i.slates.filter(x=>x.alt).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.alt)} is older than the pool in use, so it wasn't used</span></span>${act('alt:'+esc(x.id),'Use it anyway')}${act('noalt:'+esc(x.id),'OK')}</li>`),
@@ -1070,6 +1094,8 @@ async function poolAct(a){
   if(a=='get') return saveFiles(freshUps());
   if(a=='add') return document.getElementById('file').click();
   if(a=='notes') return ENG.clearNotes();
+  if(a.startsWith('entadd:')){ const x = FOUND.get(a.slice(7)); if(!x) return; try{ await handleFiles([x.file]); }catch(e){ log(`${x.file.name} could not be read. Add it with + Add files.`, true); } return; }
+  if(a.startsWith('entskip:')){ LS.set('foundSkip', [...LS.get('foundSkip', []), a.slice(8)].slice(-50)); return render(); }
   if(a=='stop') return ENG.stop();
   if(a.startsWith('remove:')) return ENG.remove(a.slice(7));
   if(a.startsWith('use:')) return ENG.use(a.slice(4));
