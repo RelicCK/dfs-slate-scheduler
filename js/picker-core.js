@@ -394,11 +394,15 @@ function parseProjections(text, key){
 /* Which sport a slate is: from the Sim Savant file name (nba-dk-..., nfl-fd-...), then the entries file's
    contest names, then the pool's roster slots. '' when unknown. */
 const SPORTS = ['NBA','WNBA','NFL','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOC','LOL','CS'];
+// college sports: Sim Savant files say "ncaaf-dk-...", DraftKings and FanDuel say CFB. Without this a college football pool
+// with no sport in its contest names (or no entries file yet) looked like NFL by its slots and got the NFL classic rule.
+const COLLEGE = {NCAAF:'CFB', NCAAFB:'CFB', NCAAB:'CBB', NCAAM:'CBB', NCAAMB:'CBB'};
+const sportCode = s => { const u = SOC.norm(s); return COLLEGE[u] || u; };
 function detectSport(poolName, pool, ent){
   const m = /^\s*([a-z]+)[-_ ]/i.exec(String(poolName||''));
-  if(m && SPORTS.includes(SOC.norm(m[1]))) return SOC.norm(m[1]);
+  if(m && SPORTS.includes(sportCode(m[1]))) return sportCode(m[1]);
   const fd = /^FanDuel-([A-Za-z0-9]+)-\d{4}-/.exec(String(poolName||'')); if(fd && SOC.norm(fd[1])===SOC.SPORT) return SOC.SPORT;
-  if(ent && ent.entries) for(const e of ent.entries){ const c = /\b(WNBA|NBA|NFL|NHL|MLB|CFB|CBB)\b/.exec(String(e.contest||'').toUpperCase()); if(c) return c[1]; }
+  if(ent && ent.entries) for(const e of ent.entries){ const c = /\b(WNBA|NBA|NFL|NHL|MLB|CFB|CBB|NCAAF|NCAAB|NCAAM)\b/.exec(String(e.contest||'').toUpperCase()); if(c) return sportCode(c[1]); }
   if(SOC.isSlots(pool && pool.slots) || (ent && (SOC.isSlots(ent.slots) || (ent.entries||[]).some(e=>SOC.isContest(e.contest))))) return SOC.SPORT;
   const sl = new Set(((pool && pool.slots) || []).map(x=>String(x).toUpperCase().replace(/\d+$/,'')));
   if(sl.has('PG') || sl.has('SG') || (sl.has('C') && sl.has('F') && sl.has('G') && !sl.has('W'))) return 'NBA';
@@ -423,6 +427,6 @@ function siteMinSal(dkMin, site, sport, pool){
   const cap = salaryCap(site, sport, pool); return cap <= 1000 ? Math.round(v * cap / DK_CAP) : Math.round(v * cap / DK_CAP / 100) * 100;
 }
 
-const api = {projCopies, DK_CAP, salaryCap, siteMinSal, QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
+const api = {projCopies, DK_CAP, salaryCap, siteMinSal, QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, sportCode, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.PickerCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

@@ -15,6 +15,7 @@ const t = (name, cond, extra) => { if(cond){ pass++; console.log('  ok  ', name)
   t('projections: DFS ID column', iq.site==='DK' && iq.showdown && iq.ids.length===8);
   const ifd = S.readIds(fdProj);
   t('FanDuel: slate ID from player IDs', ifd.site==='FD' && ifd.fdSlate==='137384' && ifd.showdown);
+  t('college file names', S.sportHint('ncaaf-dk-cincy-vs-bama-2026-12-18 (2).csv')==='CFB' && S.sportHint('ncaab-fd-main.csv')==='CBB' && S.sportHint('nba-dk.csv')==='NBA');
   t('sport from file name', S.sportHint('nba-dk-mia-ind-pool.csv')==='NBA' && S.sportHint('Sim-Savant-Projections-09-17-2026-DraftKings-DET-BUF.csv')==='' && S.sportHint('NFL_showdown.csv')==='NFL');
   const now = Date.parse('2026-12-07T15:00:00Z');
   const groups = [

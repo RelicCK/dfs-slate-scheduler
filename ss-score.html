@@ -161,6 +161,7 @@ th.srt{cursor:pointer;user-select:none}
 .pf ul{list-style:none;margin:6px 0 0;padding:0;max-height:46vh;overflow:auto}
 .pf li{display:flex;gap:10px;justify-content:space-between;align-items:baseline;padding:5px 0;border-top:1px solid var(--line)}
 .pf li button{border:none;background:none;padding:0;text-align:left;font:inherit;font-weight:600;color:inherit;min-height:28px;cursor:pointer}
+.pf li small{display:block;font-weight:400;font-size:12px;color:var(--muted)}.pf li small i{font-style:normal;color:var(--warn)}
 .pf li span{text-align:right;font-size:13px;color:var(--muted)}.pf li span.good{color:var(--good)}.pf li span.warn{color:var(--warn)}
 .dlbar #getAll{font-weight:600}
 @media (max-width:700px){.dlbar .row:has(#getAll:not([hidden])){flex-wrap:wrap}.dlbar #getAll{flex-basis:100%;order:-1}}
@@ -266,10 +267,10 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-names.js?v=1"></script>
 <script src="js/dupe-core.js?v=26"></script>
-<script src="js/picker-core.js?v=40"></script>
+<script src="js/picker-core.js?v=41"></script>
 <script src="js/ss-score-core.js?v=21"></script>
 <script src="js/entry-sync.js?v=4"></script>
-<script src="js/ss-start.js?v=6"></script>
+<script src="js/ss-start.js?v=7"></script>
 <script src="js/ledger.js?v=39"></script>
 <script src="js/settings-sync.js?v=3"></script>
 <script src="js/rooting.js?v=4"></script>
@@ -287,7 +288,6 @@ const CAPF = ['mult','tol','noPlayerCap','cptCap','cptTol','sizeSplit','sNoPl','
    Classic sets were added Dec 17 (NHL classic: no player cap, 2 different, top 500 re-picked by P90). */
 let SET = '', SET_MANUAL = false;
 const isClSet = k => /^cl:/.test(k);
-const setSpec = k => isClSet(k) ? (SS.CL_SETS[k.slice(3)] || {}) : (SS.SD_SETS[k] || {});
 const setDefs = k => isClSet(k) ? SS.clDefaults(k.slice(3)) : SS.sdDefaults(k);
 const setKey = (sp, classic) => classic ? 'cl:'+SS.clSet(sp) : SS.sdSet(sp);
 const rawOpt = () => { try{ const v = JSON.parse(localStorage.getItem(OPT_KEY)||'{}');
@@ -303,7 +303,7 @@ const rawOpt = () => { try{ const v = JSON.parse(localStorage.getItem(OPT_KEY)||
   return v; }catch(e){ return {}; } };
 const loadOpt = () => { const v = rawOpt(), o = Object.assign({}, SS.DEFAULTS, {n: 20}, v);
   delete o.sets;
-  if(SET){ const d = setDefs(SET), sp = setSpec(SET); for(const k of SETF) if(CAPF.includes(k) || k==='repick' || k in sp) o[k] = d[k]; Object.assign(o, (v.sets||{})[SET]||{}); }
+  if(SET){ const d = setDefs(SET); for(const k of SETF) o[k] = d[k]; Object.assign(o, (v.sets||{})[SET]||{}); }
   return o; };
 function saveOpt(o){ const v = rawOpt(), out = {...v};
   for(const k of Object.keys(o)) if(!SETF.includes(k)) out[k] = o[k];
@@ -333,9 +333,10 @@ function readOpt(){ return {games: slateGames(), bigMult: Math.max(0, Number($('
   sizeSplit: $('oSplit').value==='on', sNoPl: $('oSPl').value==='off', sMult: $('oSPl').value==='mult' ? Math.max(1, Number($('oSMult').value)||2) : 0, sTol: 0, sCptCap: $('oSCpt').value, sCptTol: Math.max(0, Number($('oSCptTol').value)||0),
   sUniq: Number($('oSUni').value)||0, sUniqDrop: $('oSDrop').value==='on', sRepick: Math.max(0, Math.floor(Number($('oSRe').value)||0))}; }
 /* rule set from the pool's sport (file name, entries file contests), unless you switched it for this pool */
-function pickSet(){ if(SET_MANUAL || !POOL) return; let sp = ''; try{ sp = PC.detectSport(F.pool ? F.pool.name : '', POOL, ENT); }catch(e){}
-  if(!sp && window.SSStart && F.pool){ try{ sp = SSStart.sportHint(F.pool.name) || ''; }catch(e){} }
-  const s = setKey(sp, POOL.capIdx!==0); if(s!==SET){ SET = s; showOpt(); } }
+function poolSport(){ let sp = ''; try{ sp = PC.detectSport(F.pool ? F.pool.name : '', POOL, ENT); }catch(e){}
+  if(!sp && window.SSStart && F.pool){ try{ sp = SSStart.sportHint(F.pool.name) || ''; }catch(e){} } return sp; }
+function pickSet(){ if(SET_MANUAL || !POOL) return;
+  const s = setKey(poolSport(), POOL.capIdx!==0); if(s!==SET){ SET = s; showOpt(); } }
 $('oCap').onchange = ()=>run(); // classic cap override: this pool only, not saved
 $('oGames').onchange = ()=>run(); // game count override: this pool only, not saved
 $('oSet').onchange = ()=>{ SET = $('oSet').value; SET_MANUAL = true; showOpt(); run(); };
@@ -614,10 +615,18 @@ $('nextS').onclick = ()=>{ const x = nextSlate(); if(x){ openSlate(x); prepare()
 $('chips').onclick = e=>{ const b = e.target.closest('button'); if(!b) return; if(b.dataset.rm) return removeSlate(SLATES[b.dataset.rm]);
   const x = SLATES[b.dataset.s]; if(x && x!==F){ openSlate(x); prepare(); } };
 /* One line for the folded settings: which rules, and whether they're the defaults */
-function setSummary(){
-  const o = loadOpt(), d = Object.assign({}, SS.DEFAULTS, SET ? setDefs(SET) : {}), cl = isClSet(SET);
-  const changed = [...SETF, 'minCap', 'depth', 'lowFirst', 'bigMult', 'bigPer'].some(k=>k in d && String(o[k]||0)!==String(d[k]||0));
-  $('setSum').textContent = POOL ? (cl ? SET.slice(3) || 'Other sports' : SET || 'Other sports')+(cl ? ' classic' : ' showdown')+' rules, '+(changed || $('oCap').value ? 'with your changes' : 'defaults') : '';
+function setSummary(){ $('setSum').textContent = POOL ? setName()+' rules, '+(setChanged() ? 'with your changes' : 'defaults') : ''; }
+const setName = () => { const cl = isClSet(SET); return ((cl ? SET.slice(3) : SET) || 'Other sports')+(cl ? ' classic' : ' showdown'); };
+function setChanged(){ const o = loadOpt(), d = Object.assign({}, SS.DEFAULTS, SET ? setDefs(SET) : {});
+  return [...SETF, 'minCap', 'depth', 'lowFirst', 'bigMult', 'bigPer'].some(k=>k in d && String(o[k]||0)!==String(d[k]||0)) || !!$('oCap').value; }
+/* For the list of every slate: which rules its file was made with, and what to look at before you upload it.
+   res = one pick result of the slate (its game count decides the rule on classic slates of sports with a 5+ game rule). */
+function rulesUsed(res){
+  const cl = isClSet(SET), sp = poolSport(), own = cl ? SET.slice(3) : SET, w = [];
+  if(!sp && !SET_MANUAL) w.push('sport not recognized'); if(SET_MANUAL && SET!==setKey(sp, cl)) w.push('rules you switched to');
+  if(setChanged()) w.push('your own settings'); if(cl && res && res.bigMult > 0 && !res.games) w.push('number of games unknown');
+  const t = (own ? own : (sp ? sp+': ' : '')+'general')+(cl ? ' classic' : ' showdown')+' rules'+(cl && res && res.bigMult > 0 && res.games ? ` (${res.big ? res.bigGames+'+' : 'under '+res.bigGames} games)` : '');
+  return {t, w: w.join(', ')};
 }
 /* Contest-size split: which rule each contest of the entries file got, and which group the picks below show */
 let BY = null, VIEW = 'main', SZ_OPEN = false;
@@ -637,8 +646,7 @@ function splitHtml(){
 let DU = null, CA_OPEN = true; const DUPE_PER = 10000, RATES = new WeakMap();
 const fd = x => x==null || isNaN(x) ? '–' : x < 0.05 ? '<0.1' : x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString();
 const meanOf = v => { v = v.filter(x=>x!=null && !isNaN(x)); return v.length ? v.reduce((a,b)=>a+b, 0)/v.length : NaN; };
-function dupeRateOf(){ let sp = ''; try{ sp = PC.detectSport(F.pool ? F.pool.name : '', POOL, ENT); }catch(e){}
-  if(!sp && window.SSStart && F.pool){ try{ sp = SSStart.sportHint(F.pool.name) || ''; }catch(e){} }
+function dupeRateOf(){ const sp = poolSport();
   const k = RES.how+'|'+sp; let c = RATES.get(POOL); if(!c || c.k!==k || c.ent!==ENT){ c = {k, ent: ENT, f: SS.dupeRate(POOL, RES.key, sp)}; RATES.set(POOL, c); } return c.f; }
 function setDupes(){
   const f = dupeRateOf(), all = ENT ? RES.up.assigned : []; DU = null;
@@ -782,7 +790,7 @@ function makeOne(x, sig){
     if(ENT.slots.length!==POOL.slots.length) throw new Error(`The entries file has ${ENT.slots.length} roster slots but the pool has ${POOL.slots.length}.`);
     $('oCap').value = u.cap||''; $('oGames').value = u.games||''; SET_MANUAL = !!u.manual; if(u.manual) SET = u.set;
     pickSet(); showOpt();
-    const o = readOpt(); o.n = ENT.entries.length; const up = pickAll(o).up;
+    const o = readOpt(); o.n = ENT.entries.length; const all = pickAll(o), up = all.up; mk.rules = rulesUsed(all.res);
     Object.assign(mk, {csv: up.csv, filled: up.filled, toFill: up.toFill, date: PoolFolder.etDate(x.lock > 1 ? x.lock : Date.now()), cids: [...new Set(ENT.entries.map(e=>String(e.contestId||'')).filter(Boolean))]});
     mk.name = fileName(x); if(!up.filled) mk.err = 'no lineups fit';
     mk.pool = POOL; mk.ent = ENT; saveLedger();
@@ -883,9 +891,9 @@ function paintAll(){
   else if(st==='on') h = `<span class="good">● Watching ${fo}</span> <span class="muted small">Keep this page open. Export pools there; upload files appear in ${esc(PoolFolder.folder())} › ${PoolFolder.OUT}.</span> ${act('choose', 'Change')}${stop}`;
   if(st!=='none' && PoolFolder.error()) h += `<div class="warn">${esc(PoolFolder.error())}</div>`;
   if(L.length && many()){
-    const rows = L.map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x); return {x, t, c, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' ')}; }).sort((a, b)=>(b.c==='warn')-(a.c==='warn') || lockedNow(a.x)-lockedNow(b.x) || (a.x.lock||9e15)-(b.x.lock||9e15));
+    const rows = L.map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x); return {x, t, c, r: x.mk && x.mk.csv && !lockedNow(x) ? x.mk.rules : null, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' ')}; }).sort((a, b)=>(b.c==='warn')-(a.c==='warn') || lockedNow(a.x)-lockedNow(b.x) || (a.x.lock||9e15)-(b.x.lock||9e15));
     const good = rows.filter(r=>/^(✓|ready)/.test(r.t)).length, live = rows.filter(r=>!lockedNow(r.x)).length;
-    h += `<details class="fold" id="pfD" style="margin-top:8px"${PF_OPEN ? ' open' : ''}><summary><b>${good} of ${live} upload file${live===1 ? '' : 's'} ready</b></summary><ul>${rows.map(r=>`<li><button type="button" data-s="${SLATES.indexOf(r.x)}">${esc(r.n)}</button><span class="${r.c}">${esc(r.t)}</span></li>`).join('')}</ul></details>`;
+    h += `<details class="fold" id="pfD" style="margin-top:8px"${PF_OPEN ? ' open' : ''}><summary><b>${good} of ${live} upload file${live===1 ? '' : 's'} ready</b></summary><ul>${rows.map(r=>`<li><button type="button" data-s="${SLATES.indexOf(r.x)}">${esc(r.n)}${r.r ? `<small>${esc(r.r.t)}${r.r.w ? ` <i>${esc(r.r.w)}</i>` : ''}</small>` : ''}</button><span class="${r.c}">${esc(r.t)}</span></li>`).join('')}</ul></details>`;
   }
   if(box.innerHTML_!==h){ const ul = box.querySelector('ul'), top = ul ? ul.scrollTop : 0; box.innerHTML_ = h; box.innerHTML = h; box.hidden = !h; const u2 = box.querySelector('ul'); if(u2) u2.scrollTop = top; if($('pfD')) $('pfD').ontoggle = ()=>{ PF_OPEN = $('pfD').open; }; }
   const g = toGet(), b = $('getAll'); b.hidden = !(g.length > 1 || (g.length===1 && g[0]!==F)); $('dl').classList.toggle('primary', b.hidden && !isDone()); b.textContent = `Get ${g.length===1 ? '1 other file' : 'all '+g.length+' files'}`;
