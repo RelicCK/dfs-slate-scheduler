@@ -275,7 +275,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ledger.js?v=39"></script>
 <script src="js/settings-sync.js?v=3"></script>
 <script src="js/rooting.js?v=4"></script>
-<script src="js/pool-folder.js?v=2"></script>
+<script src="js/pool-folder.js?v=3"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -390,7 +390,8 @@ async function addFiles(list, fromFolder){
   const msgs = [], pools = [], ents = [], projs = [];
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
     const x = {name: f.name, text: t, at: f.lastModified || Date.now()};
-    if(isEntries(t)) ents.push(x); else if(SS.hasScore(t)) pools.push(x); else if(projNames(t)) projs.push(x);
+    if(isEntries(t) && PoolFolder.isOurs(f.name)) msgs.push(f.name+': an upload file made here, so there\'s nothing to add.');
+    else if(isEntries(t)) ents.push(x); else if(SS.hasScore(t)) pools.push(x); else if(projNames(t)) projs.push(x);
     else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
   let show = null; stashUi();
   if(pools.length && !F.pool && F.ent){ ents.unshift(F.ent); F.ent = null; } // entries file added before any pool: goes to the pool it fits
@@ -739,11 +740,12 @@ function renderExp(){
     : split ? `<div class="xt2 bypos">${PS.groups.map(p=>table(esc(p), 'pool', 'picks', 'diff', 'count', r=>PS.of.get(r.key).pos===p)).join('')}${table('All positions', 'pool', 'picks', 'diff', 'count')}</div>`
     : `<div class="xt2 one">${table('Players', 'pool', 'picks', 'diff', 'count')}</div>`;
 }
-/* File name starts with the matchup, so it's easy to spot in the phone's file list. FanDuel's own name stays in it: the
-   slate number there is how other pages recognize the slate. */
+/* "DK NBA BOS-NYK upload.csv", "FD CFB Tue Main 3 games 200 PM upload.csv": the site first, then the slate, easy to spot in a
+   file list. A slate with no games found keeps its entries file's own name after the site. */
 function outName(){
-  const m = slateInfo(F), base = F.ent.name.replace(/\.csv$/i,'').replace(/-entries-upload-template/i,''), lab = m.site ? m.label.replace(/@/g,'-').replace(/:/g,'').replace(/[^\w .+-]/g,'').trim() : '';
-  return (lab ? lab+' ' : '')+(ENT.site==='FD' ? base : lab ? ['DK', m.sport].filter(Boolean).join(' ') : base)+' upload.csv';
+  const m = slateInfo(F), clean = t => t.replace(/ games from /,' games ').replace(/@/g,'-').replace(/:/g,'').replace(/[^\w .+-]/g,'').replace(/ +/g,' ').trim();
+  const base = F.ent.name.replace(/\.csv$/i,'').replace(/-entries-upload-template/i,'').replace(/^DKEntries\b[ -]*/i,'');
+  return clean([ENT.site==='FD' ? 'FD' : 'DK', ...(m.site ? [m.sport, m.name, m.label] : [base || 'entries'])].filter(Boolean).join(' '))+' upload.csv';
 }
 function saveCsv(csv, name){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -751,7 +753,7 @@ function saveCsv(csv, name){
 }
 $('dlList').onclick = ()=>{ if(RES && !ENT) saveCsv(SS.picksCSV(POOL, RES), 'NOT FOR UPLOAD picks list '+(F.pool.name.replace(/\.csv$/i,'')||'pool')+'.csv'); };
 $('dl').onclick = ()=>{ if(!RES || !ENT) return $('file').click();
-  const csv = outCsv(); saveCsv(csv, outName());
+  const csv = outCsv(); saveCsv(csv, fileName(F));
   F.done = mark(csv); F.doneAt = Date.now();
   if(F.byHand || uiOf(F)!==',,') F.hand = {at: Date.now(), csv}; // your own pool or this slate's own settings: the automatic file won't replace it by itself
   keepSlate(F); used(F); showNext(); showFiles(); };
@@ -817,10 +819,16 @@ function makeOne(x, sig){
   finally{ ({F, POOL, ENT, SET, SET_MANUAL} = keep); showOpt(); for(const [e, v] of keep.form) e.value = v; showVis(); HEADLESS = false; }
   return mk;
 }
-/* One name per slate all day: two slates with the same games and start time don't write over each other */
+/* One name per slate: two slates with the same games and start time never share one. This browser remembers for two days which
+   contests a name belongs to, so that also holds after a slate is gone from the page. */
 function fileName(x){
-  if(x.fn) return x.fn; const used = new Set(SLATES.filter(y=>y!==x && y.fn).map(y=>y.fn)), n = outName(); let k = n;
-  for(let i=2; used.has(k); i++) k = n.replace(/ upload\.csv$/, ` (${i}) upload.csv`);
+  if(x.fn && /^(DK|FD) /.test(x.fn)) return x.fn; // names from before Dec 29 didn't start with the site
+  let L = {}; try{ L = JSON.parse(localStorage.getItem('ssFileNames')||'{}'); }catch(e){}
+  for(const k in L) if(!(L[k].at > Date.now()-48*3600e3)) delete L[k];
+  const c = [...new Set(ENT.entries.map(e=>String(e.contestId||'')).filter(Boolean))], n = outName(); let k = n;
+  const taken = k => SLATES.some(y=>y!==x && y.fn===k) || (L[k] && !L[k].c.some(i=>c.includes(i)));
+  for(let i=2; taken(k); i++) k = n.replace(/ upload\.csv$/, ` (${i}) upload.csv`);
+  L[k] = {c, at: Date.now()}; try{ localStorage.setItem('ssFileNames', JSON.stringify(L)); }catch(e){}
   return x.fn = k;
 }
 const cidsOf = x => x===F && ENT ? [...new Set(ENT.entries.map(e=>String(e.contestId||'')).filter(Boolean))] : x.mk && x.mk.cids;
@@ -843,7 +851,7 @@ async function makeFiles(){
       if(lockedNow(x) || waiting()) continue;
       if(x===F) stashUi();
       const sig = sigOf(x); let made = null;
-      if(!x.mk || x.mk.sig!==sig){ made = makeOne(x, sig); const {pool, ent, ...rest} = made; x.mk = rest; keepSlate(x); paintAll(); }
+      if(!x.mk || x.mk.sig!==sig || (x.mk.name && !/^(DK|FD) /.test(x.mk.name))){ made = makeOne(x, sig); const {pool, ent, ...rest} = made; x.mk = rest; keepSlate(x); paintAll(); }
       if(PoolFolder.on() && x.mk.csv && !x.mk.err) await toFolder(x, made);
       if(made) await new Promise(r=>setTimeout(r, 30));
     }
@@ -857,9 +865,10 @@ function useNew(x){ if(x.next) Object.assign(x, {pool: x.next, ids: slateIds(x.n
 async function toFolder(x, made){
   const old = older(x), w = x.wr;
   if(old){ if(w && !w.gone && await PoolFolder.takeBack(w.date, w.name, w.csv)){ x.wr = {...w, gone: true, sig: ''}; x.done = ''; keepSlate(x); if(x===F) run(); } return; }
-  if((w && w.sig===x.mk.sig && w.token===PoolFolder.token()) || held(x)) return;
+  if((w && w.sig===x.mk.sig && (w.gone || w.name===x.mk.name) && w.token===PoolFolder.token()) || held(x)) return;
   const m = x.mk;
-  try{ if(!(w && !w.gone && w.csv===m.csv && w.token===PoolFolder.token())) await PoolFolder.write(m.date, m.name, m.csv); x.wrErr = ''; }
+  try{ if(!(w && !w.gone && w.csv===m.csv && w.name===m.name && w.token===PoolFolder.token())) await PoolFolder.write(m.date, m.name, m.csv); x.wrErr = '';
+    if(w && !w.gone && w.name!==m.name && w.token===PoolFolder.token()) await PoolFolder.takeBack(w.date, w.name, w.csv); }
   catch(e){ if(e.name==='NotAllowedError') throw e; x.wrErr = e.name==='NoModificationAllowedError' || e.name==='InvalidStateError' ? 'open in another program, close it' : e.message; return; } // tried again on the next look
   const same = w && !w.gone && w.csv===m.csv;
   x.wr = {sig: m.sig, token: PoolFolder.token(), name: m.name, date: m.date, csv: m.csv, at: same ? w.at : Date.now()};

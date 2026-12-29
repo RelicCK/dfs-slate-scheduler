@@ -9,6 +9,9 @@ const NOW = Date.now(), file = (name, text, age=0) => new File([text], name, {la
   t('pools only, oldest first', r.pools.map(f=>f.name).join()==='a (1).csv,b.csv', r.pools.map(f=>f.name));
   t('other files are remembered, pools not until taken', Object.keys(seen).length===1);
   t('other files are reported, entries files marked', r.other.some(o=>o.name==='DKEntries.csv' && o.entries) && !r.other.some(o=>/pool|yester|crdown/.test(o.name)), r.other);
+  const names = ['3 games from 200 PM DK CFB upload.csv','ECU-SCAR DK CFB upload (1).csv','FanDuel-CFB-2026-12-29-138642 upload (2) (1).csv','NOT FOR UPLOAD x.csv','DKEntries (1).csv','FanDuel-CFB-2026-12-29-138642-entries-upload-template.csv','my upload list.csv'];
+  const o = await P.newPools(names.map(n=>file(n, 'Entry ID,x')), {}, isPool, NOW);
+  t("this site's own upload files and their copies are skipped quietly, real entries files are not", o.other.map(x=>x.name).join()===names.slice(4).join(), o.other);
   for(const f of r.pools) seen[P.fileKey(f)] = 1;
   r = await P.newPools(files, seen, isPool, NOW); t('second look: nothing new', !r.pools.length && !r.changed);
   r = await P.newPools([...files, file('b.csv','pool again')], seen, isPool, NOW); t('the same name saved again is a new pool', r.pools.length===1);

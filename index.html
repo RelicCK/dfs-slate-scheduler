@@ -403,7 +403,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>
-<script src="js/pool-folder.js?v=2"></script>
+<script src="js/pool-folder.js?v=3"></script>
 <script src="js/slate-status.js?v=1"></script>
 <script>
 const TZ = 'America/New_York';
@@ -628,6 +628,7 @@ async function handleFiles(files){
     if(window.SSStart && SSStart.sniff(text)==='pool' && await engineUp()){ pools.push({f, text}); continue; } // the Picker's hidden copy makes the upload file
     const rows = parseCSV(text.replace(/^﻿/,''));
     if(!rows.length) continue;
+    if(PoolFolder.isOurs(f.name)){ log(`Skipped ${f.name}: an upload file made here`); continue; } // it has no player list, so it can't stand in for the slate's entries file
     let s;
     if(rows[0].includes('Entry ID')){ s = parseDK(rows, f.name); keepEntryFile(f.name, text); }
     else if(rows[0].includes('entry_id')){ s = parseFD(rows, f.name); keepEntryFile(f.name, text); }
@@ -967,7 +968,7 @@ function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? 
 // ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
 // It watches the pool folder and makes every file with the Picker's own code and rules. This part only shows it.
 let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], slates:[]}, engSig = '', engT = null, engWait = null;
-const ENGINE_URL = 'ss-score.html?engine=2'; // raise the number when ss-score.html or its scripts change what this page relies on
+const ENGINE_URL = 'ss-score.html?engine=3'; // raise the number when ss-score.html or its scripts change what this page relies on
 function engineUp(){
   return engWait ||= new Promise(ok=>{
     const fr = document.createElement('iframe'); fr.hidden = true; fr.title = 'Upload file maker'; fr.src = ENGINE_URL; const t0 = Date.now();
