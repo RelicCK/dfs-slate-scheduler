@@ -276,6 +276,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/settings-sync.js?v=3"></script>
 <script src="js/rooting.js?v=4"></script>
 <script src="js/pool-folder.js?v=3"></script>
+<script src="js/slate-status.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -754,9 +755,9 @@ function saveCsv(csv, name){
 $('dlList').onclick = ()=>{ if(RES && !ENT) saveCsv(SS.picksCSV(POOL, RES), 'NOT FOR UPLOAD picks list '+(F.pool.name.replace(/\.csv$/i,'')||'pool')+'.csv'); };
 $('dl').onclick = ()=>{ if(!RES || !ENT) return $('file').click();
   const csv = outCsv(); saveCsv(csv, fileName(F));
-  F.done = mark(csv); F.doneAt = Date.now();
+  const same = F.done===mark(csv); F.done = mark(csv); F.doneAt = Date.now();
   if(F.byHand || uiOf(F)!==',,') F.hand = {at: Date.now(), csv}; // your own pool or this slate's own settings: the automatic file won't replace it by itself
-  keepSlate(F); used(F); showNext(); showFiles(); };
+  keepSlate(F); used(F, same); showNext(); showFiles(); };
 const dz = $('drop');
 dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
 dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');
@@ -876,7 +877,7 @@ async function toFolder(x, made){
 }
 /* The file is in your hands (folder, or Get all files): same bookkeeping as the download button */
 function handedOver(x, made){
-  x.done = mark(x.mk.csv); x.doneAt = Date.now(); const kept = keepSlate(x); used(x);
+  const same = x.done===mark(x.mk.csv); x.done = mark(x.mk.csv); x.doneAt = Date.now(); const kept = keepSlate(x); used(x, same);
   if(x===F && isDone()) showNext(); else rootSlate(x, made); return kept;
 }
 function rootSlate(x, made){
@@ -893,9 +894,12 @@ async function readRecs(force){
     // left the page before a record was sent (an iPhone goes straight on to DraftKings): send it now
     if(!force && !recOut.length){ const mine = PoolFolder.mergeRecs(JSON.parse(localStorage.getItem('poolFiles')||'[]'), []).filter(q=>q.d===DEV.id && !there.some(o=>o.d===q.d && o.at>=q.at && o.c.some(c=>q.c.includes(c)))); if(mine.length){ RECS = PoolFolder.mergeRecs(mine, RECS); await SettingsSync.push(REC_KEY, RECS, Date.now()); } } }catch(e){}
 }
-function used(x){ // tell your other devices which pool this slate's file came from
+function used(x, same){ // tell your other devices which pool this slate's file came from
   const c = cidsOf(x); if(!c || !c.length || !x.pool) return;
-  const r = {c, h: markOf(x.pool), pa: x.pool.at||x.at, at: Date.now(), d: DEV.id, n: DEV.name}; RECS = PoolFolder.mergeRecs([r], RECS); recOut.push(r);
+  // l = the lineups. The same ones handed over again (another name, saved twice, another device) keep the time they first had
+  let was = RECS; try{ was = PoolFolder.mergeRecs(RECS, JSON.parse(localStorage.getItem('poolFiles')||'[]')); }catch(e){}
+  const l = x.done || '', last = SlateStatus.fileFor(c, was);
+  const r = {c, h: markOf(x.pool), pa: x.pool.at||x.at, at: last && (last.l ? last.l===l : same) ? last.at : Date.now(), l, d: DEV.id, n: DEV.name}; RECS = PoolFolder.mergeRecs([r], RECS); recOut.push(r);
   try{ localStorage.setItem('poolFiles', JSON.stringify(PoolFolder.mergeRecs([r], JSON.parse(localStorage.getItem('poolFiles')||'[]')))); }catch(e){} // Slate Locks shows "File ready" from this
   if(!window.SettingsSync || !SettingsSync.configured()) return;
   clearTimeout(recT); recT = setTimeout(async ()=>{ const out = recOut; recOut = []; await readRecs(true); RECS = PoolFolder.mergeRecs(out, RECS); if(!await SettingsSync.push(REC_KEY, RECS, Date.now())) recOut = [...out, ...recOut]; }, 3000);
@@ -956,10 +960,10 @@ const cidsFor = (()=>{ const m = new WeakMap(); return x=>{ if(!x.ent) return x.
 window.PickerEngine = {ready: false, changed: null,
   info(){ const get = new Set(toGet());
     return {state: PoolFolder.supported() ? PoolFolder.state() : 'none', folder: PoolFolder.folder(), error: PoolFolder.error(), notes: NOTES.slice(),
-      slates: SLATES.filter(x=>x.pool).map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x), r = x.mk && x.mk.rules; return {id: x.id, cids: cidsFor(x), pool: x.pool.name, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '), t, bad: c==='warn', held: held(x), ent: !!x.ent, locked: lockedNow(x), file: !!(x.mk && x.mk.csv && !x.mk.err), get: get.has(x), redo: !!x.done, at: x.at||0, rules: r ? r.t : '', rulesBad: r && r.w || ''}; })}; },
+      slates: SLATES.filter(x=>x.pool).map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x), r = x.mk && x.mk.rules; return {id: x.id, cids: cidsFor(x), pool: x.pool.name, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '), t, bad: c==='warn', held: held(x), ent: !!x.ent, locked: lockedNow(x), file: !!(x.mk && x.mk.csv && !x.mk.err), get: get.has(x), redo: !!x.done, old: !!older(x), cur: !!(x.mk && x.mk.sig===sigOf(x)), l: x.mk && x.mk.csv ? mark(outOf(x)) : '', at: x.at||0, rules: r ? r.t : '', rulesBad: r && r.w || ''}; })}; },
   async add(files){ TOOK.length = 0; const n = NOTES.length, msgs = await addFiles(files) || [], took = TOOK.slice(); await readEntries(true); // -> what happened to pools chosen or dropped on Slate Locks
     for(const x of took) findEntries(x); paintAll(); queueMake(); NOTES.splice(n, 0, ...msgs); return {took: took.map(x=>({pool: x.pool.name, ent: !!x.ent, n: slateInfo(x).label}))}; },
-  save(id, win){ const g = id ? SLATES.filter(x=>x.id===id && x.mk && x.mk.csv) : toGet(); return getFiles(g, win); },
+  save(ids, win){ return getFiles(SLATES.filter(x=>ids.includes(x.id) && x.mk && x.mk.csv), win); },
   use(id){ const x = SLATES.find(y=>y.id===id); if(x) useNew(x); }, remove(id){ const x = SLATES.find(y=>y.id===id); if(x){ removeSlate(x); paintAll(); } }, note(t){ NOTES.push(t); paintAll(); },
   poke(){ entAt = 0; queueMake(); }, clearNotes(){ NOTES.length = 0; paintAll(); },
   choose: d=>PoolFolder.choose(d), allow: ()=>PoolFolder.allow(), stop: ()=>PoolFolder.stop()};

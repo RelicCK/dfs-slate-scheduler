@@ -10,7 +10,8 @@ Open the GitHub Pages site, drop in your entry files, enter your ntfy topic, and
 
 ## Slate Locks (`index.html`, `js/slate-status.js`)
 
-- Each slate has one status and one button: **Needs pool** (Add pool opens the Picker on it), **File ready** (Upload to DK / FD downloads the slate's file; the site's upload page is linked in the slate's details), **Did it upload?** (Mark uploaded) and **Uploaded**. The page can't see DraftKings or FanDuel, so you confirm the upload. "Uploaded" is the same mark as the First Lock dot, which is what the lock alerts go by.
+- Each slate has one status and one button: **Needs pool** (Add pool opens the Picker on it), **File ready** (Upload to DK / FD downloads the slate's file; the site's upload page is linked in the slate's details), **Did it upload?** (Mark uploaded) and **Uploaded**. The page can't see DraftKings or FanDuel, so you confirm the upload. "Uploaded" is the same mark as the First Lock dot, which is what the lock alerts go by. When the lineups change after that (never for a new file name alone), the slate asks for **Upload again** until its first lock.
+- **Download all uploads (N)** saves every file that's ready and not uploaded yet, or changed since, one CSV per slate (`freshUps()`). Locked slates are left out.
 - "File ready" comes from the Picker: it notes each upload file it hands over (contest IDs, time, device) in localStorage `poolFiles` and, with History sync, in `settings/pool-files.json`.
 - The top line counts today's slates and always covers all of them. Sport, type and site filters narrow the graph, the list and the to-do list, never the alerts.
 - The to-do list has one group per lock time, the next one first. Click a slate there or in the graph for its lock marks, notes, entries file and Remove (with Undo).
