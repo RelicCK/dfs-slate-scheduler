@@ -6,7 +6,7 @@
 <title>Slate Lock Schedule</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--done:#0f8a5f;--ondone:#fff;--onacc:#fff;--pool:#aab2bf;--need:#f5a524;--tip:#6d3fd1;--needink:#8a5200;--fail:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--done:#3ecf8e;--ondone:#06281a;--onacc:#0b1220;--pool:#59616f;--tip:#c4a5ff;--needink:#f5a524}}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--done:#3ecf8e;--ondone:#06281a;--onacc:#0b1220;--pool:#59616f;--needink:#f5a524}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:860px;margin:0 auto;padding:16px}
@@ -312,8 +312,8 @@ button.gtxt{border:0;background:none;padding:0 0 0 2px;border-radius:4px;text-al
   .tight .gl1{flex:0 1 auto;min-width:0}.tight .gl2{flex:1 100 0}
 }
 @media (min-width:1000px) and (max-width:1549px){.grow,.gaxrow,.tight .grow,.tight .gaxrow{grid-template-columns:minmax(0,372px) minmax(0,1fr)}.tight .gl2{flex:none}.tight .gsub,.tight .glabel:has(.gl2 .needtag) .money,.tight .gl2 .ew,.gl2.two .ew{display:none}.tight .gl2 .ent i,.gl2.two .ent i{display:inline}.segs i{width:8px}.act,.glabel .act{width:104px}.tight .glabel .act{width:94px;padding:0}}
-.tip{color:var(--tip);font-weight:600;white-space:nowrap}.tip .ts,.tight .tip .tl{display:none}.tight .tip .ts{display:inline}.tight .glabel:has(.tip) .money{display:none}.tipl{display:block;font-size:12.5px;line-height:1.35}
-@media (max-width:999px){.tip .tl{display:none}.ptx .tip{display:none}.tip .ts{display:inline}.gl1 .tip{font-size:11.5px}}
+.tip{background:var(--tip);color:#fff;font-weight:600;white-space:nowrap;border-radius:4px;padding:0 6px}.gl2 .tip{margin-left:4px}@media (prefers-reduced-motion:no-preference){.tip.pulse{animation:tipPulse 1.2s ease-in-out infinite alternate}}@keyframes tipPulse{to{opacity:.4}}.tip .ts,.tight .tip .tl{display:none}.tight .tip .ts{display:inline}.tight .glabel:has(.tip) .money{display:none}.tight .gl2:has(.tip) .ew{display:none}.tight .gl2:has(.tip) .ent i{display:inline}.tipl{display:block;font-size:12.5px;line-height:1.5}
+@media (max-width:999px){.tip .tl{display:none}.tip .ts{display:inline}.gl1 .tip{font-size:11.5px}}
 .ent{white-space:nowrap}.ent i{display:none;font-style:normal}.gl2.two .needtag .ew,.gent .needtag .ew{display:none}.gl2.two .needtag i,.gent .needtag i{display:inline}
 @media (min-width:1000px){#poolBox .pall{display:none}}
 @media (max-width:999px){.pl .pall{display:none}}
@@ -378,6 +378,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="row small" style="margin-top:8px" title="A second alert that names the slates not marked uploaded, or whose lineups changed since. 0 turns it off.">
       <label>Warn <input type="number" id="mUp" min="0" max="120" style="width:52px"> min before first lock if a slate isn't uploaded</label>
     </div>
+    <div id="tipSet" class="small" style="margin-top:8px"></div>
     <div class="row" style="margin-top:8px">
       <button class="primary" id="schedule">Schedule alerts</button>
       <button id="test">Send test</button>
@@ -423,7 +424,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>
 <script src="js/pool-folder.js?v=3"></script>
-<script src="js/slate-status.js?v=3"></script>
+<script src="js/slate-status.js?v=4"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
@@ -933,9 +934,9 @@ const HERE = (()=>{ try{ return localStorage.getItem('deviceId') || ''; }catch(e
 async function pullFiles(){
   FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES);
   if(ghSync() && Date.now()-filesAt > 55e3){ filesAt = Date.now(); try{ const r = await SettingsSync.pull('pool-files'); FILES = PoolFolder.mergeRecs(FILES, r && r.value || []); }catch(e){} }
-  render();
+  render(); pullTips();
 }
-window.addEventListener('storage', e=>{ if(e.key=='poolFiles') pullFiles(); });
+window.addEventListener('storage', e=>{ if(e.key=='poolFiles') pullFiles(); if(e.key=='buildTips'){ drawTipSwitches(); render(); } });
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pullFiles(); });
 setInterval(()=>{ if(!document.hidden) pullFiles(); }, 2*60e3);
 
@@ -986,11 +987,25 @@ function actBtn(s){
   if(E && !E.locked) return E.bad && E.ent ? `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="${esc(E.t)}">See in Picker</a>` : '<span class="act muted">Making file</span>';
   return `<button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.${ENGI.state=='on' || ENGI.state=='wait' ? ' Pools you export to '+esc(ENGI.folder)+' are added by themselves.' : ''}">Add pool</button>`;
 }
-// name for the first line (the site's name, or the matchup), games for the second
-// what to remember when building the slate in Sim Savant (BUILD_TIPS in js/slate-status.js), until it has a pool
-const buildTip = s => { const E = engOf(s); return statusOf(s)=='pool' && !(E && E.file) ? SlateStatus.tipFor(s) : null; };
-const tipTag = s => { const b = buildTip(s); return b ? `<span class="tip" title="${esc(b.text)} in Sim Savant"><span class="tl">${esc(b.tag)}</span><span class="ts">${esc(b.short)}</span></span>` : ''; };
+// what to remember when building the slate in Sim Savant (BUILD_TIPS in js/slate-status.js)
+const tipOf = s => { const b = SlateStatus.tipFor(s); return b && !tipsOff().includes(b.id) ? b : null; };
+const buildTip = s => { const E = engOf(s); return statusOf(s)=='pool' && !(E && E.file) ? tipOf(s) : null; }; // not built yet
+// The tag stays on the row. It pulses while the slate still needs its pool and is in the next lock
+const tipCls = s => { const f = buildTip(s) && firstEv(s), now = Date.now(); return 'tip'+(f && !allEvents().some(e=>e.t>now && e.t<f.t) ? ' pulse' : ''); };
+const tipTag = s => { const b = tipOf(s); return b ? `<span class="${tipCls(s)}" title="${esc(b.text)} in Sim Savant"><span class="tl">${esc(b.tag)}</span><span class="ts">${esc(b.short)}</span></span>` : ''; };
+const tipsOff = () => LS.get('buildTips', {}).off || []; // reminders switched off in Settings: {off: [ids], at}, shared with your other devices
+function drawTipSwitches(){
+  document.getElementById('tipSet').innerHTML = SlateStatus.BUILD_TIPS.map(b=>`<label class="row"><input type="checkbox" data-tip="${esc(b.id)}"${tipsOff().includes(b.id) ? '' : ' checked'}> Remind me: ${esc(b.what)}, ${esc(b.text[0].toLowerCase()+b.text.slice(1))}</label>`).join('');
+}
+let tipsAt = 0;
+async function pullTips(now){ // the newest switch from any device
+  if(!ghSync() || (!now && Date.now()-tipsAt < 55e3)) return; tipsAt = Date.now();
+  try{ const g = await SettingsSync.pull('build-tips'), mine = LS.get('buildTips', {}).at||0;
+    if(g && g.value && Array.isArray(g.value.off) && g.at > mine){ LS.set('buildTips', {off: g.value.off, at: g.at}); drawTipSwitches(); render(); }
+    else if(mine > (g ? g.at : 0)) await SettingsSync.push('build-tips', {off: tipsOff()}, mine); }catch(e){}
+}
 const shortType = s => /showdown|single game/i.test(s.type) ? 'SD' : s.type; // in the graph, so the matchup fits
+// name for the first line (the site's name, or the matchup), games for the second
 function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? {name:n, sub:g} : s.games.length==1 ? {name:g, sub:''} : {name:'', sub:g}; }
 
 // ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
@@ -1025,7 +1040,7 @@ function renderPools(){
     : i.state=='off' ? `<button class="primary" data-pool="add">Upload pool files</button><span class="muted">Or choose the folder you export Sim Savant pools to, and every upload file is made there. Not Downloads itself: a folder inside it.</span><button data-pool="choose">Choose folder</button>` : '';
   const li = [
     soon.length ? `<li class="ph"><b class="needtag">${soon.length} slate${soon.length==1?' needs':'s need'} a pool</b> <span class="muted">Locking within the hour</span></li>`
-      + soon.slice(0, soon.length>6 ? 5 : 6).map(s=>{ const P = nameParts(s), t = firstEv(s).t; return `<li class="pn1"><button class="ptx" data-sel="${enc(s)}" title="${esc(slateName(s).replace(/<[^>]+>/g,''))}. Shows its details."><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b>${esc(P.name)}</b>`:''}${P.sub?` · ${P.sub}`:''} ${tipTag(s)}</button><span class="pin" title="Locks at ${dayTime(t)}">${inStr(t-now)}</span><button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.">Add pool</button></li>`; }).join('')
+      + soon.slice(0, soon.length>6 ? 5 : 6).map(s=>{ const P = nameParts(s), t = firstEv(s).t; return `<li class="pn1"><button class="ptx" data-sel="${enc(s)}" title="${esc(slateName(s).replace(/<[^>]+>/g,''))}. Shows its details."><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b>${esc(P.name)}</b>`:''}${P.sub?` · ${P.sub}`:''}</button><span class="pin" title="Locks at ${dayTime(t)}">${inStr(t-now)}</span><button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.">Add pool</button></li>`; }).join('')
       + (soon.length>6 ? `<li class="pn1 muted">and ${soon.length-5} more, in the list below</li>` : '') : '',
     ...lost.map(x=>`<li><span><b>${esc(x.ent ? x.n : x.pool)}</b> <span class="${x.bad||!x.ent?'warn':'muted'}">${x.ent ? esc(x.t)+'. Its slate isn\'t on this page' : 'matches none of your slates. Add that slate\'s entries file to get an upload file'}</span></span>${x.ent ? '' : act('add','Add entries file')}${act('remove:'+esc(x.id),'Remove')}</li>`),
     ...i.slates.filter(x=>x.held && !x.locked).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.t)}. It stays until you switch</span></span>${act('use:'+esc(x.id),'Use the new one')}</li>`),
@@ -1137,7 +1152,7 @@ function entText(s){
 const titleHtml = s => { const P = nameParts(s); return `<span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(s.type)}${P.name?` <b>${esc(P.name)}</b>`:''}`; };
 function rowHtml(s){
   const st = statusOf(s), P = nameParts(s), on = selKey==s.key, notes = slateEvents(s).map(e=>noteOf(s,e.t)).filter(Boolean);
-  return `<div class="tr${on?' on':''}" id="s-${hkey(s.key)}"><div class="trow"><button class="tx" data-sel="${enc(s)}" aria-expanded="${on}"><span class="t1">${titleHtml(s)}</span><span class="t2 muted"><b class="s-${st}">${statusText(s,st)}</b>${entText(s) ? ' · '+entText(s) : ''}<span class="ponly"> · ${fmtMoney(inPlay(s))}</span>${[P.sub, xiText(s)].filter(Boolean).map(x=>' · '+x).join('')}</span>${buildTip(s) ? `<span class="tipl"><span class="tip">${esc(buildTip(s).text)}</span></span>` : ''}${notes.length && !on ? `<span class="nline">${NOTE_SVG}<span>${esc(notes.join(' · ').replace(/\n+/g,' · '))}</span></span>` : ''}</button>${moneyTag(s)}${actBtn(s)}</div>
+  return `<div class="tr${on?' on':''}" id="s-${hkey(s.key)}"><div class="trow"><button class="tx" data-sel="${enc(s)}" aria-expanded="${on}"><span class="t1">${titleHtml(s)}</span><span class="t2 muted"><b class="s-${st}">${statusText(s,st)}</b>${entText(s) ? ' · '+entText(s) : ''}<span class="ponly"> · ${fmtMoney(inPlay(s))}</span>${[P.sub, xiText(s)].filter(Boolean).map(x=>' · '+x).join('')}</span>${tipOf(s) ? `<span class="tipl"><span class="${tipCls(s)}">${esc(tipOf(s).text)}</span></span>` : ''}${notes.length && !on ? `<span class="nline">${NOTE_SVG}<span>${esc(notes.join(' · ').replace(/\n+/g,' · '))}</span></span>` : ''}</button>${moneyTag(s)}${actBtn(s)}</div>
     ${s.games.filter(noTime).map(g=>timeInput(g)(s)).join('')}${on ? detailHtml(s, st) : ''}</div>`;
 }
 const SWAP = ['Flag swap','Swap done?','✓ Swapped'], SWAPC = ['a-pool','a-need','a-up'];
@@ -1639,9 +1654,11 @@ async function planAlerts(auto, test){
     for(const e of todo){
       if(e.slate.site!==lastSite){ if(lines.length) lines.push(''); lines.push(e.slate.site=='DK'?'DraftKings':'FanDuel'); lastSite=e.slate.site; }
       const need = flagged.includes(e), note = noteOf(e.slate,e.t).split('\n')[0];
-      lines.push(`  • ${e.slate.sport} ${e.slate.type} · ${slateDetail(e.slate)}` + (e.slate.games.length>2 ? ` (${e.games.join(', ')})` : '') + ` · ${need ? 'Swap needed' : kindLabel(e)}` + (need && note ? ` — ${note}` : '')
-        + (e.kind=='first' && buildTip(e.slate) ? ` · ${buildTip(e.slate).text}` : ''));
+      lines.push(`  • ${e.slate.sport} ${e.slate.type} · ${slateDetail(e.slate)}` + (e.slate.games.length>2 ? ` (${e.games.join(', ')})` : '') + ` · ${need ? 'Swap needed' : kindLabel(e)}` + (need && note ? ` — ${note}` : ''));
     }
+    // reminders come first, so they show in the notification's preview
+    const tips = new Map(); for(const e of todo){ const b = e.kind=='first' && buildTip(e.slate); if(b) tips.set(b, [...(tips.get(b)||[]), e.slate]); }
+    lines.unshift(...[...tips].flatMap(([b, l])=>[`${b.what}: ${b.text[0].toLowerCase()+b.text.slice(1)}`, ...l.map(s=>`  • ${s.site} ${slateDetail(s)}`), '']));
     lines.push('', `About ${Math.ceil(work)} min of work (${[nF?`${nF} first lock${nF==1?'':'s'}`:'', nS?`${nS} flagged swap${nS==1?'':'s'}`:''].filter(Boolean).join(', ')}) + ${mBuf} min buffer`);
     const body = lines.join('\n');
     const sig = hkey('p5\n'+title+'\n'+body+'\n'+Math.round(sendAt/60e3));
@@ -1808,6 +1825,10 @@ startDesk();
 // browsers block sound until you interact with the page once
 document.addEventListener('click', ()=>{ if(LS.get('desk',false) && (!audio || audio.state=='suspended')) { try{ audio ||= new (window.AudioContext||window.webkitAudioContext)(); audio.resume(); }catch(e){} } }, {once:true});
 { const tm = LS.get('timing', {mFirst:3, mSwap:4, mBuf:5}); tm.mUp ??= 10; for(const k of ['mFirst','mSwap','mBuf','mUp']) document.getElementById(k).value = tm[k]; }
+drawTipSwitches();
+document.getElementById('tipSet').onchange = e=>{ const id = e.target.dataset.tip; if(!id) return;
+  const at = Date.now(), off = tipsOff().filter(x=>x!==id); if(!e.target.checked) off.push(id);
+  LS.set('buildTips', {off, at}); render(); if(LS.get('autoSchedule', false)) rescheduleSoon(); pullTips(true); };
 document.getElementById('schedule').onclick = ()=>scheduleAlerts(false);
 document.getElementById('test').onclick = async ()=>{
   const topic=document.getElementById('topic').value.trim(); if(!topic) return log('Enter your ntfy topic first.');
