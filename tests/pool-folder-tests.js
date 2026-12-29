@@ -12,6 +12,10 @@ const NOW = Date.now(), file = (name, text, age=0) => new File([text], name, {la
   const names = ['3 games from 200 PM DK CFB upload.csv','ECU-SCAR DK CFB upload (1).csv','FanDuel-CFB-2026-12-29-138642 upload (2) (1).csv','NOT FOR UPLOAD x.csv','DKEntries (1).csv','FanDuel-CFB-2026-12-29-138642-entries-upload-template.csv','my upload list.csv'];
   const o = await P.newPools(names.map(n=>file(n, 'Entry ID,x')), {}, isPool, NOW);
   t("this site's own upload files and their copies are skipped quietly, real entries files are not", o.other.map(x=>x.name).join()===names.slice(4).join(), o.other);
+  const sw = {}, w = await P.newPools(['dk-entries-swapped.csv','fd-entries-swapped (1).csv','dk-entries.csv'].map(n=>file(n, 'Entry ID,x')), sw, isPool, NOW);
+  t('late swap files are skipped quietly', w.other.map(x=>x.name).join()==='dk-entries.csv', w.other.map(x=>x.name));
+  t('entries files are looked at again when a page opens, others are not', Object.keys(P.reopen(sw)).length===2 && !Object.keys(sw).some(k=>/^dk-entries\.csv/.test(k)), sw);
+  t('swap names only', !P.isSwap('DKEntries.csv') && !P.isSwap('FanDuel-CFB-2026-12-29-138642-entries-upload-template.csv') && P.isSwap('DK-Entries-Swapped - Copy.csv'));
   for(const f of r.pools) seen[P.fileKey(f)] = 1;
   r = await P.newPools(files, seen, isPool, NOW); t('second look: nothing new', !r.pools.length && !r.changed);
   r = await P.newPools([...files, file('b.csv','pool again')], seen, isPool, NOW); t('the same name saved again is a new pool', r.pools.length===1);

@@ -275,7 +275,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ledger.js?v=39"></script>
 <script src="js/settings-sync.js?v=4"></script>
 <script src="js/rooting.js?v=4"></script>
-<script src="js/pool-folder.js?v=4"></script>
+<script src="js/pool-folder.js?v=5"></script>
 <script src="js/slate-status.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
@@ -392,6 +392,7 @@ async function addFiles(list, fromFolder){
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
     const x = {name: f.name, text: t, at: f.lastModified || Date.now()};
     if(isEntries(t) && PoolFolder.isOurs(f.name)) msgs.push(f.name+': an upload file made here, so there\'s nothing to add.');
+    else if(isEntries(t) && PoolFolder.isSwap(f.name)) msgs.push(f.name+': late swap lineups, not the slate\'s entries file, so it isn\'t used.');
     else if(isEntries(t)) ents.push(x); else if(SS.hasScore(t)) pools.push(x); else if(projNames(t)) projs.push(x);
     else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
   let show = null; stashUi();
@@ -777,6 +778,7 @@ const clock = t => new Date(t).toLocaleTimeString('en-US', {timeZone:'America/Ne
 const markOf = o => o._m ||= mark(o.text);
 const many = () => ENGINE || PoolFolder.on() || waiting() || SLATES.length > 1;
 const waiting = () => PoolFolder.state()==='wait', folderOn = () => PoolFolder.on() || waiting(); // waiting: another tab of this site makes the files
+const FOUND = []; // DK / FD entries files seen in the pool folder: Slate Locks offers the ones whose slate it doesn't have
 const NOTES = [], TOOK = []; // what wasn't used and why; slates the last hand-added pools went to
 const DEV = (()=>{ let id = ''; try{ id = localStorage.getItem('deviceId') || ''; if(!id){ id = Math.random().toString(36).slice(2, 10); localStorage.setItem('deviceId', id); } }catch(e){}
   const u = navigator.userAgent; return {id, name: /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'phone' : /Mac/.test(u) ? 'Mac' : 'computer'}; })();
@@ -981,11 +983,11 @@ async function getFiles(g, win){ // win: the page whose button was tapped (the b
 const cidsFor = (()=>{ const m = new WeakMap(); return x=>{ if(!x.ent) return x.mk && x.mk.cids || []; let c = m.get(x.ent); if(!c){ try{ c = [...new Set(PC.parseEntries(x.ent.text).entries.map(e=>String(e.contestId||'')).filter(Boolean))]; }catch(e){ c = []; } m.set(x.ent, c); } return c; }; })();
 window.PickerEngine = {ready: false, changed: null,
   info(){ const get = new Set(toGet());
-    return {state: PoolFolder.supported() ? PoolFolder.state() : 'none', folder: PoolFolder.folder(), error: PoolFolder.error(), notes: NOTES.slice(),
+    return {state: PoolFolder.supported() ? PoolFolder.state() : 'none', folder: PoolFolder.folder(), error: PoolFolder.error(), notes: NOTES.slice(), found: FOUND.map(f=>f.id),
       slates: SLATES.filter(x=>x.pool).map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x), r = x.mk && x.mk.rules; return {id: x.id, cids: cidsFor(x), pool: x.pool.name, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '), t, bad: c==='warn', held: held(x), ent: !!x.ent, locked: lockedNow(x), file: !!(x.mk && x.mk.csv && !x.mk.err), get: get.has(x), redo: !!x.done, old: (o=>o && {n: DEV.name===o.n ? 'other '+o.n : o.n, m: o.m||0})(older(x)), alt: x.alt && !lockedNow(x) ? x.alt.name : '', cur: !!(x.mk && x.mk.sig===sigOf(x)), l: x.mk && x.mk.csv ? mark(outOf(x)) : '', at: x.at||0, e: countOf(x.mk), rules: r ? r.t : '', rulesBad: r && r.w || ''}; })}; },
   async add(files){ TOOK.length = 0; const n = NOTES.length, msgs = await addFiles(files) || [], took = TOOK.slice(); await readEntries(true); // -> what happened to pools chosen or dropped on Slate Locks
     for(const x of took) findEntries(x); paintAll(); queueMake(); NOTES.splice(n, 0, ...msgs); return {took: took.map(x=>({pool: x.pool.name, ent: !!x.ent, n: slateInfo(x).label}))}; },
-  known(){ return RECS; },
+  known(){ return RECS; }, found(id){ return FOUND.find(f=>f.id===id); },
   recs(l){ const was = JSON.stringify(RECS); RECS = PoolFolder.mergeRecs(RECS, l); recOk ||= Date.now(); if(JSON.stringify(RECS)!==was){ paintAll(); } queueMake(); }, // what Slate Locks read from the other devices
   force(id){ const x = SLATES.find(y=>y.id===id); if(!x) return; x.f = Date.now(); x.said = ''; x.alt = null; const l = x.mk && x.mk.csv && !x.mk.err ? mark(outOf(x)) : ''; if(l) used(x, false, l); keepSlate(x); paintAll(); queueMake(); }, // this device's file, although another device has a newer one
   alt(id, use){ const x = SLATES.find(y=>y.id===id); if(!x || !x.alt) return; if(use) Object.assign(x, {pool: x.alt, ids: slateIds(x.alt.text), at: Date.now(), f: Date.now(), said: '', ui: null, saved: '', next: null, hand: null}); x.alt = null; keepSlate(x); paintAll(); queueMake(); },
@@ -1015,7 +1017,10 @@ function fromLocks(){
   if(ENGINE){ PickerEngine.ready = true; queueMake(); setTimeout(()=>{ for(const x of SLATES) if(x.done && x.rooted!==x.done && x.ent && x.mk && x.done===mark(x.mk.csv)) rootSlate(x); }, 8000); return; }
   openSlate(fromLocks() || SLATES.find(x=>!x.done) || SLATES[SLATES.length-1] || F); prepare(); nameChips();
 })().then(()=>PoolFolder.start({paint: ()=>paintAll(), isPool: SS.hasScore, take: fs=>addFiles(fs, true), make: makeFiles,
-  other: l=>{ for(const f of l) NOTES.push(f.name+(f.entries ? ': an entries file. Add it with + Add files.' : ': not a Sim Savant lineup pool, so it isn\'t used.')); paintAll(); }})).then(()=>paintAll());
+  other: l=>{ for(const f of l){ const id = PoolFolder.fileKey(f.file);
+      if(f.entries){ if(!FOUND.some(x=>x.id===id)) FOUND.push({id, file: f.file}); }
+      else if(!projNames(f.text)) NOTES.push(f.name+': not a Sim Savant lineup pool, so it isn\'t used.'); } // a projections file is no problem
+    paintAll(); }})).then(()=>paintAll());
 </script>
 <script>if(!ENGINE) document.write('<script src="js/version.js?v=1"><\/script>');</script>
 </body>
