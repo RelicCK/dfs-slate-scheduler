@@ -1262,7 +1262,7 @@ function renderDay(){
     if(h%step==0 && h<X.end && Math.abs(px(h)-nowX) > (wide ? 32 : 24)) axis += `<span style="left:${x}%">${((h+11)%12)+1}${wide ? (h<12||h==24?' AM':' PM') : (h<12||h==24?'a':'p')}</span>`;
   }
   for(const c of X.cuts){ const l = X.pos(c.from), r = X.pos(c.to), n = Math.round(c.to-c.from);
-    axis += `<span class="gcutl" style="left:${Math.max((l+r)/2, (nowX+(wide ? 40 : 21))/W*100)}%" title="About ${n} hours without a lock, drawn shorter than they are">${n}h${wide ? ' cut' : ''}</span>`; grid += `<div class="gcut" style="left:${l}%;width:${r-l}%"></div>`; }
+    axis += `<span class="gcutl" style="left:${Math.max((l+r)/2, (nowX+(wide ? 40 : 21))/W*100)}%" title="About ${n} hours without a lock, drawn shorter than they are">${wide ? n+'h cut' : '⋯'}</span>`; grid += `<div class="gcut" style="left:${l}%;width:${r-l}%"></div>`; }
   if(isToday) axis += `<span class="gnowl" style="left:${pct(now)}%">Now</span>`;
   // rows: one per slate with events this day
   const upNext = every.find(e=>e.t>now)?.t; // the next lock time across all slates
