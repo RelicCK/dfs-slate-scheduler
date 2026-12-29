@@ -23,6 +23,7 @@
 const isNode = typeof module!=='undefined' && module.exports;
 const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
+const SOC = isNode ? require('./soccer.js') : root.Soccer;
 const SB = isNode ? require('./sabersim-core.js') : root.SaberSimCore;
 
 // Picker defaults (same as picker.html): NFL / NHL / anything else use BASE; NBA from the NBA backtest.
@@ -102,6 +103,12 @@ function slimContest(C){
     std: {signature: C.std.signature, format: C.std.format, players: (C.std.players||[]).map(p=>({name: p.name})), entries: {length: C.std.entries.length}},
     A: {groups, results: C.A.results, table: C.A.table, desc: C.A.desc}, slim: true};
 }
+const MENDED = new WeakMap(); // contest -> Map name -> the standings' name
+function mended(C, name){
+  let m = MENDED.get(C); if(!m) MENDED.set(C, m = new Map());
+  if(!m.has(name)) m.set(name, SOC.mend(name, ((C.std && C.std.players) || []).map(p=>p.name)));
+  return m.get(name);
+}
 // points of a pool lineup in a contest, from the standings' player results
 function lineupPoints(row, slate, C){
   const pool = slate.pool, names = slate.ent.idName; let pts = 0, missing = 0;
@@ -109,6 +116,8 @@ function lineupPoints(row, slate, C){
   return slotsPoints(slots, C);
 }
 function slotsPoints(slots, C){
+  // soccer names with letters DraftKings' entries file can't write ("Kad?o?lu"): use the standings' spelling
+  if(slots.some(s=>SOC.broken(s.name))) slots = slots.map(s=>SOC.broken(s.name) ? {...s, name: mended(C, s.name)} : s);
   let pts = 0, missing = 0;
   // FanDuel calls the 1.5x slot MVP
   const cap = /MVP/.test((C.std && C.std.signature)||'') ? 'MVP' : 'CPT';

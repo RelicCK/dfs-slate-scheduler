@@ -8,6 +8,14 @@ Open the GitHub Pages site, drop in your entry files, enter your ntfy topic, and
 - FanDuel times are matched to same-day DraftKings games, then looked up on ESPN's scoreboard. If neither has a time, you can type it in.
 - Everything runs in your browser. Files are never uploaded anywhere.
 
+## Soccer (`js/soccer.js`)
+
+- Every competition (EPL, UCL, SER-A, MLS ...) is one sport, `SOC`, on every page. DraftKings' "TOT vs BHA" is read as `BHA@TOT`, like FanDuel and the other sports write it.
+- FanDuel start times and live scores come from ESPN's `soccer/all` scoreboard; a game needs both teams to match, or the page asks for the time.
+- Slate cards say when starting lineups usually come out (75 minutes before kickoff in the Premier League, about an hour elsewhere).
+- The Savant Score Picker uses its "Other sports" rules until there are soccer results. FanDuel classic has a 100-point budget.
+- `node tests/soccer-tests.js` runs the checks.
+
 ## Play table (card at the top of Slate Locks)
 
 What to play and skip per sport and slate type, from the latest backtests. Tap its title to fold it.

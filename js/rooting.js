@@ -21,6 +21,7 @@
 const isNode = typeof module!=='undefined' && module.exports;
 const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const PC = isNode ? require('./picker-core.js') : root.PickerCore;
+const SOC = isNode ? require('./soccer.js') : root.Soccer;
 const TZ = 'America/New_York', H = 3600e3, NAME = 'rooting';
 
 // ---------- names and teams ----------
@@ -30,7 +31,7 @@ const team = t => { t = String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,''); re
 const gameKey = g => String(g||'').split('@').map(team).join('@');
 /* "Ronald Holland II" -> {k:'ronaldholland', last:'holland', f:'r'}: no accents, punctuation, case or Jr / Sr / II-V */
 function nameKey(n){
-  const w = String(n||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.'’`]/g,'').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean);
+  const w = SOC.plain(n).toLowerCase().replace(/[.'’`]/g,'').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean);
   while(w.length > 2 && /^(jr|sr|ii|iii|iv|v)$/.test(w[w.length-1])) w.pop();
   return {k: w.join(''), last: w[w.length-1] || '', f: (w[0]||'')[0] || ''};
 }
@@ -49,8 +50,13 @@ function people(recs){
     x.u = Math.min(x.u, p.u||0); x.at.push({r: ri, i});
   }));
   const out = [...by.values()], groups = new Map();
-  for(const x of out) if(x.team && !x.def && x.nk.last){ const k = x.sport+'|'+x.team+'|'+x.nk.last; (groups.get(k) || groups.set(k, []).get(k)).push(x); }
-  const pos = x => String(x.pos).toUpperCase().split('/').filter(Boolean);
+  // a DraftKings name with letters its file can't write ("Kad?o?lu") is the one FanDuel player on that team it fits
+  for(const x of out) if(x.team && [...x.names.values()].some(SOC.broken)){
+    const y = out.filter(o=>o!==x && !o.gone && o.sport===x.sport && o.team===x.team && ![...o.names.keys()].some(s=>x.names.has(s))), hit = SOC.mend(x.name, y.map(o=>o.name));
+    const z = hit!==x.name && y.find(o=>o.name===hit); if(!z) continue;
+    for(const [s, n] of x.names) z.names.set(s, SOC.broken(n) ? hit : n); z.at.push(...x.at); x.gone = true; }
+  for(const x of out) if(x.team && !x.def && !x.gone && x.nk.last){ const k = x.sport+'|'+x.team+'|'+x.nk.last; (groups.get(k) || groups.set(k, []).get(k)).push(x); }
+  const pos = x => String(x.pos).toUpperCase().split('/').map(p=>x.sport===SOC.SPORT ? ({FWD:'F', MID:'M', DEF:'D'})[p.trim()] || p.trim() : p).filter(Boolean);
   for(const g of groups.values()) for(let a=0; a<g.length; a++) for(let b=a+1; b<g.length; b++){
     const x = g[a], y = g[b]; if(!x || !y || [...x.names.keys()].some(s=>y.names.has(s))) continue;
     const u = Math.min(x.u, y.u); if(!(u >= 1 && x.nk.f===y.nk.f) && !(u >= 2 && pos(x).some(p=>pos(y).includes(p)))) continue;
@@ -77,7 +83,7 @@ function playerList(text){
       else if(w.includes('Nickname') && w.includes('Id')) c = {id: w.indexOf('Id'), n: w.indexOf('Nickname'), t: w.indexOf('Team'), p: w.indexOf('Position'), g: w.indexOf('Game')};
       continue; }
     const v = j => j < 0 || r[j]==null ? '' : String(r[j]).trim(), id = v(c.id), n = v(c.n); if(!id || !n) continue;
-    const gi = v(c.g), g = /\b([A-Za-z0-9]{2,6}@[A-Za-z0-9]{2,6})\b/.exec(gi), m = /(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(gi);
+    const gi = SOC.atGames(v(c.g)), g = /\b([A-Za-z0-9]{2,6}@[A-Za-z0-9]{2,6})\b/.exec(gi), m = /(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i.exec(gi);
     out.set(id, {n, t: v(c.t), p: v(c.p), g: g ? g[1].toUpperCase() : '', ms: m ? etMs(+m[3], +m[1], +m[2], +m[4]%12 + (/pm/i.test(m[6]) ? 12 : 0), +m[5]) : 0});
   }
   return out;

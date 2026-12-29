@@ -11,7 +11,8 @@ const API = 'https://api.draftkings.com/draftgroups/v1/';
 const DK_ENTRIES = dg => 'https://www.draftkings.com/bulkentryedit/getentriescsv?draftGroupId=' + encodeURIComponent(dg);
 const DK_EDIT = 'https://www.draftkings.com/lineup/upload';
 const FD_UPCOMING = 'https://www.fanduel.com/upcoming';
-const SPORTS = ['WNBA','NBA','NFL','NHL','MLB','CFB','CBB','PGA','GOLF','NASCAR','MMA','SOC','SOCCER','LOL','CS','TEN','F1'];
+const SOC = (typeof module!=='undefined' && module.exports) ? require('./soccer.js') : root.Soccer;
+const SPORTS = ['WNBA','NBA','NFL','NHL','MLB','CFB','CBB','PGA','GOLF','NASCAR','MMA','SOC','LOL','CS','TEN','F1'];
 
 function splitLine(line){ // enough CSV for header/ID columns (Sim Savant quotes nothing we need)
   const out = []; let f = '', q = false;
@@ -25,7 +26,7 @@ function splitLine(line){ // enough CSV for header/ID columns (Sim Savant quotes
 function sniff(text){
   const h = String(text||'').replace(/^﻿/,'').split(/\r?\n/,1)[0] || '';
   if(/Entry ID|entry_id/i.test(h)) return null;
-  if(/(^|,)\s*"?Top 1%/i.test(h) && /(^|,)\s*"?Proj"?\s*,/i.test(h) && /^\s*"?[A-Z]{1,7}\d?"?\s*,/i.test(h)) return 'pool';
+  if(/(^|,)\s*"?Top 1%/i.test(h) && /(^|,)\s*"?Proj"?\s*,/i.test(h) && /^\s*"?[A-Z]{1,7}\d?(\s*\/\s*[A-Z]{1,7})?"?\s*,/i.test(h)) return 'pool';
   if(/(^|,)\s*"?DFS ID"?\s*(,|$)/i.test(h)) return 'proj';
   return null;
 }
@@ -57,8 +58,8 @@ function readIds(text){
 
 function sportHint(name){
   const up = String(name||'').toUpperCase();
-  for(const s of SPORTS) if(new RegExp('(^|[^A-Z])'+s+'([^A-Z]|$)').test(up)) return s==='SOCCER' ? 'SOC' : s==='GOLF' ? 'PGA' : s;
-  return '';
+  for(const s of SPORTS) if(new RegExp('(^|[^A-Z])'+s+'([^A-Z]|$)').test(up)) return s==='GOLF' ? 'PGA' : s;
+  return up.split(/[^A-Z0-9]+/).some(x=>x && SOC.norm(x)===SOC.SPORT) ? SOC.SPORT : '';
 }
 
 /* Which draft group holds these IDs. api = {groups: ()=>[draftGroup], draftables: dg=>[draftableId]} */

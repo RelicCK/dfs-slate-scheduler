@@ -109,14 +109,15 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="tiny muted" id="sync" style="margin-top:6px"></div>
   </section>
 </main>
+<script src="js/soccer.js?v=1"></script>
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/picker-core.js?v=39"></script>
-<script src="js/ledger.js?v=36"></script>
+<script src="js/picker-core.js?v=40"></script>
+<script src="js/ledger.js?v=37"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/settings-sync.js?v=2"></script>
 <script src="js/ss-score-core.js?v=21"></script>
-<script src="js/rooting.js?v=2"></script>
+<script src="js/rooting.js?v=3"></script>
 <script>
 const $ = id => document.getElementById(id), RT = window.Rooting;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -128,14 +129,14 @@ let STORE = {recs: [], gone: {}}, DAY = null, SPORT = '', GAMES = 0, OPEN = new 
 try{ $('by').value = localStorage.getItem('rootBy')==='money' ? 'money' : 'net'; }catch(e){}
 
 /* ---------- live scores: ESPN's public scoreboard, the same one Slate Locks takes start times from ---------- */
-const ESPN = {NFL:'football/nfl', NBA:'basketball/nba', NHL:'hockey/nhl', MLB:'baseball/mlb', WNBA:'basketball/wnba', CFB:'football/college-football?groups=80', CBB:'basketball/mens-college-basketball?groups=50', UFL:'football/ufl', CFL:'football/cfl'};
+const ESPN = {SOC:Soccer.ESPN, NFL:'football/nfl', NBA:'basketball/nba', NHL:'hockey/nhl', MLB:'baseball/mlb', WNBA:'basketball/wnba', CFB:'football/college-football?groups=80', CBB:'basketball/mens-college-basketball?groups=50', UFL:'football/ufl', CFL:'football/cfl'};
 const SB = new Map(); let scoreErr = false; // 'NFL|2026-12-27' -> {at, list: [{sport, g, ms, state, txt, score}]}
 const nextDay = (d, n) => new Date(Date.parse(d+'T12:00Z') + n*86400e3).toISOString().slice(0, 10);
 async function fetchDay(sport, day){
   const [league, extra] = ESPN[sport].split('?');
   const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${league}/scoreboard?${extra ? extra+'&' : ''}dates=${day.replace(/-/g, '')}&limit=500`); if(!r.ok) throw new Error('ESPN '+r.status);
   const list = ((await r.json()).events||[]).map(e=>{ const c = (e.competitions||[])[0]||{}, s = c.status || e.status || {}, ty = s.type||{}, side = h => (c.competitors||[]).find(x=>x.homeAway===h)||{}, a = side('away'), h = side('home');
-    return {sport, g: ((a.team||{}).abbreviation||'')+'@'+((h.team||{}).abbreviation||''), ms: Date.parse(c.date||e.date)||0, state: ty.state||'', txt: ty.shortDetail||'', score: [a.score, h.score]}; });
+    return {sport, g: sport===Soccer.SPORT ? Soccer.espnTeam(a.team)+'@'+Soccer.espnTeam(h.team) : ((a.team||{}).abbreviation||'')+'@'+((h.team||{}).abbreviation||''), ms: Date.parse(c.date||e.date)||0, state: ty.state||'', txt: ty.shortDetail||'', score: [a.score, h.score]}; });
   SB.set(sport+'|'+day, {at: Date.now(), list});
 }
 const espnGames = () => [...SB.values()].flatMap(x=>x.list);
@@ -248,7 +249,7 @@ async function entriesFor(ids){
 async function add(fs){
   const out = []; $('msg').textContent = 'Reading…';
   for(const f of fs){ try{
-    const csv = await f.text(), L = RT.readLineups(csv); if(!L.rows.length) throw new Error('no filled lineups in it. Use the upload file from the Picker, or export your entries again after they have lineups.');
+    const csv = await Soccer.readText(f), L = RT.readLineups(csv); if(!L.rows.length) throw new Error('no filled lineups in it. Use the upload file from the Picker, or export your entries again after they have lineups.');
     const ids = [...new Set(L.rows.flatMap(r=>r.ids))], own = RT.playerList(csv), src = ids.every(id=>own.has(id)) ? {text: csv, name: f.name} : await entriesFor(ids);
     if(!src) throw new Error('no player names. Add the slate\'s entries file on Slate Locks first.');
     const r = await RT.save({csv, entText: src.text, entName: src.name}); out.push(`Added ${esc(r.site+' '+r.sport+' '+RT.label(r))}: ${r.en.length} entr${r.en.length===1 ? 'y' : 'ies'}.`);
