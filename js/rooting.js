@@ -25,7 +25,7 @@ const SOC = isNode ? require('./soccer.js') : root.Soccer;
 const TZ = 'America/New_York', H = 3600e3, NAME = 'rooting';
 
 // ---------- names and teams ----------
-const ALIAS = {WSH:'WAS',UTAH:'UTA',UTH:'UTA',PHX:'PHO',GSW:'GS',NYK:'NY',NOP:'NO',NOR:'NO',SAS:'SA',BRK:'BKN',CHW:'CWS',KCR:'KC',SDP:'SD',SFG:'SF',
+const ALIAS = {WSH:'WAS',ANH:'ANA',UTAH:'UTA',UTH:'UTA',PHX:'PHO',GSW:'GS',NYK:'NY',NOP:'NO',NOR:'NO',SAS:'SA',BRK:'BKN',CHW:'CWS',KCR:'KC',SDP:'SD',SFG:'SF',
   TBR:'TB',TBL:'TB',WSN:'WAS',LAK:'LA',NJD:'NJ',SJS:'SJ',MTL:'MON',VGK:'VEG',VGS:'VEG',CLB:'CBJ',JAC:'JAX',ARZ:'ARI',AZ:'ARI'}; // as on Slate Locks
 const team = t => { t = String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,''); return ALIAS[t] || t; };
 const gameKey = g => String(g||'').split('@').map(team).join('@');
