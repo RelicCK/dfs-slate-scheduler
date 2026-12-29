@@ -156,6 +156,14 @@ th.srt{cursor:pointer;user-select:none}
 .chipS .rm{padding:6px 10px;color:var(--muted)}
 .drop.mini{padding:9px;margin-top:8px;border-width:1px}
 .forS{font-size:14px;margin-bottom:8px}
+/* upload files for every slate: the folder (computers) and one line per slate */
+.pf{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+.pf ul{list-style:none;margin:6px 0 0;padding:0;max-height:46vh;overflow:auto}
+.pf li{display:flex;gap:10px;justify-content:space-between;align-items:baseline;padding:5px 0;border-top:1px solid var(--line)}
+.pf li button{border:none;background:none;padding:0;text-align:left;font:inherit;font-weight:600;color:inherit;min-height:28px;cursor:pointer}
+.pf li span{text-align:right;font-size:13px;color:var(--muted)}.pf li span.good{color:var(--good)}.pf li span.warn{color:var(--warn)}
+.dlbar #getAll{font-weight:600}
+@media (max-width:700px){.dlbar .row:has(#getAll:not([hidden])){flex-wrap:wrap}.dlbar #getAll{flex-basis:100%;order:-1}}
 details.fold>summary{cursor:pointer;font-size:14px;min-height:28px;display:list-item;align-content:center}
 details.fold>summary b{font-size:15px}
 /* download bar: last row of the sticky header, so it's at the top and in reach on every screen. On a phone the rows
@@ -186,7 +194,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
     <div class="subnav"><b>Savant Score Picker</b><a href="picker.html">Top 1% Picker</a><a href="picker.html#ledgerBox" data-ledger>Contest ledger</a></div>
     <div class="small muted statusline">Pick lineups from a Sim Savant pool by Savant Score, with player exposures kept close to the pool's.</div>
-    <div class="dlbar"><div class="row"><button class="primary" id="dl">Choose pool files</button><a class="btn primary" id="upSite" target="_blank" rel="noopener" hidden></a><button id="dlList" hidden>Picks list only</button><button id="nextS" hidden></button></div><span class="tiny muted" id="dlMsg"></span></div>
+    <div class="dlbar"><div class="row"><button class="primary" id="dl">Choose pool files</button><a class="btn primary" id="upSite" target="_blank" rel="noopener" hidden></a><button id="dlList" hidden>Picks list only</button><button id="nextS" hidden></button><button class="primary" id="getAll" hidden></button></div><span class="tiny muted" id="dlMsg"></span></div>
   </header>
 
   <section class="card">
@@ -196,6 +204,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="drop" id="drop"></div>
     <input type="file" id="file" multiple accept=".csv,text/csv" hidden>
     <div id="files" class="small" style="margin-top:8px"></div>
+    <div id="pfBox" class="pf" hidden></div>
     <div class="msg warn" id="fmsg"></div>
     <div class="tiny muted" id="lgMsg"></div>
   </section>
@@ -263,6 +272,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ledger.js?v=38"></script>
 <script src="js/settings-sync.js?v=3"></script>
 <script src="js/rooting.js?v=3"></script>
+<script src="js/pool-folder.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
 const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -360,10 +370,10 @@ function removeSlate(x){
   const i = SLATES.indexOf(x); if(i<0) return; SLATES.splice(i, 1); slateStore('readwrite', st=>st.delete(x.id));
   if(F===x){ openSlate(SLATES[i] || SLATES[i-1] || {pool:null, ent:null, proj:null}); prepare(); } else showFiles();
 }
-async function addFiles(list){
+async function addFiles(list, fromFolder){
   const msgs = [], pools = [], ents = [], projs = [];
   for(const f of list){ let t; try{ t = await read(f); }catch(e){ msgs.push(f.name+': unreadable.'); continue; }
-    const x = {name: f.name, text: t};
+    const x = {name: f.name, text: t, at: f.lastModified || Date.now()};
     if(isEntries(t)) ents.push(x); else if(SS.hasScore(t)) pools.push(x); else if(projNames(t)) projs.push(x);
     else msgs.push(f.name+': not a Sim Savant lineup pool or a DK / FD entries file, so it isn\'t used.'); }
   let show = null; stashUi();
@@ -371,10 +381,12 @@ async function addFiles(list){
   for(const p of pools){
     const ids = slateIds(p.text);
     let x = SLATES.find(y=>sameSlate(y.ids, ids)); // a newer pool of a slate that's already here replaces it
+    if(fromFolder && x && (x.pool.at >= p.at || lockedNow(x))) continue; // an older export, or the slate has started: the folder leaves it alone
     if(!x){ x = F.pool || SLATES.includes(F) ? {pool:null, ent:null, proj:null} : F; x.id = Date.now()+'-'+Math.random().toString(36).slice(2,8); SLATES.push(x); }
     Object.assign(x, {pool: p, ids, at: Date.now(), ui: null, saved: ''}); if(x.ent && x.ent.auto) x.ent = null;
-    show ||= x;
+    if(fromFolder){ if(x===F || !F.pool) show = x; } else show ||= x; // the folder doesn't change the slate you're looking at
   }
+  if(fromFolder && !show){ showFiles(); for(const x of SLATES) keepSlate(x); return; }
   if(show){ F = {pool:null}; openSlate(show); $('forS').hidden = true; } // F's boxes are stashed already
   const fits = (x, e) => { try{ return !!(x.pool && x.ids && x.ids.length && sameSlate([...PC.parseEntries(e.text).idName.keys()], x.ids)); }catch(err){ return false; } };
   for(const e of ents){ const x = SLATES.find(y=>fits(y, e)) || F; x.ent = e; if(x!==F) keepSlate(x); else if(entFor) stopLook(); }
@@ -404,9 +416,9 @@ function autoEntries(m){
   if(F.ent && !F.ent.auto && !otherSlate(POOL)){ stopLook(); return; }
   if(entFor===F.pool) return; // already found, or still looking
   if(F.ent && !F.ent.auto) m.push(F.ent.name+' is for another slate, so it isn\'t used with this pool.');
-  F.ent = null;
+  if(F.ent && (!F.ent.auto || otherSlate(POOL))) F.ent = null; // one found earlier stays while this looks for a newer one
   stopLook(); const pool = POOL, want = entFor = F.pool; let first = true;
-  look = EntrySync.follow({match: files=>PC.matchSavedEntries(pool, files),
+  look = EntrySync.follow({match: files=>PC.matchSavedEntries(pool, [...files, ...ENTS.filter(f=>pool.rows[0].ids.some(i=>idsIn(f).has(i)))]),
     onFile: m=>{ if(F.pool!==want || (F.ent && ENT && F.ent.text===m.file.text)) return; F.ent = {name: m.file.name, text: m.file.text, auto: true}; entLook = ''; if(!first) prepare(); },
     onStatus: h=>{ if(F.pool!==want) return; entLook = h; if(!first){ showFiles(); noEntMsg(); } }});
   first = false; // a file on this device is found before follow() returns: prepare() goes on with it
@@ -416,7 +428,7 @@ function stopLook(){ if(look) look.stop(); look = null; entFor = null; entLook =
 function showFiles(){
   const has = !!F.pool;
   $('chips').hidden = !SLATES.length;
-  $('chips').innerHTML = SLATES.map((x, i)=>{ const m = slateInfo(x), st = x.done && (x!==F || isDone()) ? '<span class="st good">✓ downloaded</span>' : `<span class="st">${x===F ? 'showing' : 'tap to open'}</span>`;
+  $('chips').innerHTML = SLATES.map((x, i)=>{ const m = slateInfo(x), st = x.done && (x!==F || isDone()) ? `<span class="st good">✓ ${x.wr ? 'in folder' : 'downloaded'}</span>` : `<span class="st">${x===F ? 'showing' : 'tap to open'}</span>`;
     return `<div class="chipS${x===F ? ' on' : ''}"><button type="button" class="go" data-s="${i}"${x===F ? ' aria-current="true"' : ''}>${m.site ? `<span class="lgsite ${m.site}">${m.site}</span> ` : ''}${esc([m.sport, m.label].filter(Boolean).join(' '))}${st}</button><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(m.label)}">✕</button></div>`; }).join('');
   $('drop').classList.toggle('mini', has);
   $('drop').textContent = has ? '+ Add more pools or files' : 'Tap to choose your Sim Savant pools, or drop them here. You can pick several slates at once. Entries files you added on Slate Locks are found by themselves.';
@@ -483,11 +495,11 @@ function prepare(msgs){ PK.k = null; nameLook = null;
    (Backtest tab). Needs the entries file: it ties the pool to your contests, whose standings the ledger asks for next day. */
 const lgT = new WeakMap(); let lgChain = Promise.resolve(); // one timer per slate; saves run one after another
 function saveLedger(){
-  const x = F; clearTimeout(lgT.get(x)); $('lgMsg').textContent = '';
+  const x = F; clearTimeout(lgT.get(x)); if(!HEADLESS) $('lgMsg').textContent = '';
   if(!window.Ledger || !POOL) return;
   if(!ENT){ $('lgMsg').textContent = 'Not saved for the Savant Score backtest yet: it needs the entries file for this slate.'; return; }
   const p = F.pool, e = F.ent, pr = F.proj, ent = ENT, pool = POOL, mark = e.name+'|'+e.text.length+'|'+(pr ? pr.name : '');
-  if(x.saved===mark){ $('lgMsg').textContent = 'Pool saved in your contest ledger.'; return; }
+  if(x.saved===mark){ if(!HEADLESS) $('lgMsg').textContent = 'Pool saved in your contest ledger.'; return; }
   lgT.set(x, setTimeout(()=>{ lgChain = lgChain.then(async ()=>{
     let projText = ''; if(pr){ try{ PC.parseProjections(pr.text, x=>x); projText = pr.text; }catch(err){} } // only a file with ownership columns
     try{ const key = await Ledger.recordSlate({site: ent.site || 'DK', sport: PC.detectSport(p.name, pool, ent), entName: e.name, entText: e.text, ent, pool, projName: projText ? pr.name : '', projText});
@@ -496,6 +508,13 @@ function saveLedger(){
       if(F.pool===p) $('lgMsg').textContent = (pl.same ? 'This pool is already saved' : 'Pool saved')+' as this slate\'s Savant pool in your contest ledger (the last pool you use here wins). '+((Ledger.load().slates[key]||{}).svPre ? 'Late-swap slate (games lock at different times): after the games, export the end-of-slate pool and load it here (or add it on the ledger); it replaces this one, and the ledger asks for it with the standings.' : 'After the games, just add the contest standings when the ledger asks.'); }
     catch(err){ if(F.pool===p) $('lgMsg').textContent = 'Contest ledger: '+err.message; }
   }); }, 800));
+}
+/* The picks and the upload file for POOL + ENT: the slate on screen (run) and every other slate (makeOne) go through here */
+function pickAll(o){
+  let by = ENT ? SS.pickBySize(POOL, ENT, o) : null; if(by && !by.groups.some(g=>g.res)) by = null;
+  const res = by ? null : SS.pick(POOL, ENT, o);
+  const up = !ENT ? null : by ? PC.uploadCSV(POOL, ENT, null, {groups: by.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(POOL, ENT, res.picks);
+  return {by, res, up};
 }
 const f1 = x => x==null || isNaN(x) ? '–' : x.toFixed(1);
 function run(){
@@ -506,10 +525,9 @@ function run(){
   if(ENT) o.n = ENT.entries.length;
   /* contest-size split: small multi-entry contests and the rest (large GPPs + single entry) get their own picks;
      the picks table and exposures show one group at a time (VIEW) */
-  BY = ENT ? SS.pickBySize(POOL, ENT, o) : null;
-  if(BY && !BY.groups.some(g=>g.res)) BY = null;
+  const all = pickAll(o); BY = all.by;
   if(BY){ const live = BY.groups.filter(g=>g.res); if(!live.some(g=>g.key===VIEW)) VIEW = live.slice().sort((a,b)=>b.n-a.n)[0].key; RES = BY.groups.find(g=>g.key===VIEW).res; }
-  else RES = SS.pick(POOL, ENT, o);
+  else RES = all.res;
   const cl = RES.classic, pct = x => (Math.round(x*10)/10)+'%';
   document.querySelectorAll('.sdo').forEach(e=>e.hidden = cl); document.querySelectorAll('.clo').forEach(e=>e.hidden = !cl);
   $('oCap').placeholder = cl ? String(Math.round(RES.autoCap*10)/10) : '';
@@ -520,7 +538,7 @@ function run(){
   /* stat tile: avg big, min and max of the picks under it */
   const mma = (k, lab, fmt) => { const v = P.map(r=>r[k]).filter(x=>!isNaN(x)); if(!v.length) return '';
     return `<div class="tile"><b>${fmt(avg(k))}</b><span>avg ${lab}</span><span class="mm"><i>min ${fmt(Math.min(...v))}</i> · <i>max ${fmt(Math.max(...v))}</i></span></div>`; };
-  if(ENT) RES.up = BY ? PC.uploadCSV(POOL, ENT, null, {groups: BY.groups.map(g=>({only: g.only, picks: g.res ? g.res.picks : []}))}) : PC.uploadCSV(POOL, ENT, P);
+  if(ENT) RES.up = all.up;
   setDupes();
   let h = `<div>${sd ? 'Showdown' : 'Classic'} pool: ${POOL.rows.length.toLocaleString()} lineups, ${POOL.byFile ? `no Savant Score column, so <b>file order</b> is used as the Savant Score order (${o.lowFirst ? 'last row' : 'first row'} first; Sim Savant exports the pool sorted by Savant Score)` : `sorted by <b>${esc(POOL.scoreCol)}</b> (${o.lowFirst ? 'lowest' : 'highest'} first)`}. Players matched by ${esc(RES.how)}${RES.how==='names' ? ' (from the entries file)' : ''}. ${(()=>{ const f = named(); return f >= 0.98 ? (ENT && RES.how==='names' ? '' : 'Names from '+esc(NAMESRC || 'the entries file')+'.') : `<span class="warn">${f ? 'Only '+Math.round(f*100)+'% of players named' : 'No player names'} (add the DraftKings entries file with its player list, or the Sim Savant projections file).</span>`; })()}</div>`;
   if(BY) h += splitHtml();
@@ -552,9 +570,9 @@ function run(){
   if(ENT){ if(BY) RES.up.split = BY.groups.map(g=>g.res ? `${g.key==='small' ? 'small contests' : 'large GPPs + single entry'} ${g.res.picks.length} of ${g.n}` : '').filter(Boolean).join(', '); $('dl').textContent = 'Download upload file'; $('dl').disabled = !RES.up.filled;
     $('dlMsg').textContent = `${RES.up.filled} of ${RES.up.toFill} ${ENT.site} entries filled${RES.up.split ? ' ('+RES.up.split+')' : ''}${RES.up.toFill > RES.up.filled ? ', '+(RES.up.toFill-RES.up.filled)+' left out (no lineup)' : ''}.`; }
   else { $('dl').textContent = 'Add entries file'; $('dlList').hidden = !P.length; noEntMsg(); }
-  showShort();
+  showShort(); showOlder();
   showNext(); showFiles();
-  renderExp();
+  renderExp(); queueMake();
 }
 /* Fewer lineups than asked (NBA classic caps never loosen): say it first, with the contests whose entries stay empty */
 function showShort(){
@@ -580,7 +598,7 @@ function showNext(){
   if(done) $('dl').textContent = 'Download again'; else if(F.done && RES && ENT) $('dlMsg').textContent = 'Picks changed since you downloaded. '+$('dlMsg').textContent;
   if(!up.hidden){ up.href = ENT.site==='FD' ? SSStart.FD_UPCOMING : SSStart.DK_EDIT; up.textContent = 'Upload on '+ENT.site; }
   if(!nx.hidden) nx.textContent = 'Next slate ›';
-  toRooting();
+  paintAll(); toRooting();
 }
 /* The file you downloaded also goes to the Rooting tab (once per download; a slate downloaded before that tab existed goes
    there when you open it here) */
@@ -709,11 +727,180 @@ function saveCsv(csv, name){
 $('dlList').onclick = ()=>{ if(RES && !ENT) saveCsv(SS.picksCSV(POOL, RES), 'NOT FOR UPLOAD picks list '+(F.pool.name.replace(/\.csv$/i,'')||'pool')+'.csv'); };
 $('dl').onclick = ()=>{ if(!RES || !ENT) return $('file').click();
   const csv = outCsv(); saveCsv(csv, outName());
-  F.done = mark(csv); F.doneAt = Date.now(); keepSlate(F); showNext(); showFiles(); };
+  F.done = mark(csv); F.doneAt = Date.now(); keepSlate(F); used(F); showNext(); showFiles(); };
 const dz = $('drop');
 dz.onclick = ()=>$('file').click(); $('file').onchange = ()=>{ const f = [...$('file').files]; $('file').value = ''; if(f.length) addFiles(f); };
 dz.ondragover = e=>{ e.preventDefault(); dz.classList.add('over'); }; dz.ondragleave = ()=>dz.classList.remove('over');
 dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...e.dataTransfer.files]; if(f.length) addFiles(f); };
+/* ---------- Upload files for every slate, without opening each one ----------
+   Computers (Chrome / Edge): the pool folder (js/pool-folder.js) takes new exports and gets every slate's upload file.
+   Phones and other browsers: the same files are made in the background, and "Get all files" hands them over at once
+   (iPhone: the share sheet, Save to Files).
+     x.mk  {sig, csv, name, date, filled, toFill, err, at}  the file for the pool, entries file, settings and rules in sig
+     x.wr  {sig, token, name, date, at}  what the folder has
+     x.lock  first lock (ms); from then on the slate's file is left alone, so late swaps aren't overwritten */
+let HEADLESS = false, making = false, makeT = null, ENTS = [], entAt = 0, entRemote = 0, RECS = [], recAt = 0;
+const RULES = (document.querySelector('script[src*="ss-score-core"]')||{}).src + '|' + (document.querySelector('script[src*="picker-core"]')||{}).src;
+const lockedNow = x => !!x.lock && x.lock <= Date.now();
+const clock = t => new Date(t).toLocaleTimeString('en-US', {timeZone:'America/New_York', hour:'numeric', minute:'2-digit'});
+const markOf = o => o._m ||= mark(o.text);
+const many = () => PoolFolder.on() || SLATES.length > 1;
+const DEV = (()=>{ let id = ''; try{ id = localStorage.getItem('deviceId') || ''; if(!id){ id = Math.random().toString(36).slice(2, 10); localStorage.setItem('deviceId', id); } }catch(e){}
+  const u = navigator.userAgent; return {id, name: /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'phone' : /Mac/.test(u) ? 'Mac' : 'computer'}; })();
+
+/* Every entries file added on Slate Locks: this browser's own (all of them, not just the newest 12) and, once a minute, the synced ones */
+async function readEntries(fresh){
+  if(!window.EntrySync) return; const now = Date.now(); if(!fresh && now-entAt < 20000) return; entAt = now;
+  const join = (...l) => { const m = new Map(); for(const f of l.flat()){ const k = mark(f.text), o = m.get(k); if(!o || (f.at||0) > (o.at||0)) m.set(k, {...f, _m: k}); } return [...m.values()]; };
+  let l = join(await EntrySync.localFiles(), savedEntries());
+  if(EntrySync.configured() && now-entRemote > 60000){ entRemote = now; try{ l = join(l, await EntrySync.remoteFiles(l.map(f=>f.text))); }catch(e){} }
+  const k = l.map(f=>f._m).sort().join(); if(k!==ENTK){ ENTK = k; ENTS = l; for(const q of IDS.keys()) if(!l.some(f=>f._m===q)) IDS.delete(q); }
+}
+let ENTK = ''; const IDS = new Map(), LOOKED = new WeakMap(); // player IDs per entries file; which list of files a pool was last matched against
+const idsIn = f => { let s = IDS.get(f._m); if(!s) IDS.set(f._m, s = new Set(f.text.match(/\d{4,}(?:-\d+)?/g))); return s; };
+function findEntries(x){ // the slate's newest entries file; one you dropped on this page yourself stays
+  if((x.ent && !x.ent.auto) || (x.ent && LOOKED.get(x.pool)===ENTS)) return false; LOOKED.set(x.pool, ENTS);
+  const id = x.ids||[], some = [0, .2, .4, .6, .8].map(q=>id[Math.floor(q*id.length)]).filter(Boolean); if(!some.length) return false;
+  const c = ENTS.filter(f=>some.filter(i=>idsIn(f).has(i)).length >= some.length-1); if(!c.length) return false;
+  const h = x.pool.text.slice(0, 2000).split(/\r?\n/)[0].split(','), n = h.findIndex(q=>/^"?\ufeff?proj/i.test(q.trim()));
+  const m = PC.matchSavedEntries({rows: [{ids: id}], slots: h.slice(0, Math.max(0, n))}, c);
+  if(!m || (x.ent && markOf(x.ent)===m.file._m)) return false;
+  x.ent = {name: m.file.name, text: m.file.text, auto: true, _m: m.file._m}; return true;
+}
+const uiOf = x => { const u = x.ui||{}; return [u.cap||'', u.games||'', u.manual ? u.set : ''].join(); };
+const sigOf = x => [markOf(x.pool), markOf(x.ent), uiOf(x), mark(localStorage.getItem(OPT_KEY)||''), RULES].join('|');
+/* Make a slate's file with the same code the page uses for the slate on screen: put it in place, pick, put everything back.
+   Nothing in here waits, so the page never shows it. */
+function makeOne(x, sig){
+  const keep = {F, POOL, ENT, SET, SET_MANUAL, form: [...document.querySelectorAll('.sel input,.sel select')].map(e=>[e, e.value])};
+  const mk = {sig, at: Date.now(), csv: '', filled: 0, toFill: 0};
+  HEADLESS = true;
+  try{
+    const u = x.ui || {}; F = x; POOL = SS.parsePool(x.pool.text); ENT = PC.parseEntries(x.ent.text);
+    if(ENT.slots.length!==POOL.slots.length) throw new Error(`The entries file has ${ENT.slots.length} roster slots but the pool has ${POOL.slots.length}.`);
+    $('oCap').value = u.cap||''; $('oGames').value = u.games||''; SET_MANUAL = !!u.manual; if(u.manual) SET = u.set;
+    pickSet(); showOpt();
+    const o = readOpt(); o.n = ENT.entries.length; const up = pickAll(o).up;
+    Object.assign(mk, {csv: up.csv, filled: up.filled, toFill: up.toFill, date: PoolFolder.etDate(x.lock > 1 ? x.lock : Date.now()), cids: [...new Set(ENT.entries.map(e=>String(e.contestId||'')).filter(Boolean))]});
+    mk.name = fileName(x); if(!up.filled) mk.err = 'no lineups fit';
+    mk.pool = POOL; mk.ent = ENT; saveLedger();
+  }catch(e){ mk.err = e.message; }
+  finally{ ({F, POOL, ENT, SET, SET_MANUAL} = keep); showOpt(); for(const [e, v] of keep.form) e.value = v; showVis(); HEADLESS = false; }
+  return mk;
+}
+/* One name per slate all day: two slates with the same games and start time don't write over each other */
+function fileName(x){
+  if(x.fn) return x.fn; const used = new Set(SLATES.filter(y=>y!==x && y.fn).map(y=>y.fn)), n = outName(); let k = n;
+  for(let i=2; used.has(k); i++) k = n.replace(/ upload\.csv$/, ` (${i}) upload.csv`);
+  return x.fn = k;
+}
+const cidsOf = x => x===F && ENT ? [...new Set(ENT.entries.map(e=>String(e.contestId||'')).filter(Boolean))] : x.mk && x.mk.cids;
+const older = x => x.pool && cidsOf(x) ? PoolFolder.newerElsewhere(RECS, {c: cidsOf(x), h: markOf(x.pool), pa: x.pool.at||x.at, d: DEV.id}) : null;
+
+function queueMake(){ clearTimeout(makeT); if(PoolFolder.on()) return; makeT = setTimeout(()=>many() ? makeFiles() : readRecs().then(showOlder), 500); }
+async function makeFiles(){
+  if(making || !many()) return; making = true;
+  try{
+    await readEntries(SLATES.some(x=>x.pool && !x.ent && !x.looked)); await readRecs(); stashUi();
+    let locks = {}; try{ locks = JSON.parse(localStorage.getItem('slates')||'{}'); }catch(e){}
+    for(const x of SLATES.slice()){
+      if(!x.pool || !SLATES.includes(x)) continue; x.looked = true;
+      if((!x.ent || !lockedNow(x)) && findEntries(x)){ keepSlate(x); if(x===F) prepare(); else showFiles(); }
+      if(!x.ent) continue;
+      if(x.lockFor!==markOf(x.ent)){ x.lockFor = markOf(x.ent); const t = PoolFolder.firstLock(x.ent.text, x.ids, locks); if(t) x.lock = x.lock ? Math.min(x.lock, t) : t; }
+      else if(!x.lock) x.lock = PoolFolder.firstLock('', x.ids, locks); // Slate Locks may learn a FanDuel start time later
+      if(lockedNow(x)) continue;
+      if(x===F) stashUi();
+      const sig = sigOf(x); let made = null;
+      if(!x.mk || x.mk.sig!==sig){ made = makeOne(x, sig); const {pool, ent, ...rest} = made; x.mk = rest; keepSlate(x); paintAll(); }
+      if(PoolFolder.on() && x.mk.csv && !x.mk.err) await toFolder(x, made);
+      if(made) await new Promise(r=>setTimeout(r, 30));
+    }
+  }catch(e){ if(e.name==='NotAllowedError') throw e; console.warn('upload files:', e); } // folder permission gone: the folder box asks again
+  finally{ making = false; showOlder(); paintAll(); }
+}
+async function toFolder(x, made){
+  const old = older(x), w = x.wr;
+  if(old){ if(w && !w.gone && await PoolFolder.takeBack(w.date, w.name, w.csv)){ x.wr = {...w, gone: true, sig: ''}; x.done = ''; keepSlate(x); if(x===F) run(); } return; }
+  if(w && w.sig===x.mk.sig && w.token===PoolFolder.token()) return;
+  const m = x.mk;
+  try{ if(!(w && !w.gone && w.csv===m.csv && w.token===PoolFolder.token())) await PoolFolder.write(m.date, m.name, m.csv); x.wrErr = ''; }
+  catch(e){ if(e.name==='NotAllowedError') throw e; x.wrErr = e.name==='NoModificationAllowedError' || e.name==='InvalidStateError' ? 'open in another program, close it' : e.message; return; } // tried again on the next look
+  const same = w && !w.gone && w.csv===m.csv;
+  x.wr = {sig: m.sig, token: PoolFolder.token(), name: m.name, date: m.date, csv: m.csv, at: same ? w.at : Date.now()};
+  handedOver(x, made);
+}
+/* The file is in your hands (folder, or Get all files): same bookkeeping as the download button */
+function handedOver(x, made){
+  x.done = mark(x.mk.csv); x.doneAt = Date.now(); keepSlate(x); used(x);
+  if(x===F && isDone()) showNext(); else rootSlate(x, made);
+}
+function rootSlate(x, made){
+  const id = x.done, csv = x.mk.csv; if(!window.Rooting || x.rooted===id) return;
+  setTimeout(async ()=>{ try{ const pool = made && made.pool || SS.parsePool(x.pool.text), ent = made && made.ent || PC.parseEntries(x.ent.text);
+    await Rooting.save({csv, entText: x.ent.text, entName: x.ent.name, names: ent.idName, sport: PC.detectSport(x.pool.name, pool, ent), at: x.doneAt, own: Rooting.poolOwn(pool, ent)}); x.rooted = id; keepSlate(x); }catch(e){ console.warn('Rooting:', e.message); } }, 50);
+}
+
+/* ---- which device used the newest pool (settings/pool-files.json in the History repo) ---- */
+const REC_KEY = 'pool-files'; let recT = null, recOut = [];
+async function readRecs(force){
+  if(!window.SettingsSync || !SettingsSync.configured() || (!force && Date.now()-recAt < 60000)) return; recAt = Date.now();
+  try{ const r = await SettingsSync.pull(REC_KEY); RECS = PoolFolder.mergeRecs(RECS, r && r.value || []); }catch(e){}
+}
+function used(x){ // tell your other devices which pool this slate's file came from
+  const c = cidsOf(x); if(!c || !c.length || !x.pool) return;
+  const r = {c, h: markOf(x.pool), pa: x.pool.at||x.at, at: Date.now(), d: DEV.id, n: DEV.name}; RECS = PoolFolder.mergeRecs([r], RECS); recOut.push(r);
+  if(!window.SettingsSync || !SettingsSync.configured()) return;
+  clearTimeout(recT); recT = setTimeout(async ()=>{ const out = recOut; recOut = []; await readRecs(true); RECS = PoolFolder.mergeRecs(out, RECS); if(!await SettingsSync.push(REC_KEY, RECS, Date.now())) recOut = [...out, ...recOut]; }, 3000);
+}
+const olderText = r => `A newer pool for this slate was used on your ${DEV.name===r.n ? 'other '+r.n : r.n} (exported ${clock(r.pa)} ET).`;
+function showOlder(){ if($('olderMsg')) $('olderMsg').remove(); const r = older(F); if(!r) return;
+  const d = document.createElement('div'); d.className = 'msg warn'; d.id = 'olderMsg'; d.setAttribute('role', 'alert'); d.style.margin = '0 0 8px'; d.textContent = olderText(r)+' Add that pool here before you upload from this device.'; $('out').prepend(d); }
+
+/* ---- what the page shows ---- */
+const toGet = () => PoolFolder.on() ? [] : SLATES.filter(x=>x.mk && x.mk.csv && !x.mk.err && x.done!==mark(x.mk.csv) && !lockedNow(x) && !older(x));
+function statusOf(x){
+  const m = x.mk || {}, n = m.toFill > m.filled ? `, ${m.toFill-m.filled} left out` : '', w = x.wr && !x.wr.gone ? x.wr : null, old = older(x);
+  if(!x.pool) return ['', ''];
+  if(lockedNow(x)) return [w ? `started · file from ${clock(w.at)}` : 'started'+(x.lock > 1 ? ' '+clock(x.lock) : ''), ''];
+  if(old) return [`newer pool used on your ${DEV.name===old.n ? 'other '+old.n : old.n} (${clock(old.pa)})`, 'warn'];
+  if(!x.ent) return ['add its entries file on Slate Locks', 'warn'];
+  if(m.err) return [m.err, 'warn'];
+  if(x.wrErr) return [x.wrErr, 'warn'];
+  if(w && w.sig===m.sig && PoolFolder.on()) return [`✓ ${clock(w.at)} · ${m.filled} of ${m.toFill}${n}${x.lock ? '' : ' · start time unknown'}`, n ? 'warn' : 'good'];
+  if(m.csv && !PoolFolder.on()) return [x.done===mark(m.csv) ? '✓ downloaded' : `ready · ${m.filled} of ${m.toFill}${n}`, n ? 'warn' : 'good'];
+  return ['making the file…', ''];
+}
+function paintAll(){
+  const box = $('pfBox'), st = PoolFolder.supported() ? PoolFolder.state() : 'none', fo = `<b>${esc(PoolFolder.folder())}</b>`, L = SLATES.filter(x=>x.pool);
+  const act = (a, t, c='') => `<button class="sm ${c}" data-pf="${a}">${t}</button>`, stop = ' '+act('stop', 'Stop');
+  let h = '';
+  if(st==='off') h = `${act('choose', 'Make upload files from a folder')} <span class="muted small">Choose the folder you export Sim Savant pools to. Every slate's upload file appears in it by itself. It can't be Downloads itself, so make one inside it, such as Downloads\\DFS.</span>`;
+  else if(st==='ask') h = act('allow', `Allow the ${esc(PoolFolder.folder())} folder again`, 'primary')+` <span class="muted small">Your browser needs a tap before this page can use it.</span>`+stop;
+  else if(st==='wait') h = `${fo} is being watched by this page in another tab.`;
+  else if(st==='on') h = `<span class="good">● Watching ${fo}</span> <span class="muted small">Keep this page open. Export pools there; upload files appear in ${esc(PoolFolder.folder())} › ${PoolFolder.OUT}.</span> ${act('choose', 'Change')}${stop}`;
+  if(st!=='none' && PoolFolder.error()) h += `<div class="warn">${esc(PoolFolder.error())}</div>`;
+  if(L.length && many()){
+    const rows = L.map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x); return {x, t, c, n: [m.site, m.sport, m.label].filter(Boolean).join(' ')}; }).sort((a, b)=>(b.c==='warn')-(a.c==='warn') || lockedNow(a.x)-lockedNow(b.x) || (a.x.lock||9e15)-(b.x.lock||9e15));
+    const good = rows.filter(r=>/^(✓|ready)/.test(r.t)).length, live = rows.filter(r=>!lockedNow(r.x)).length;
+    h += `<details class="fold" id="pfD" style="margin-top:8px"${PF_OPEN ? ' open' : ''}><summary><b>${good} of ${live} upload file${live===1 ? '' : 's'} ready</b></summary><ul>${rows.map(r=>`<li><button type="button" data-s="${SLATES.indexOf(r.x)}">${esc(r.n)}</button><span class="${r.c}">${esc(r.t)}</span></li>`).join('')}</ul></details>`;
+  }
+  if(box.innerHTML_!==h){ const ul = box.querySelector('ul'), top = ul ? ul.scrollTop : 0; box.innerHTML_ = h; box.innerHTML = h; box.hidden = !h; const u2 = box.querySelector('ul'); if(u2) u2.scrollTop = top; if($('pfD')) $('pfD').ontoggle = ()=>{ PF_OPEN = $('pfD').open; }; }
+  const g = toGet(), b = $('getAll'); b.hidden = !(g.length > 1 || (g.length===1 && g[0]!==F)); $('dl').classList.toggle('primary', b.hidden && !isDone()); b.textContent = `Get ${g.length===1 ? '1 other file' : 'all '+g.length+' files'}`;
+}
+let PF_OPEN = true;
+$('pfBox').onclick = e=>{ const b = e.target.closest('button'); if(!b) return; if(b.dataset.pf) return PoolFolder[b.dataset.pf]();
+  const x = SLATES[b.dataset.s]; if(x && x!==F){ openSlate(x); prepare(); } };
+/* iPhone / iPad: every file in one go through the share sheet (Save to Files). Elsewhere: one download after another. */
+$('getAll').onclick = async ()=>{
+  const g = toGet(), files = g.map(x=>new File([x.mk.csv], x.mk.name, {type: 'text/csv'})), marks = g.map(x=>x.mk);
+  const share = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if(share && navigator.canShare && navigator.canShare({files})){ try{ await navigator.share({files}); }catch(e){ if(e.name!=='AbortError') $('dlMsg').textContent = 'The files could not be shared: '+e.message; return; } }
+  else for(const m of marks){ saveCsv(m.csv, m.name); await new Promise(r=>setTimeout(r, 350)); }
+  g.forEach((x, i)=>{ if(x.mk===marks[i]) handedOver(x); }); showNext(); showFiles();
+};
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden){ entAt = 0; recAt = 0; queueMake(); } });
+
 /* Opened from a slate on Slate Locks (?for=<slate key>): show that slate if its pool is here, else say which pool to choose */
 function fromLocks(){
   const key = new URLSearchParams(location.search).get('for'); if(!key) return null;
@@ -730,8 +917,9 @@ function fromLocks(){
   if(F.pool || F.ent) { for(const x of old) if(x.at > cut && !SLATES.some(y=>sameSlate(y.ids, x.ids||[]))) SLATES.push(x); showFiles(); return; } // files were chosen while this was loading
   SLATES = old.filter(x=>x.at > cut).sort((a,b)=>a.at-b.at);
   matchChips(savedEntries());
+  for(const x of SLATES) if(x.pool && !x.pool.at) x.pool.at = x.at; // kept by an earlier version of this page
   openSlate(fromLocks() || SLATES.find(x=>!x.done) || SLATES[SLATES.length-1] || F); prepare(); nameChips();
-})();
+})().then(()=>PoolFolder.start({paint: ()=>paintAll(), isPool: SS.hasScore, take: fs=>addFiles(fs, true), make: makeFiles}));
 </script>
 <script src="js/version.js?v=1"></script>
 </body>
