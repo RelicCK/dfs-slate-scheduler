@@ -792,7 +792,17 @@ function checkIdx(F, n){
    the same contests). Flag = beats current in one group (more than half of slates and higher ROI per slate) but clearly
    loses in another (half or fewer and ROI per slate SPLIT_GAP+ below current). Groups under SIZE_THIN slates are thin. */
 const SIZE_THIN = 20;
-function sizeSplit(F, n){ return groupSplit(F, n, '_sz', x=>x.size, BC.SIZES.map(([g])=>g), Object.fromEntries(BC.SIZES)); }
+/* Contests of 5,000+ entries by real field size (person, Dec 29). Report only: the Picker's own split stays at 5,000. The
+   all-5,000+ group stays next to the bands. The bands are never flagged (each is a slice of a group that is). When every
+   5,000+ contest is in one band, that band would repeat the 5,000+ group, so it is only named (only). */
+const BANDS = [['b5','5-10k', 5e3], ['b10','10-20k', 1e4], ['b20','20-50k', 2e4], ['b50','50-100k', 5e4], ['b100','100k+', 1e5]];
+const BAND_NAME = Object.fromEntries(BANDS), isBand = g => Object.hasOwn(BAND_NAME, g);
+const bandOf = field => { let b = ''; for(const [k, , from] of BANDS) if(field >= from) b = k; return b; };
+const fieldOf = C => C && C.std && C.std.entries ? C.std.entries.length : 0;
+function sizeSplit(F, n){
+  const S = groupSplit(F, n, '_sz', x=>x.size==='large' ? ['large', bandOf(fieldOf(x.C))] : x.size, [...BC.SIZES.map(([g])=>g), ...BANDS.map(([g])=>g)], {...Object.fromEntries(BC.SIZES), ...BAND_NAME}, isBand);
+  if(S){ const b = S.groups.filter(isBand); if(b.length===1){ S.only = b[0]; S.groups = S.groups.filter(g=>!isBand(g)); for(const m of ['entries','max']) S.thin[m] = S.thin[m].filter(g=>!isBand(g)); } }
+  return S; }
 /* By lineup count (person, Dec 20: do rules do differently entering 20 lineups vs 150?). Contests grouped by their
    entry limit as seen in the standings (C.maxN, the most entries anyone had): 1, 2-20, 21-150. In contest max mode each
    contest gets that many picks; in your entries mode it gets your entries (one pick handed out like the upload file).
@@ -804,20 +814,22 @@ function sportSplit(F, n){ if(!F.cur) return null;
   const sports = [...new Set(F.cur.rows.map(x=>x.sport||'?'))].sort();
   return groupSplit(F, n, '_sp', x=>x.sport||'?', sports, Object.fromEntries(sports.map(s=>[s, s==='?' ? 'Sport unknown' : s]))); }
 function countSplit(F, n){ return groupSplit(F, n, '_nc', x=>countGroup(x.C && x.C.maxN), COUNT_GROUPS.map(([g])=>g), Object.fromEntries(COUNT_GROUPS)); }
-function groupSplit(F, n, tag, groupOf, order, names){
+/* groupOf(row) = its group, or a list of groups; noFlag(group) = shown, but left out of the flags */
+function groupSplit(F, n, tag, groupOf, order, names, noFlag){
+  const inG = (x, g) => { const v = groupOf(x); return Array.isArray(v) ? v.includes(g) : v===g; };
   const M = modeView(F, 'max'); if(!F.cur || !M.cur) return null;
-  const by = (c, g) => { const k = tag+g; return c[k] || (c[k] = BC.slateAgg(c.rows.filter(x=>groupOf(x)===g))); };
+  const by = (c, g) => { const k = tag+g; return c[k] || (c[k] = BC.slateAgg(c.rows.filter(x=>inG(x, g)))); };
   const groups = order.filter(g=>[F.cur, M.cur].some(c=>by(c, g).size));
-  const {idx, hid} = checkIdx(F, n), curS = {}, count = {};
+  const fg = noFlag ? groups.filter(g=>!noFlag(g)) : groups, {idx, hid} = checkIdx(F, n), curS = {}, count = {};
   for(const [mode, V] of [['entries', F], ['max', M]]){ curS[mode] = {}; count[mode] = {};
     for(const g of groups){ const a = by(V.cur, g); curS[mode][g] = BC.aggStats(a, a, null, true);
-      count[mode][g] = {slates: curS[mode][g].slates, contests: V.cur.rows.filter(x=>groupOf(x)===g && x.picker && x.picker.n).length}; } }
+      count[mode][g] = {slates: curS[mode][g].slates, contests: V.cur.rows.filter(x=>inG(x, g) && x.picker && x.picker.n).length}; } }
   const beats = (s, c) => !!s.slatesOf && s.slatesBeat > s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi > c.roi + 1e-9;
   const loses = (s, c) => !!s.slatesOf && s.slatesBeat <= s.slatesOf/2 && s.roi!=null && c.roi!=null && s.roi < c.roi - SPLIT_GAP;
   const rules = idx.map(i=>{ const c = F.cands[i], cur = isCurrent(c.rule), out = {c, cur, h2h: hid.has(ruleId(c.rule)), flags: []};
     for(const [mode, V] of [['entries', F], ['max', M]]){ out[mode] = {};
       for(const g of groups) out[mode][g] = BC.aggStats(by(V.cands[i], g), by(V.cur, g), null, true);
-      if(!cur) for(const a of groups) for(const b of groups) if(a!==b && beats(out[mode][a], curS[mode][a]) && loses(out[mode][b], curS[mode][b])) out.flags.push({mode, wins: a, loses: b}); }
+      if(!cur) for(const a of fg) for(const b of fg) if(a!==b && beats(out[mode][a], curS[mode][a]) && loses(out[mode][b], curS[mode][b])) out.flags.push({mode, wins: a, loses: b}); }
     return out; });
   const thin = {}; for(const mode of ['entries','max']) thin[mode] = groups.filter(g=>count[mode][g].slates < SIZE_THIN);
   return {groups, names, count, cur: curS, rules, gap: SPLIT_GAP, thin, thinN: SIZE_THIN};
@@ -877,6 +889,7 @@ function money(F, n){
    every multi-entry contest with standings. Your-entries and contest-max modes only compare your count with the full max.
    - Groups: sport x field size (under 5,000 / 5,000+, the real field) x entry limit (2-20 / 21-150, C.maxN). Each group
      runs every count in all its contests, held to a contest's own limit, so the counts compare on the same contests.
+     The 5,000+ groups are also split by BANDS.
    - Each contest gets its own pick per count, by the rule the Picker plays there (contest-size split included).
    - Your picks share the prizes, as everywhere in this backtest (jointScore).
    - Free contests are left out (no fee, so no ROI). */
@@ -894,11 +907,12 @@ function entryItem1(it, r){
     const small = !!sm && smallRec(recOf.get(String(C.id)), C), at = new Map();
     for(const c of ENTRY_COUNTS[lim]){ const N = Math.min(c, C.maxN), k = (small ? 's' : '')+N; if(!byN.has(k)) byN.set(k, pick(it.S, small ? sm : r, N).picks);
       const pts = byN.get(k).map(row=>ptsOf(it, C, row).points); at.set(c, {n: pts.length, cost: pts.length*C.fee, pay: jointPay(pts, C)}); }
-    out.push({slate: it.key, sport: it.sport||'', size: BC.sizeOf(C), lim, id: String(C.id), maxN: C.maxN, yours: C.entries||0, at}); }
+    out.push({slate: it.key, sport: it.sport||'', size: BC.sizeOf(C), band: bandOf(fieldOf(C)), lim, id: String(C.id), maxN: C.maxN, yours: C.entries||0, at}); }
   return out;
 }
 const median = a => { if(!a.length) return null; const s = a.slice().sort((x, y)=>x-y), m = s.length>>1; return s.length%2 ? s[m] : (s[m-1]+s[m])/2; };
-/* rows (every slate's entryItem) -> groups [{sport, size, lim, slates, contests, yours (median of your entries where you
+/* rows (every slate's entryItem) -> groups [{sport, size, band ('' = the whole size group), only (the one band all its
+   contests are in), lim, slates, contests, yours (median of your entries where you
    entered), thin, counts: [{count, avgN, st (per-slate stats; "beat" = vs the full max), net, trimNet, up, fees}],
    bestRoi, bestNet (counts; by ROI and by net dollars, both without the best slate), hold}].
    hold: choose the best-ROI count on the other slates, score it on the left-out one, vs the full max; same = on how many
@@ -906,15 +920,18 @@ const median = a => { if(!a.length) return null; const s = a.slice().sort((x, y)
 function entryCounts(rows){
   const out = [];
   for(const sport of [...new Set(rows.map(x=>x.sport||'?'))].sort()) for(const [size] of ENTRY_SIZES) for(const [lim] of ENTRY_LIMITS){
-    const R = rows.filter(x=>(x.sport||'?')===sport && x.size===size && x.lim===lim); if(!R.length) continue;
+    const all = rows.filter(x=>(x.sport||'?')===sport && x.size===size && x.lim===lim); if(!all.length) continue;
+    const bands = BANDS.map(([b])=>b).filter(b=>all.some(x=>x.band===b));
+    for(const band of ['', ...(bands.length > 1 ? bands : [])]){
+    const R = band ? all.filter(x=>x.band===band) : all;
     const top = Math.max(...R.map(x=>x.maxN)), list = ENTRY_COUNTS[lim].filter((c, i, a)=>i===0 || a[i-1] < top);
     const cands = list.map(count=>{ const rs = R.map(x=>({slate: x.slate, picker: {...x.at.get(count), top1: 0}})); return {count, rows: rs, agg: BC.slateAgg(rs)}; });
     const full = cands[cands.length-1];
     const counts = cands.map(c=>{ const m = moneyOf(c); return {count: c.count, avgN: c.rows.reduce((s, x)=>s+x.picker.n, 0)/c.rows.length, st: BC.aggStats(c.agg, full.agg, null, true), net: m.net, trimNet: m.trimNet, up: m.up, fees: m.fees}; });
     const best = f => counts.reduce((b, c)=>f(c) > f(b) + 1e-9 ? c : b).count, bestRoi = best(c=>c.st.trim==null ? -Infinity : c.st.trim), bestNet = best(c=>c.trimNet);
     const H = BC.holdout(cands, full.agg, 'robust', c=>c.count, true), slates = full.agg.size;
-    out.push({sport, size, lim, top, slates, contests: R.length, thin: slates < SIZE_THIN, yours: median(R.map(x=>x.yours).filter(n=>n > 0)), counts, bestRoi, bestNet,
-      hold: H.roi==null ? null : {roi: H.roi, full: H.def.roi, beat: H.beat, of: H.of, same: H.picks.filter(x=>x.c.count===bestRoi).length}}); }
+    out.push({sport, size, band, only: !band && bands.length===1 ? bands[0] : '', lim, top, slates, contests: R.length, thin: slates < SIZE_THIN, yours: median(R.map(x=>x.yours).filter(n=>n > 0)), counts, bestRoi, bestNet,
+      hold: H.roi==null ? null : {roi: H.roi, full: H.def.roi, beat: H.beat, of: H.of, same: H.picks.filter(x=>x.c.count===bestRoi).length}}); } }
   return out;
 }
 /* ---------- trust checks (person, Dec 27: "yes" to three checks instead of more rules) ----------
@@ -1021,6 +1038,6 @@ function trustSteps(F, items, T){
   return steps;
 }
 function trustRun(F, items){ const T = {fresh: [], watch: []}; trustSteps(F, items, T).forEach(f=>f()); return T; }
-const api = {ruleSig, RULE_LOG, ruleLog, WATCH, LUCK_DRAWS, LUCK_DAYS, redraw, compare, compareBoth, luckOf, luckWord, trustCand, trustSteps, trustRun, digSteps, digPlans, digText, digOwn, digRun, digCand, digFinish, usage, RANK_BANDS, rankItem, rankBands, jointScore, ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, H2H_CFB, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
+const api = {ruleSig, RULE_LOG, ruleLog, WATCH, LUCK_DRAWS, LUCK_DAYS, redraw, compare, compareBoth, luckOf, luckWord, trustCand, trustSteps, trustRun, digSteps, digPlans, digText, digOwn, digRun, digCand, digFinish, usage, RANK_BANDS, rankItem, rankBands, jointScore, BANDS, BAND_NAME, isBand, bandOf, ENTRY_COUNTS, ENTRY_SIZES, ENTRY_LIMITS, jointPay, entryItem, entryCounts, smallRule, smallRec, money, moneyOf, sportSplit, inSport, forSport, isAll, isAllRun: () => ALL, COUNT_GROUPS, countGroup, countSplit, groupSplit, BUDDY_SD, BUDDY_CL, idNamesFrom, contestFits, H2H_NBA, sizeSplit, SIZE_THIN, weighCheck, contestMean, checkIdx, siteSplit, SPLIT_GAP, H2H, H2H_NFL, H2H_CFB, h2h, h2hLabel, setSport, headToHead, pairHoldout, bothListHoldout, bothHoldoutBy, modeView, bothModes, poolCompare, prepareItem, CURRENT, KNOBS, LISTS, MIN_CAP, parseCap, parseLists, grid, gridCount, ruleId, isCurrent, ruleText, capText, prep, canRun, needsOwn, limitFn, pick, pickPlain, handOut, totalEntries, runItem, search, start, addRule, finish, stats, rank, holdout, verdict, oneAtATime, simpler, scoreRows: BC_scoreRows};
 if(isNode) module.exports = api; else root.SsBacktestCore = api;
 })(typeof window!=='undefined' ? window : globalThis);

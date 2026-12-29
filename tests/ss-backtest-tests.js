@@ -119,6 +119,23 @@ t('rule text', V.ruleText({...V.CURRENT, cap:'hard 40', uniques:2}, 'showdown')=
   t('contest mean: max view and current mapped', V.modeView(Cm, 'max').cur===Cm.cur.max && Cm.cur===Cm.cands[0] && V.contestMean(F)===Cm);
   t('size split: null when no current', V.sizeSplit({cands: [], cur: null}, 3)===null);
   V.setSport(''); }
+{ // size bands over 5,000 (Dec 29): shown next to the 5,000+ group, never flagged; one band only = named, not repeated
+  V.setSport('NHL', 'showdown');
+  const BC = require('../js/backtest-core.js');
+  t('bands: edges', [4999, 5000, 9999, 10000, 19999, 20000, 49999, 50000, 99999, 100000, 900000].map(V.bandOf).join()===',b5,b5,b10,b10,b20,b20,b50,b50,b100,b100');
+  const mk = (rule, C, roi) => { const rows = []; for(let s = 0; s < 4; s++) C.forEach((f, k)=>rows.push({slate: 's'+s, key: 's'+s+'|'+k, size: f < 5000 ? 'small' : 'large', C: {maxN: 150, std: {entries: {length: f}}}, site: 'DK', picker: {n: 1, cost: 10, pay: 10*(1+roi[k]), top1: 0, top01: 0, copies: 0, heavy: 0, known: 0}}));
+    const c = {rule, rows, agg: BC.slateAgg(rows)}; c.max = {rule, rows, agg: BC.slateAgg(rows)}; return c; };
+  const run = (C, roi) => { const cur = mk({...V.CURRENT}, C, C.map(()=>0)), x = mk({...V.CURRENT, uniques: 3}, C, roi), S = V.sizeSplit({cands: [cur, x], cur}, 3); return {S, x: S.rules.find(r=>r.c===x)}; };
+  const {S, x} = run([1000, 6000, 30000], [0, .5, -.4]);
+  t('bands: 5,000+ stays, then its bands', S.groups.join()==='small,large,b5,b20' && !S.only && S.count.max.large.contests===8 && S.count.max.b5.contests===4 && S.thin.max.includes('b20'), S.groups);
+  t('bands: stats per band', Math.abs(x.max.b5.roi-.5) < 1e-9 && Math.abs(x.max.b20.roi+.4) < 1e-9 && Math.abs(x.max.large.roi-.05) < 1e-9, x.max);
+  t('bands: not flagged against each other', !x.flags.length, x.flags);
+  const o = run([1000, 6000], [0, .5]).S; t('bands: a single band is only named', o.groups.join()==='small,large' && o.only==='b5' && !o.thin.max.includes('b5'), o);
+  const row = (slate, field, pay) => ({slate, sport: 'NFL', size: 'large', band: V.bandOf(field), lim: 'n150', id: slate+field, maxN: 150, yours: 0, at: new Map(V.ENTRY_COUNTS.n150.map(c=>[c, {n: c, cost: c, pay: c*pay}]))});
+  const G = V.entryCounts([row('a', 6000, 2), row('b', 7000, 0), row('a', 60000, 1)]);
+  t('entry counts: 5,000+ then its bands', G.map(g=>[g.size, g.band, g.slates, g.contests].join(' ')).join()==='large  2 3,large b5 2 2,large b50 1 1' && G.slice(1).reduce((s, g)=>s+g.counts[0].net, 0)===G[0].counts[0].net, G.map(g=>[g.band, g.slates]));
+  const G1 = V.entryCounts([row('a', 6000, 2)]); t('entry counts: a single band is only named', G1.length===1 && G1[0].only==='b5' && !G1[0].band);
+  V.setSport(''); }
 { // by lineup count (contest entry limit): each slate has a 20-max and a 150-max contest. "deep" wins the 150s on 4/4
   // slates but clearly loses the 20s: flagged; groups come from C.maxN, not the size label.
   V.setSport('NHL', 'showdown');
