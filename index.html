@@ -158,6 +158,7 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 .glabel .gtxt{min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.3}
 .glabel .gl1,.glabel .gl2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .glabel .gl2{font-size:11.5px;padding-left:2px}
+.sname{color:var(--ink);font-weight:600}
 #noteDlg,#dlDlg{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card);color:var(--ink);width:min(440px,calc(100vw - 32px));box-shadow:0 10px 40px rgba(0,0,0,.25)}
 .sh-r{display:flex;align-items:center;gap:4px;flex:none}
 .dlb{flex:none;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--accent);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;text-decoration:none}
@@ -197,7 +198,7 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 .gtick.tdone{background:var(--dk)!important;opacity:1}
 .gtick.tneed{background:#f5a524!important;opacity:1;color:#000;font-weight:800}
 button.chk.need{background:#f5a524;border-color:#f5a524;color:#000;font-weight:800}
-tr.isneed td:nth-child(2), .tle.isneed .muted{color:#f5a524;font-weight:600}
+tr.isneed td:nth-child(2), .tle.isneed .muted, .tle.isneed .sname{color:#f5a524;font-weight:600}
 .needtag{color:#f5a524;font-weight:600;font-size:12px}
 .act.need{color:#f5a524}
 .act.need::before{content:'!';display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#f5a524;color:#000;font-size:11px;font-weight:800;margin-right:5px;vertical-align:1px}
@@ -373,6 +374,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/play-table.js?v=2"></script>
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-copies.js?v=2"></script>
+<script src="js/slate-names.js?v=1"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
@@ -415,7 +417,7 @@ function parseCSV(text){
 }
 
 // ---------- team normalization ----------
-const ALIAS = {WSH:'WAS',UTAH:'UTA',UTH:'UTA',PHX:'PHO',GSW:'GS',NYK:'NY',NOP:'NO',NOR:'NO',SAS:'SA',BRK:'BKN',BKN:'BKN',
+const ALIAS = {WSH:'WAS',ANH:'ANA',UTAH:'UTA',UTH:'UTA',PHX:'PHO',GSW:'GS',NYK:'NY',NOP:'NO',NOR:'NO',SAS:'SA',BRK:'BKN',BKN:'BKN',
   CHW:'CWS',CHA:'CHA',KCR:'KC',SDP:'SD',SFG:'SF',TBR:'TB',TBL:'TB',WSN:'WAS',WAS:'WAS',LAK:'LA',NJD:'NJ',SJS:'SJ',
   MTL:'MON',VGK:'VEG',VGS:'VEG',CLB:'CBJ',JAC:'JAX',LA:'LA',ARZ:'ARI',AZ:'ARI',CHI:'CHI',UTAH_HC:'UTA'};
 const norm = t => { t=(t||'').toUpperCase().replace(/[^A-Z0-9]/g,''); return ALIAS[t]||t; };
@@ -546,6 +548,14 @@ async function espnDay(league, extra, day){
   }catch(e){ log(`Could not reach ESPN for ${league} ${day}: ${e.message}`); return []; }
   return espnCache[k];
 }
+// start times of every game on a FanDuel classic slate's day: what its name (After Hours, Express, ...) is worked out from
+async function fillDay(s){
+  if(s.day || s.site!='FD' || s.type!='Classic' || s.games.length<2 || !['NFL','CFB','NBA','NHL'].includes(s.sport)) return false;
+  const [league, extra] = ESPN[s.sport].split('?');
+  const day = (await espnDay(league, extra, s.date)).map(g=>g.ms).filter(ms=>ms && etDateKey(ms)==s.date);
+  if(!day.length) return false;
+  s.day = day; return true;
+}
 // Slates can span several days (e.g. NFL Mon-Thu), so fetch each day from the slate date forward
 async function espnGames(sport, date){
   const path = ESPN[sport]; if(!path) return [];
@@ -572,6 +582,7 @@ async function resolveFD(s){
     const m = matchGame(g, dkPool, s.sport);
     if(m){ g.ms=m.ms; g.src='DK file'; continue; }
   }
+  await fillDay(s);
   if(s.games.some(g=>!g.ms)){
     const pool = await espnGames(s.sport, s.date);
     for(const g of s.games) if(!g.ms){ const m=matchGame(g,pool,s.sport); if(m){g.ms=m.ms; g.src='ESPN'} }
@@ -651,8 +662,21 @@ function rememberContests(s){
 }
 
 // ---------- events ----------
-// Distinguishing detail: matchups for small slates, else game count and time window
-function slateDetail(s){
+// What the site calls the slate (Night, After Hours, ...; js/slate-names.js). FanDuel's names come from the Sim Savant pool
+// files in the contest ledger, looked up at most every 10 seconds
+let fdNames = {}, fdNamesAt = 0;
+function fdPoolNames(){
+  if(Date.now()-fdNamesAt < 10e3) return fdNames;
+  fdNamesAt = Date.now(); fdNames = window.Ledger ? SlateNames.fdPools(Ledger.load().slates) : {};
+  for(const x of LS.get('ssStarts', [])) if(x.fdSlate) (fdNames[x.fdSlate] ||= []).push(...Object.values(x.files||{}));
+  return fdNames;
+}
+const siteName = s => SlateNames.nameOf(s, s.site=='FD' ? {pools: fdPoolNames()[s.slateId]} : {});
+window.addEventListener('ledger-change', ()=>{ const was = JSON.stringify(fdNames); fdNamesAt = 0; if(JSON.stringify(fdPoolNames())!=was) render(); });
+// The site's name for the slate, then matchups for small slates, else game count and time window
+const slateDetail = s => SlateNames.withName(siteName(s), slateGamesText(s));
+const slateDetailHtml = s => { const n = siteName(s); return (n ? `<b class="sname">${esc(n)}</b> · ` : '')+slateGamesText(s); };
+function slateGamesText(s){
   const live = s.games.filter(x=>!x.started), done = s.games.length - live.length;
   const g = live.length, ts = live.map(x=>x.ms).filter(Boolean);
   const extra = done ? ' (started earlier)' : '';
@@ -936,7 +960,7 @@ function renderLocks(){
   let lastDay = '';
   tl.innerHTML = Object.entries(byT).sort((a,b)=>a[0]-b[0]).map(([t,es])=>{
     const day = fmtDay(+t); const hdr = day!==lastDay ? `<tr><th colspan="2">${etDateKey(+t)==todayKey()?'Today, ':(etDateKey(+t)==etDateKey(Date.now()+864e5)?'Tomorrow, ':'')}${day}${dayMoney(etDateKey(+t))}</th></tr>` : ''; lastDay = day;
-    return hdr + `<tr class="${+t<now?'past':''} ${+t==nextT?'next':''}"><td class="t">${fmtTime(+t)}</td><td>${es.map(e=>`${+t>now?doneBtn(e.slate,e.t):'<span class="chkpad"></span>'} <span class="pill ${e.slate.site}">${e.slate.site}</span> ${e.slate.sport} ${e.slate.type} <span class="muted">${slateDetail(e.slate)}</span> <span style="white-space:nowrap"><span class="tag ${e.kind}">${kindLabel(e)}</span> ${noteBtn(e.slate,e.t)}</span>${noteLine(e.slate,e.t)}`.replace(/^(<button[^]*?<\/button>|<span class="chkpad"><\/span>) /, (m,c)=>`<div class="tle ${isDone(e.slate,e.t)?'isdone':''} ${isNeeded(e.slate,e.t)?'isneed':''}">${c}<span>`)+'</span></div>').join('')}</td></tr>`;
+    return hdr + `<tr class="${+t<now?'past':''} ${+t==nextT?'next':''}"><td class="t">${fmtTime(+t)}</td><td>${es.map(e=>`${+t>now?doneBtn(e.slate,e.t):'<span class="chkpad"></span>'} <span class="pill ${e.slate.site}">${e.slate.site}</span> ${e.slate.sport} ${e.slate.type} <span class="muted">${slateDetailHtml(e.slate)}</span> <span style="white-space:nowrap"><span class="tag ${e.kind}">${kindLabel(e)}</span> ${noteBtn(e.slate,e.t)}</span>${noteLine(e.slate,e.t)}`.replace(/^(<button[^]*?<\/button>|<span class="chkpad"><\/span>) /, (m,c)=>`<div class="tle ${isDone(e.slate,e.t)?'isdone':''} ${isNeeded(e.slate,e.t)?'isneed':''}">${c}<span>`)+'</span></div>').join('')}</td></tr>`;
   }).join('');
   try{ renderDay(); }catch(e){ console.error(e); log('Day view error: '+e.message); }
   tick();
@@ -996,7 +1020,7 @@ function renderDay(){
     const glow = upNext && es.some(e=>e.t==upNext && (e.kind=='first' ? !isDone(s,e.t) : isNeeded(s,e.t)));
     const lo = startedBefore ? 0 : pct(es[0].t), hi = goesOn ? 100 : pct(es[es.length-1].t);
     const ticks = es.map(e=>`<button class="gtick ${e.kind=='first'?'first':''} ${e.t<now?'past':''} ${isDone(e.slate,e.t)?'tdone':''} ${isNeeded(e.slate,e.t)?'tneed':''}" data-key="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${fmtTime(e.t)} ${kindLabel(e)}: ${e.games.join(', ')}. ${markTitle(e.slate,e.t)}. Hold (or right-click) for a note${noteOf(e.slate,e.t)?': '+esc(noteOf(e.slate,e.t)):''}">${isDone(e.slate,e.t)?'✓':isNeeded(e.slate,e.t)?'!':''}</button>${noteOf(e.slate,e.t) ? `<button class="gnote" data-note="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${esc(noteOf(e.slate,e.t))}">${NOTE_SVG}</button>` : ''}<span class="gtime" style="left:${Math.min(95,Math.max(5,pct(e.t)))}%">${fmtTime(e.t).replace(':00','').replace(' ','').toLowerCase()}</span>`).join('');
-    return `<div class="grow"><div class="glabel ${glow?'glow':''}" title="${s.site} ${s.sport} ${s.type} · ${slateDetail(s)}"><span class="gtxt"><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${s.sport} ${s.type}</span><span class="gl2 muted">${slateDetail(s)}</span></span>${moneyTag(s)}${pickBtn(s)}${dlBtn(s)}</div>
+    return `<div class="grow"><div class="glabel ${glow?'glow':''}" title="${s.site} ${s.sport} ${s.type} · ${slateDetail(s)}"><span class="gtxt"><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${s.sport} ${s.type}${siteName(s) ? ` · <b class="sname">${esc(siteName(s))}</b>` : ''}</span><span class="gl2 muted">${slateGamesText(s)}</span></span>${moneyTag(s)}${pickBtn(s)}${dlBtn(s)}</div>
       <div class="gtrack">${grid}${nowLine}<div class="gbar ${s.site} ${startedBefore?'cont':''} ${goesOn?'more':''}" style="left:${lo}%;width:${Math.max(hi-lo,0.8)}%"></div>${ticks}</div></div>`;
   }).join('');
   const dayLabel = (day==todayKey()?'Today, ':(day==etDateKey(now+864e5)?'Tomorrow, ':'')) + fmtDay(hourMs(12));
@@ -1052,9 +1076,9 @@ async function unpack(b64){
   return JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text());
 }
 function slimSlates(){
-  return Object.values(slates).map(x=>({key:x.key, site:x.site, sport:x.sport, type:x.type, date:x.date, slateId:x.slateId, addedAt:x.addedAt,
+  return Object.values(slates).map(x=>({key:x.key, site:x.site, sport:x.sport, type:x.type, date:x.date, slateId:x.slateId, addedAt:x.addedAt, day:x.day,
     games:x.games.map(g=>({label:g.label, away:g.away, home:g.home, ms:g.ms, src:g.src, started:g.started, teams:g.teams})),
-    contests:x.contests.map(c=>({id:c.id, name:(c.name||'').slice(0,60), fee:c.fee, entries:c.entries})), done:x.done, notes:x.notes}));
+    contests:x.contests.map(c=>({id:c.id, name:(c.name||'').slice(0,90), fee:c.fee, entries:c.entries})), done:x.done, notes:x.notes}));
 }
 function syncStatus(msg, bad){ const el=document.getElementById('syncStatus');
   // today's locks (one per slate per lock time), and how many of those are marked done
@@ -1472,6 +1496,10 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
   for(const x of todo) await resolveFD(x);
   if(todo.length){ save(); render(); }
   await pullSync();
+  // slates added before names were worked out, or on a device that couldn't reach ESPN
+  let named = 0; for(const x of Object.values(slates)) if(await fillDay(x)) named++;
+  if(named) save();
+  render(); // the ledger has loaded by now, with the pool files FanDuel's names come from
   if(LS.get('autoSchedule', false)) await scheduleAlerts(true);
   if(!relayChecks.length && !alertFails) relayOnOpen(); // keep a "NOT scheduled yet" warning visible
 })();
@@ -1479,7 +1507,7 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=40"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=38"></script>
+<script src="js/ledger.js?v=39"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/ss-start.js?v=6"></script>
 <script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };

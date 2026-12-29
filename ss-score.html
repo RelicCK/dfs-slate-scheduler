@@ -264,14 +264,15 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/soccer.js?v=1"></script>
+<script src="js/slate-names.js?v=1"></script>
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=40"></script>
 <script src="js/ss-score-core.js?v=21"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/ss-start.js?v=6"></script>
-<script src="js/ledger.js?v=38"></script>
+<script src="js/ledger.js?v=39"></script>
 <script src="js/settings-sync.js?v=3"></script>
-<script src="js/rooting.js?v=3"></script>
+<script src="js/rooting.js?v=4"></script>
 <script src="js/pool-folder.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore, SS = window.SsScoreCore;
@@ -357,9 +358,10 @@ const slateIds = t => { try{ const r = SSStart.readIds(t); return r ? [...new Se
 const sameSlate = (a, b) => { if(!a.length || !b.length) return false; const s = new Set(a), hit = b.filter(x=>s.has(x)).length; return hit >= 0.8*Math.min(a.length, b.length); };
 function slateInfo(x){ // what to call a slate: matchup or games from its entries file, else the pool's file name
   if(x.ent && x.infoFor!==x.ent.text){ x.infoFor = x.ent.text; x.info = null;
-    try{ const e = PC.parseEntries(x.ent.text), m = Ledger.slateMeta({site: e.site||'', entText: x.ent.text, entName: x.ent.name}); if((m.games||[]).length) x.info = {site: e.site||'', label: m.label, games: m.games}; }catch(e){} }
+    try{ const e = PC.parseEntries(x.ent.text), m = Ledger.slateMeta({site: e.site||'', entText: x.ent.text, entName: x.ent.name}); if((m.games||[]).length){ x.info = {site: e.site||'', label: m.label, games: m.games}; x.recFor = {site: e.site||'', games: m.games, contests: Ledger.contestsFrom(e)}; } }catch(e){} }
   let sport = ''; try{ sport = SSStart.sportHint(x.pool ? x.pool.name : '') || SSStart.sportHint(x.ent ? x.ent.name : ''); }catch(e){}
-  return x.ent && x.info ? {...x.info, sport} : {site: '', sport: '', games: [], label: x.pool ? x.pool.name.replace(/\.csv$/i,'') : ''}; }
+  const named = x.ent && x.info && x.recFor && SlateNames.ofLedger({...x.recFor, sport, files: x.pool ? {sv_pool: {name: x.pool.name}} : {}});
+  return x.ent && x.info ? {...x.info, sport, name: named||''} : {site: '', sport: '', games: [], label: x.pool ? x.pool.name.replace(/\.csv$/i,'') : ''}; }
 function stashUi(){ if(F.pool) F.ui = {cap: $('oCap').value, games: $('oGames').value, set: SET, manual: SET_MANUAL}; }
 function openSlate(x){ // put a slate on screen
   stashUi(); F = x; stopLook(); const u = x.ui || {};
@@ -429,7 +431,7 @@ function showFiles(){
   const has = !!F.pool;
   $('chips').hidden = !SLATES.length;
   $('chips').innerHTML = SLATES.map((x, i)=>{ const m = slateInfo(x), st = x.done && (x!==F || isDone()) ? `<span class="st good">✓ ${x.wr ? 'in folder' : 'downloaded'}</span>` : `<span class="st">${x===F ? 'showing' : 'tap to open'}</span>`;
-    return `<div class="chipS${x===F ? ' on' : ''}"><button type="button" class="go" data-s="${i}"${x===F ? ' aria-current="true"' : ''}>${m.site ? `<span class="lgsite ${m.site}">${m.site}</span> ` : ''}${esc([m.sport, m.label].filter(Boolean).join(' '))}${st}</button><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(m.label)}">✕</button></div>`; }).join('');
+    return `<div class="chipS${x===F ? ' on' : ''}"><button type="button" class="go" data-s="${i}"${x===F ? ' aria-current="true"' : ''}>${m.site ? `<span class="lgsite ${m.site}">${m.site}</span> ` : ''}${esc([m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '))}${st}</button><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(m.label)}">✕</button></div>`; }).join('');
   $('drop').classList.toggle('mini', has);
   $('drop').textContent = has ? '+ Add more pools or files' : 'Tap to choose your Sim Savant pools, or drop them here. You can pick several slates at once. Entries files you added on Slate Locks are found by themselves.';
   $('files').hidden = !has && !F.ent;
@@ -881,7 +883,7 @@ function paintAll(){
   else if(st==='on') h = `<span class="good">● Watching ${fo}</span> <span class="muted small">Keep this page open. Export pools there; upload files appear in ${esc(PoolFolder.folder())} › ${PoolFolder.OUT}.</span> ${act('choose', 'Change')}${stop}`;
   if(st!=='none' && PoolFolder.error()) h += `<div class="warn">${esc(PoolFolder.error())}</div>`;
   if(L.length && many()){
-    const rows = L.map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x); return {x, t, c, n: [m.site, m.sport, m.label].filter(Boolean).join(' ')}; }).sort((a, b)=>(b.c==='warn')-(a.c==='warn') || lockedNow(a.x)-lockedNow(b.x) || (a.x.lock||9e15)-(b.x.lock||9e15));
+    const rows = L.map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x); return {x, t, c, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' ')}; }).sort((a, b)=>(b.c==='warn')-(a.c==='warn') || lockedNow(a.x)-lockedNow(b.x) || (a.x.lock||9e15)-(b.x.lock||9e15));
     const good = rows.filter(r=>/^(✓|ready)/.test(r.t)).length, live = rows.filter(r=>!lockedNow(r.x)).length;
     h += `<details class="fold" id="pfD" style="margin-top:8px"${PF_OPEN ? ' open' : ''}><summary><b>${good} of ${live} upload file${live===1 ? '' : 's'} ready</b></summary><ul>${rows.map(r=>`<li><button type="button" data-s="${SLATES.indexOf(r.x)}">${esc(r.n)}</button><span class="${r.c}">${esc(r.t)}</span></li>`).join('')}</ul></details>`;
   }

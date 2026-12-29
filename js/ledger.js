@@ -1182,7 +1182,7 @@ function toolsRow(due){
   const n = nextResult(due, Date.now(), LS.get('ledgerRestart', 0)), x = n.next;
   const get = x ? `<a class="lgnext" href="${x.url}" target="_blank" rel="noopener" data-fdopen="${esc(x.key)}|${esc(x.c.id)}">Get next</a>`
     : n.total ? `<button class="lgnext" id="lgAgain">Start over</button>` : '';
-  const line = x ? `<b>${esc(x.rec.site)} ${esc(x.rec.label)}</b> · ${esc(x.c.name || 'Contest '+x.c.id)}` : 'You opened every contest here.';
+  const line = x ? `<b>${esc(x.rec.site)} ${esc(titleOf(x.rec))}</b> · ${esc(x.c.name || 'Contest '+x.c.id)}` : 'You opened every contest here.';
   const sub = x ? `${n.left} left to get${x.rec.site==='FD' ? ' · opens on FanDuel, download the results there' : ''}` : `${n.total} still waiting for ${n.total===1 ? 'its file' : 'their files'}`;
   return `<div class="lgtools">${n.total ? `<div class="lgget">${get}<div class="lgwhat"><div>${line}</div><div class="muted tiny">${sub}</div></div></div>` : ''}
     <div class="lgfold"><button class="sm" id="lgMany">Add all files</button> <span class="muted tiny">Pick every results file at once. Each one finds its contest.</span></div>
@@ -1234,7 +1234,9 @@ function filesRow(key, r, standings){
     <div class="tiny ${svEndWanted(r) ? 'warn' : 'muted'}" style="margin-top:2px">${esc(savantPoolHint(r))}.</div>
     <div class="tiny muted" style="margin-top:2px">Tap a ✓ file to replace it, ↓ to download.${standings && Object.values(r.contests||{}).length ? ` <a href="#" data-add="${esc(key)}|">+ contest standings</a>` : ''}</div>`;
 }
-const slateTitle = r => `${esc(dayLabel(r.date))} · ${esc(r.site)}${r.sport?' '+esc(r.sport):''} · <b>${esc(r.label)}</b>`;
+// "After Hours · 3 games from 10:00 PM": the site's name for the slate in front of its label (js/slate-names.js)
+const titleOf = r => root.SlateNames ? root.SlateNames.withName(root.SlateNames.ofLedger(r), r.label) : r.label;
+const slateTitle = r => `${esc(dayLabel(r.date))} · ${esc(r.site)}${r.sport?' '+esc(r.sport):''} · <b>${esc(titleOf(r))}</b>`;
 function paint(){
   markDue();
   if(!box || !box.isConnected) return;
@@ -1350,7 +1352,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, addResults, nextResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, unfinished, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {titleOf, passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, addResults, nextResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, unfinished, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, lastDay, laterGames, fillLater, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load, repair: L=>repair(norm0(L)), FIXES};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

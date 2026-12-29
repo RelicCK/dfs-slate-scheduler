@@ -18,6 +18,7 @@
 (function(root){
 'use strict';
 const isNode = typeof module!=='undefined' && module.exports;
+const SN = isNode ? require('./slate-names.js') : root.SlateNames;
 const DC = isNode ? require('./dupe-core.js') : root.DupeCore;
 const RAKE = 13, SUM_V = 2; // bump SUM_V when summarize() changes so cached results are redone
 
@@ -87,7 +88,7 @@ function realWinnings(text){
 /* The ledger as rows. sums: {sumKey -> summarize() result}. extras: include contests you didn't enter. */
 function slateRows(L, sums, extras){
   sums = sums || {};
-  const out = [];
+  const out = []; let locks = {}; try{ locks = JSON.parse(root.localStorage.getItem('slates')||'{}') || {}; }catch(e){}
   for(const [key, r] of Object.entries((L && L.slates) || {})){
     const contests = [];
     for(const c of Object.values(r.contests||{})){
@@ -101,7 +102,7 @@ function slateRows(L, sums, extras){
     if(!contests.length) continue;
     contests.sort((a,b)=>b.cost-a.cost || b.fee-a.fee || String(a.name).localeCompare(String(b.name)));
     const mine = contests.filter(c=>!c.extra);
-    const row = {key, date: r.date || '', site: r.site || '', sport: r.sport || '', format: formatOf(r), label: r.label || 'slate', games: r.games || [], contests,
+    const row = {key, date: r.date || '', site: r.site || '', sport: r.sport || '', format: formatOf(r), label: r.label || 'slate', name: SN.ofLedger(r, locks), games: r.games || [], contests,
       nContests: mine.length, entries: mine.reduce((s,c)=>s+c.n, 0), fees: mine.reduce((s,c)=>s+c.cost, 0)};
     Object.assign(row, totals(mine));
     out.push(row);
@@ -148,7 +149,7 @@ function filterRows(rows, f){
   f = f || {}; const q = String(f.q||'').trim().toLowerCase();
   return rows.filter(r=>(!f.site || r.site===f.site) && (!f.sport || r.sport===f.sport) && (!f.format || r.format===f.format)
     && (!f.from || r.date>=f.from) && (!f.to || r.date<=f.to)
-    && (!q || (r.label+' '+r.games.join(' ')+' '+r.contests.map(c=>c.name).join(' ')).toLowerCase().includes(q)));
+    && (!q || ((r.name||'')+' '+r.label+' '+r.games.join(' ')+' '+r.contests.map(c=>c.name).join(' ')).toLowerCase().includes(q)));
 }
 
 const api = {money, summarize, payPlaces, applyPrizes, realWinnings, slateRows, totals, addUp, byDay, bankDays, filterRows, sumKey, formatOf, SUM_V, RAKE};
