@@ -122,6 +122,9 @@ t('no saved file for another slate', P.matchSavedEntries(pool2, [{name:'other.cs
 { t('sport from Sim Savant file name', P.detectSport('nba-dk-min-sac-2026-11-29.csv')==='NBA' && P.detectSport('nhl-fd-bos-nyr.csv')==='NHL' && P.detectSport('nfl-dk-car-tb-2026-11-30 (3).csv')==='NFL');
   const hp = P.parsePool(csv([['C','C','W','W','W','D','D','G','UTIL','Proj','Top 1%','Top 0.1%'],
     ['1','2','3','4','5','6','7','8','9','30','2%','0.2%'], ['1','2','3','4','5','6','7','8','10','30','1.9%','0.2%'], ['1','2','3','4','5','6','7','11','12','30','1.8%','0.2%']]));
+  { const fb = {slots:['QB','RB','RB','WR','WR','WR','FLEX','S-FLEX']}; // Sim Savant's college files say ncaaf / ncaab
+    t('college pools are CFB / CBB, not NFL / NBA', P.detectSport('ncaaf-dk-main-2026-12-23 (2).csv', fb)==='CFB' && P.detectSport('ncaaf-fd-ind-byu.csv', fb, {entries:[{contest:'Free Play'}]})==='CFB' && P.detectSport('pool.csv', fb, {entries:[{contest:'NCAAF $5K'}]})==='CFB'
+      && P.detectSport('ncaab-dk-main.csv', {slots:['G','F','C']})==='CBB' && P.detectSport('nfl-dk-main.csv', fb)==='NFL'); }
   t('sport from contest names, then roster slots', P.detectSport('pool.csv', hp, {entries:[{contest:'NHL $5K Slapshot'}]})==='NHL' && P.detectSport('pool.csv', hp, null)==='NHL'
     && P.detectSport('', {slots:['PG','SG','SF','PF','C','G','F','UTIL']}, null)==='NBA' && P.detectSport('', {slots:['CPT','FLEX']}, null)==='');
   const r = P.pick(hp, null, {n:3, quality:0});

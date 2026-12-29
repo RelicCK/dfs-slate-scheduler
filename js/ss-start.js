@@ -59,6 +59,7 @@ function readIds(text){
 function sportHint(name){
   const up = String(name||'').toUpperCase();
   for(const s of SPORTS) if(new RegExp('(^|[^A-Z])'+s+'([^A-Z]|$)').test(up)) return s==='GOLF' ? 'PGA' : s;
+  const c = /(^|[^A-Z])NCAA(F|FB|B|M|MB)([^A-Z]|$)/.exec(up); if(c) return c[2][0]==='F' ? 'CFB' : 'CBB'; // Sim Savant's college file names
   return up.split(/[^A-Z0-9]+/).some(x=>x && SOC.norm(x)===SOC.SPORT) ? SOC.SPORT : '';
 }
 

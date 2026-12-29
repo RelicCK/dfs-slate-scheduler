@@ -1505,11 +1505,11 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
 })();
 </script>
 <script src="js/dupe-core.js?v=26"></script>
-<script src="js/picker-core.js?v=40"></script>
+<script src="js/picker-core.js?v=41"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=39"></script>
 <script src="js/entry-sync.js?v=4"></script>
-<script src="js/ss-start.js?v=6"></script>
+<script src="js/ss-start.js?v=7"></script>
 <script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };
   SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3);
   SSStart.syncedEntries(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) SSStart.syncedEntries(); }); }</script>
