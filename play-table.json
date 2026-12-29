@@ -1,9 +1,9 @@
 {
   "updated": "2026-12-29",
   "from": "All-sports showdown (226 slates), NFL showdown (90), NHL showdown (9), NHL classic (33), NBA showdown (119) and NBA classic (75), Dec 29; all-sports classic (124) and NFL classic (18), Dec 28",
-  "change": "Rechecked Dec 29 (all showdown, NBA and NHL classic), no rows changed",
+  "change": "Dec 29: NFL showdown now also skips contests with 50,000 to 100,000 entries",
   "rows": [
-    {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "skip": "Single entry", "sizes": [
+    {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "skip": "Single entry, 50\u2060–\u2060100k", "sizes": [
       {"size": "Less than 5,000", "entries": "10"},
       {"size": "Greater than 5,000", "entries": "50"}]},
     {"id": "nba-sd", "level": "normal", "slate": "NBA showdown", "skip": "Greater than 5,000", "sizes": [
