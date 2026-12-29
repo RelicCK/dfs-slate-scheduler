@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Slate Lock Schedule</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65}}
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#667085;--line:#e3e6eb;--accent:#2f6fed;--dk:#53a318;--fd:#1493ff;--warn:#c4320a;--soft:#eef3ff;--done:#0f8a5f;--ondone:#fff;--onacc:#fff;--pool:#aab2bf;--need:#f5a524;--needink:#8a5200;--fail:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--muted:#98a2b3;--line:#2a2f38;--accent:#6f9bff;--soft:#1d2433;--warn:#ff8a65;--done:#3ecf8e;--ondone:#06281a;--onacc:#0b1220;--pool:#59616f;--needink:#f5a524}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:860px;margin:0 auto;padding:16px}
@@ -47,14 +47,11 @@ th{font-size:12px;color:var(--muted);font-weight:600;border-top:none}
 td.t{white-space:nowrap;font-variant-numeric:tabular-nums;width:1%}
 .past{opacity:.45}
 .next td{background:var(--soft)}
-table.sched tr.next td:first-child{border-radius:6px 0 0 6px}table.sched tr.next td:last-child{border-radius:0 6px 6px 0}
-table.sched tr.next td,table.sched tr.next+tr td{border-top-color:transparent}
 .tag{font-size:12px;font-weight:600}
 .tag.first{color:var(--warn)}
 .warn{color:var(--warn)}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 #log{white-space:pre-wrap;font-size:13px;color:var(--muted);margin-top:8px}
-.slate-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:none;border-radius:0;padding:5px 10px;font-size:13px}
 .seg button.on{background:var(--accent);color:#fff}
@@ -84,10 +81,10 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .gtick.first{background:var(--warn)}
 .gtick.past{opacity:.4}
 .gnow{position:absolute;top:0;bottom:0;width:2px;background:var(--warn);z-index:2}
-.grow:first-child .gnow::before{content:'now';position:absolute;top:-2px;left:4px;font-size:10px;color:var(--warn)}
 .dfin{margin:6px 0 0}.dfin button{padding:3px 10px;font-size:12px;color:var(--muted)}
 .legend{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.slate-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
 .x{border:none;background:none;color:var(--muted);padding:4px 6px;line-height:0;border-radius:6px;opacity:.7}
 .x:hover{opacity:1;background:var(--soft)}
 /* wide screens: use the width, two columns, one-line day-view rows */
@@ -95,8 +92,6 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
   main{max-width:none;padding:14px 24px}
   .layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(460px,2fr);gap:16px;align-items:start}
   #timelineCard{position:sticky;top:var(--hdrh,96px);max-height:calc(100vh - 24px);overflow:auto;margin:0}
-  #slates{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
-  #slates .card{margin:0}
   #settings{max-width:900px}
   .grow,.gaxrow{display:grid;grid-template-columns:330px minmax(0,1fr);align-items:center;gap:10px}
   .grow{padding:2px 0}
@@ -106,23 +101,8 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
   .gtick{top:2px;width:18px;height:18px;margin-left:-9px}
   .gbar{top:5px}
 }
-.slate{padding:12px 14px}
-.slate.soon{border-color:color-mix(in srgb,var(--warn) 40%,var(--line));box-shadow:inset 3px 0 0 var(--warn)}
-.slate.done{opacity:.6}
-.slate .slate-h{flex-wrap:nowrap;align-items:flex-start}
-.sh-title{line-height:1.6;flex:1;min-width:0}
-.actbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;font-size:14px}
 .act{font-weight:700}
 .act.first{color:var(--warn)}
-.cd{font-weight:600;background:var(--soft);border-radius:6px;padding:1px 6px;font-variant-numeric:tabular-nums}
-.soon .cd{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
-table.sched{table-layout:fixed;margin-top:6px}
-table.sched col.c1{width:112px}
-table.sched col.c3{width:84px}
-table.sched td{padding:5px 4px}
-table.sched td:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#slates details{margin-top:6px}
-table.sched col.c4{width:58px}
 button.chk{width:24px;height:24px;padding:0;border-radius:6px;font-size:14px;line-height:1;border:1.5px solid color-mix(in srgb,var(--muted) 70%,transparent);background:transparent;color:#fff;vertical-align:middle;display:inline-flex;align-items:center;justify-content:center;flex:none}
 button.chk.on{background:var(--dk);border-color:var(--dk)}
 button.chk.wide{width:auto;height:auto;padding:2px 8px;font-size:12px;color:var(--ink)}
@@ -142,8 +122,6 @@ button.nbtn.has{opacity:1;color:var(--accent);background:color-mix(in srgb,var(-
 td.cbtn{text-align:right;vertical-align:middle;padding-right:2px!important}
 td.kind{font-size:11.5px;font-weight:600;color:var(--muted);text-align:right;padding-right:10px!important;vertical-align:middle;white-space:nowrap}
 td.kind.first{color:var(--warn)}
-table.sched td{vertical-align:middle}
-table.sched tr.past td{font-size:13px}
 .nline svg{width:11px;height:11px;flex:none;color:var(--accent)}
 .nline{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:500;color:var(--ink);opacity:.85;white-space:nowrap;overflow:hidden;cursor:pointer;margin-top:2px}
 .nline span{overflow:hidden;text-overflow:ellipsis}
@@ -160,18 +138,13 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 .glabel .gl2{font-size:11.5px;padding-left:2px}
 .sname{color:var(--ink);font-weight:600}
 #noteDlg,#dlDlg{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card);color:var(--ink);width:min(440px,calc(100vw - 32px));box-shadow:0 10px 40px rgba(0,0,0,.25)}
-.sh-r{display:flex;align-items:center;gap:4px;flex:none}
 .dlb{flex:none;width:24px;height:24px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--accent);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;text-decoration:none}
-.pkb{flex:none;border-radius:6px;border:1px solid var(--accent);color:var(--accent);font-size:13px;font-weight:600;line-height:22px;padding:0 8px;text-decoration:none}
-.pkb:hover{background:var(--soft)}
 .dlb:hover{background:var(--soft)}
 .dlb.busy{opacity:.5;pointer-events:none}
 .money{flex:none;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dk);background:color-mix(in srgb,var(--dk) 14%,transparent);border-radius:6px;padding:1px 7px;white-space:nowrap}
 #noteDlg::backdrop,#dlDlg::backdrop{background:rgba(0,0,0,.35)}
 #dlDlg a{color:var(--accent)}
 #noteDlg .row,#dlDlg .row{display:flex;justify-content:flex-end;gap:8px}
-.actr{display:flex;align-items:center;gap:10px}
-.actr .ctl{margin-right:2px}
 .okdone{color:var(--dk);font-weight:700}
 /* Play table */
 #playTable{padding:10px 14px}
@@ -204,7 +177,6 @@ tr.isneed td:nth-child(2), .tle.isneed .muted, .tle.isneed .sname{color:#f5a524;
 .act.need::before{content:'!';display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:#f5a524;color:#000;font-size:11px;font-weight:800;margin-right:5px;vertical-align:1px}
 button.gtick{padding:0;cursor:pointer;color:#fff;font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;z-index:3}
 button.gtick:hover{transform:scale(1.15)}
-@media (max-width:480px){table.sched col.c1{width:92px}table.sched col.c3{width:76px}}
 /* wide screens: left panel fills the window height; compact cards fill the right */
 @media (min-width:1000px){
   .hdr{margin:-14px -24px 12px;padding:12px 24px 8px}
@@ -219,18 +191,7 @@ button.gtick:hover{transform:scale(1.15)}
   .gbody .gnote{top:calc(50% - 21px)}
   .gbody .gbar{top:calc(50% - 8px)}
   .gbody .gtime{top:calc(50% + 6px)}
-  #slates{grid-template-columns:minmax(0,1fr);gap:8px}
-  .slate{padding:7px 11px;font-size:13.5px}
-  #slates{container-type:inline-size}
-  .slate .sh-title{line-height:1.4}
-  .slate .pill{font-size:11px;padding:1px 6px}
-  .slate .x{padding:0 4px}
-  .actbar{margin-top:3px;font-size:13px}
-  table.sched{margin-top:3px}
-  table.sched td{padding:2px 4px}
-  table.sched col.c1{width:96px}
   button.chk,button.nbtn{width:22px;height:22px;font-size:12px}
-  #slates details{margin-top:2px;font-size:12px}
 }
 /* wide screens: little above the day view, so the whole day fits the window */
 @media (min-width:1000px){
@@ -271,7 +232,6 @@ button.gtick:hover{transform:scale(1.15)}
   .tight .gl1{flex:none}
   .tight .gl2{min-width:0}
   .tight .gl1 .pill{padding:0 6px;font-size:11px}
-  .tight .pkb{line-height:19px}
   .tight .dlb{height:21px}
   .tight .gtick{width:15px;height:15px;margin-left:-7.5px;font-size:9px}
   .tight .gbody .gtick{top:calc(50% - 12.5px)}
@@ -290,14 +250,69 @@ button.gtick:hover{transform:scale(1.15)}
   .hdr .top>.row{order:4}
   .hdr #appVersionTip{order:5;flex:1 0 100%}
 }
-/* when the card column is wide enough, title and next action share one line */
-@container (min-width:720px){
-  .slate{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:14px;align-items:center}
-  .slate .slate-h{display:contents}
-  .slate .sh-title{grid-column:1;white-space:nowrap}
-  .slate .actbar{grid-column:2;margin:0}
-  .slate .sh-r{grid-column:3;grid-row:1}
-  .slate table.sched, .slate details{grid-column:1 / -1}
+/* where a slate stands: one color per status, in the graph, the to-do list and the progress line. Green only means done. */
+.b-pool,.b-locked{background:var(--pool)}.b-file,.b-sent{background:var(--accent)}.b-up{background:var(--done)}.b-need{background:var(--need)}
+.s-pool,.s-locked{color:var(--muted)}.s-file,.s-sent{color:var(--accent)}.s-up{color:var(--done)}.needtag{color:var(--needink)}
+button.primary,.seg button.on,.lkf button.on{color:var(--onacc)}
+button.chk.on{background:var(--done);border-color:var(--done);color:var(--ondone)}.gtick.tdone{background:var(--done)!important;color:var(--ondone)}
+.money{color:var(--ink);background:none;font-weight:500;font-size:13px;padding:0}
+.act{flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:112px;height:28px;padding:0;border:1px solid transparent;border-radius:7px;background:none;font-size:12.5px;font-weight:700;white-space:nowrap;text-decoration:none}
+.a-pool{border-color:color-mix(in srgb,var(--muted) 55%,transparent);color:var(--ink)}.a-file{background:var(--accent);color:var(--onacc)}.a-sent{border-color:var(--done);color:var(--done)}.a-up{color:var(--done)}.a-need{background:var(--need);color:#1a1200}
+a.act:hover,button.act:hover{filter:brightness(1.12)}
+.pf{display:none;background:var(--fail);color:#fff;border-radius:6px;padding:0 7px;font-weight:600}#prog{min-width:0}#timelineCard[hidden]{display:none!important}
+.pl{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 14px;font-size:14px;font-variant-numeric:tabular-nums}.pl strong{font-size:17px}.pl .needtag{font-size:14px}.pl .pn{margin-left:auto}.nx{color:var(--warn)}
+.pbar{display:flex;gap:2px;height:8px;margin-top:5px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--pool) 55%,var(--bg))}
+#failbar{background:var(--fail);color:#fff;border-radius:8px;padding:7px 12px;font-size:14px}#failbar[hidden]{display:none}
+#failbar div{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}#failbar div+div{margin-top:6px}#failbar span{flex:1 1 220px}#failbar button{background:none;border-color:#fff;color:#fff;font-weight:600;padding:4px 12px}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;max-width:min(640px,calc(100vw - 24px));padding:9px 14px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.3);overflow-wrap:anywhere}#toast button{margin-left:12px;background:none;border:0;padding:4px;color:inherit;font-weight:700;text-decoration:underline}
+/* to-do list */
+#slates{display:flex;flex-direction:column;gap:8px}
+.grp{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}.grp.next{border-color:var(--warn)}.grp.fin .gt{color:var(--done)}.grp.idle{opacity:.75}
+.gh{display:flex;align-items:center;gap:2px 10px;width:100%;border:0;border-radius:0;background:none;padding:8px 14px;text-align:left;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.gh>*{flex:none}.gh .car{color:var(--muted)}.gt{font-size:17px}.gm{flex:0 1 auto!important;min-width:0;overflow:hidden;text-overflow:ellipsis}.segs{margin-left:auto;display:flex;gap:3px}.segs i{width:12px;height:6px;border-radius:3px}.gn{min-width:74px;text-align:right}.ga{min-width:92px;text-align:right}.ga:empty{min-width:0}
+.tr{border-top:1px solid var(--line);scroll-margin:calc(var(--hdrh,90px) + 46px) 0 14px}.tr.on{background:color-mix(in srgb,var(--accent) 9%,var(--card))}
+.trow{display:flex;align-items:center;gap:10px;padding:6px 14px}.late .trow{padding:4px 14px}.trow .act{width:124px}
+.tx{flex:1;min-width:0;border:0;background:none;padding:0;border-radius:4px;text-align:left;font-size:14px;line-height:1.35}.late .tx{font-size:13px}
+.t1,.t2{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t2{font-size:12.5px}.t2 b{font-weight:600}.tx .nline{font-size:12.5px;margin:0;color:var(--accent);opacity:1}
+.tx .pill,.gtxt .pill{font-size:11px;padding:1px 6px}
+.det{display:flex;flex-direction:column;gap:5px;padding:2px 14px 10px}.dl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13.5px}.dt{min-width:66px;font-variant-numeric:tabular-nums}.dl .tag{min-width:84px;color:var(--muted)}.dl .tag.first{color:var(--warn)}.dl .tag.needtag{color:var(--needink)}.dg{flex:2 1 140px;min-width:0}
+.nin{flex:1 1 150px;min-width:0;height:28px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:13px;resize:none}.nin.big{height:62px}
+.dacts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding-top:3px;font-size:13px}.dacts a,.lnk{color:var(--accent);font-weight:600;font-size:13px;text-decoration:none}.lnk,.lnk.dlb{display:inline-flex;width:auto;height:auto;gap:4px;align-items:center;border:0;background:none;padding:2px 0}.lnk.warn{color:var(--warn);margin-left:auto}.lnk:hover,.dacts a:hover{text-decoration:underline}
+.tset{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 14px 8px;font-size:13.5px}.det .tset{padding:0}.tset input{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+/* graph */
+button.gtxt{border:0;background:none;padding:0 0 0 2px;border-radius:4px;text-align:left;font-size:inherit}.sname{font-weight:700}.grow.sel{background:color-mix(in srgb,var(--accent) 10%,var(--card))}.legend u{display:inline-block;width:16px;height:6px;border-radius:3px;margin-right:5px;vertical-align:2px}.gtick.tneed{background:var(--need)!important}
+.gtime{font-variant-numeric:tabular-nums}.gbar{opacity:.75}
+@media (min-width:1000px){
+  .ponly{display:none}
+  .hdr .statusline{display:none}
+  .grow,.gaxrow,.tight .grow,.tight .gaxrow{grid-template-columns:minmax(0,412px) minmax(0,1fr);gap:22px}
+  .layout{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+  .glabel{font-size:13.5px;padding:0 6px}.gbody .glabel.glow{margin-left:0;padding-left:6px}.gtime{font-size:11px}
+  .snug .act{height:25px}.tight .act{height:21px;font-size:12px}.tight .gtime{font-size:10px}.tight .gtxt{overflow:hidden}
+  #dayview{padding-right:4px}
+  .lkh .lkt{font-size:16px}
+  .tight .gl1{flex:0 1 auto;min-width:0}.tight .gl2{flex:1 100 0}
+}
+@media (min-width:1000px) and (max-width:1549px){.grow,.gaxrow,.tight .grow,.tight .gaxrow{grid-template-columns:minmax(0,350px) minmax(0,1fr)}  .tight .gl2{display:none}.segs i{width:8px}.act,.glabel .act{width:104px}}
+@media (min-width:1200px){.hdr #prog{order:3;display:contents}.hdr #pbox{order:3;flex:1 1 0;min-width:420px}.hdr #pbox[hidden]{display:block;visibility:hidden}.hdr #failbar{order:6;flex:1 0 100%;margin-top:6px}.hdr #pbox{padding:0 6px}}
+@media (min-width:1200px) and (max-width:1699px){.hdr #pbox{order:5;flex-basis:100%;margin-top:6px}.hdr .top>.row{margin-left:auto}}
+@media (max-width:1199px){.hdr #prog{margin-top:8px}#failbar{margin-bottom:6px}}
+/* phone and tablet: To do, Day view and List are three views of one column; only the progress line stays pinned */
+@media (max-width:999px){
+  .hdr{display:contents}.hdr .top{margin-bottom:8px}
+  .pf{display:inline}
+  .hdr #prog{position:sticky;top:calc(-1*var(--failh,0px));z-index:20;margin:0 -16px 10px;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+  .pl .pn{margin-left:0;flex-basis:100%}.pbar{margin-top:6px}
+  .layout{display:flex;flex-direction:column}#extras{display:contents}#ssStarts{order:1}#slates{order:2}#playTable{order:3;margin-top:12px}
+  .lkh .lkt{display:none}.lkh{flex-wrap:wrap}.lkh .seg{order:1;flex:1 0 100%}.lkh .lkf{order:2;margin-top:8px;gap:6px 12px}.seg button{flex:1;min-height:42px;font-size:15px;font-weight:600}.lkf button{min-height:36px;padding:4px 12px;font-size:14px}
+  body.todo #timeline,body.todo #dayview,body.todo #lockNone{display:none}body.todo #timelineCard{border:0;background:none;padding:0}
+  body:not(.todo) #slates,body:not(.todo) #extras>*{display:none}
+  .act,.trow .act{width:118px;height:44px;font-size:14px}.trow{padding:8px 12px}.late .trow{padding:6px 12px}.trow .money{display:none}.tx{font-size:15px;min-height:44px}.t1{white-space:normal}
+  .gh{flex-wrap:wrap;padding:11px 12px}.gm{order:9}.gh .needtag{order:10}.ga{order:11;margin-left:auto}.gm,.ga{margin-top:1px}.segs i{width:9px}
+  .det{padding:4px 12px 12px}.nin{font-size:16px;height:36px}.dl .chk{width:36px;height:36px}.dacts a,.lnk{min-height:36px;display:inline-flex;align-items:center;font-size:14px}.tset{padding:0 12px 10px}.tset input{font-size:16px}
+  .gaxrow{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}.gaxis,.grow .gtrack{margin-left:150px;margin-right:16px}.gaxis{margin-top:4px}
+  .grow{padding:3px 0;min-height:42px}.grow .glabel{position:absolute;left:0;top:0;bottom:0;width:142px;margin:0;padding:0 2px;font-size:12.5px}.grow .glabel.glow{margin-left:0;padding-left:2px}.grow .glabel .money,.grow .glabel .act{display:none}.gtxt{overflow:hidden}.gtxt .gl1 b{display:block;overflow:hidden;text-overflow:ellipsis}.gtxt .gl1:has(b)~.gl2{display:none}#failbar div{display:block}#failbar span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#failbar button{margin-top:5px}.gtxt .gl2{font-size:11.5px}
+  .gtime{font-size:11px}
 }
 /* Bankroll tab pulses until yesterday's balances are entered */
 .apptabs a.due{position:relative;animation:duePulse 1.4s ease-in-out infinite}
@@ -321,10 +336,11 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     </div>
   </div>
   <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
-  <div class="small muted statusline"><span id="syncStatus">Sync: enter your ntfy topic in settings.</span> <span id="relayStatus"></span> <span id="lastLog"></span></div>
+  <div id="prog"><div id="failbar" role="alert" hidden></div><div id="pbox" hidden></div></div>
   </header>
 
   <div class="card" id="settings" hidden>
+    <div class="small muted statusline"><span id="syncStatus">Sync: enter your ntfy topic in settings.</span> <span id="relayStatus"></span></div>
     <div class="row">
       <label>ntfy topic <input type="text" id="topic" placeholder="your-secret-topic" size="18"></label>
     </div>
@@ -355,9 +371,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div class="card" id="playTable" hidden></div>
   </div>
   <div class="card" id="timelineCard" hidden>
-    <div class="slate-h lkh"><div class="lkt"><strong>Upcoming locks</strong> <span class="muted small" id="countdown"></span></div>
+    <div class="slate-h lkh"><strong class="lkt">Upcoming locks</strong>
       <div class="lkf" id="lockFilter" hidden></div>
-      <div class="seg"><button id="vList" class="on">List</button><button id="vDay">Day view</button></div></div>
+      <div class="seg" role="group" aria-label="View"><button data-view="todo" class="ponly">To do</button><button data-view="day">Day view</button><button data-view="list">List</button></div></div>
     <table id="timeline"></table>
     <p class="muted small" id="lockNone" hidden>No slates match these filters.</p>
     <div id="dayview" hidden></div>
@@ -367,6 +383,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   </div>
 </main>
 
+<div id="toast" role="status" hidden></div>
+
 <dialog id="dlDlg"><div id="dlMsg"></div><div class="row"><button id="dlAdd" class="primary">Add entries file</button><button id="dlClose">Close</button></div></dialog>
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
@@ -375,6 +393,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>
+<script src="js/pool-folder.js?v=1"></script>
+<script src="js/slate-status.js?v=1"></script>
 <script>
 const TZ = 'America/New_York';
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
@@ -728,7 +748,7 @@ const markTitle = (s,t) => { const st=markState(s,t), late=kindAt(s,t)!='first';
 const doneBtn = (s,t) => { const st=markState(s,t);
   return `<button class="chk ${st==2?'on':st==1?'need':''}" data-key="${encodeURIComponent(s.key)}" data-t="${t}" title="${markTitle(s,t)}">${st==2?'✓':st==1?'!':''}</button>`; };
 document.addEventListener('click', ev=>{
-  const b = ev.target.closest('button.chk, button.gtick'); if(!b) return;
+  const b = ev.target.closest('button.chk, button.gtick, button.mk'); if(!b) return;
   if(lpFired && b.matches('.gtick')){ lpFired=false; return; }
   const s = slates[decodeURIComponent(b.dataset.key)]; if(!s) return;
   s.done ||= {}; const t = b.dataset.t, st = markState(s,t);
@@ -803,9 +823,6 @@ document.addEventListener('contextmenu', e=>{ const b = e.target.closest('button
 // ---------- download entries: the file you added for the slate, DK and FD alike (never from the site) ----------
 const DL_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10"/></svg>';
 const DL_TITLE = 'Download the entries file you added for this slate';
-const dlBtn = s => `<button class="dlb" data-dl="${encodeURIComponent(s.key)}" title="${DL_TITLE}" aria-label="Download entries">${DL_SVG}</button>`;
-// opens the Savant Score Picker on this slate; gone once every game has started
-const pickBtn = s => slateEvents(s).some(e=>e.t>Date.now()) ? `<a class="pkb" href="ss-score.html?for=${encodeURIComponent(s.key)}" title="Pick lineups from a Sim Savant pool">Pick</a>` : '';
 // the entries file that made this slate (newest first): on this device, or in the given list
 function savedEntries(s, files){
   for(const f of files || LS.get('entryFiles', [])){
@@ -854,11 +871,9 @@ document.addEventListener('click', async ev=>{
   }catch(e){ log(`Couldn't download the entries file: ${e.message}`); }
   finally{ b.classList.remove('busy'); }
 }, true);
-// soccer: when the starting lineups come out, until the first lock
-const xiLine = s => { const t = Soccer.lineupsAt(s), now = Date.now(), lock = Math.min(...s.games.map(g=>g.ms).filter(Boolean));
-  return !t || now >= lock || s.games.some(g=>g.started) ? '' : `<div class="small muted">Starting lineups ${now < t ? 'usually out' : 'should be out since'} around ${etDateKey(t)==todayKey() ? '' : new Date(t).toLocaleDateString('en-US',{timeZone:TZ,weekday:'short'})+' '}${fmtTime(t)}</div>`; };
 function render(){
   if(noteEditing) return; // don't redraw under someone typing a note
+  if(document.activeElement?.closest('#slates input')) return; // or a start time
   // remember each day's money in play for the Bankroll tab (today and later; past days keep their last value)
   { const ip = LS.get('inplayByDay', {}), today = todayKey(), days = new Set(Object.values(slates).map(firstDay));
     for(const d of days) if(d >= today) ip[d] = dayInPlay(d);
@@ -866,61 +881,155 @@ function render(){
     LS.set('inplayByDay', ip); }
   migrateNotes();
   prune();
-  const el = document.getElementById('slates'); el.innerHTML='';
-  const now = Date.now();
-  // sort by the next thing you need to do; finished slates last
-  const list = Object.values(slates).sort((a,b)=>nextLock(a)-nextLock(b) || bySlate(a,b));
-  for(const s of list){
-    const ev = slateEvents(s); const next = ev.find(e=>e.t>now && !isDone(s,e.t)); const nextT = next?.t;
-    const anyFuture = ev.some(e=>e.t>now);
-    const multiDay = new Set(ev.map(e=>etDateKey(e.t))).size > 1 || s.games.some(g=>g.started);
-    const when = t => (multiDay || etDateKey(t)!=todayKey()) ? new Date(t).toLocaleDateString('en-US',{timeZone:TZ,weekday:'short'})+' '+fmtTime(t) : fmtTime(t);
-    const soon = next && next.t-now < 3600e3;
-    const d = document.createElement('div'); d.className='card slate'+(soon?' soon':'')+(anyFuture?'':' done');
-    const entries = s.contests.reduce((n,c)=>n+c.entries,0);
-    const single = ev.filter(e=>e.t>now).length==1 && !s.games.some(g=>g.started) && ev.length==1;
-    const needed = ev.filter(e=>e.t>now && isNeeded(s,e.t));
-    const action = next
-      ? (isNeeded(s,next.t) ? `<span class="act need">Swap needed ${when(next.t)}</span>` : `<span class="act ${next.kind}">${kindLabel(next)} ${when(next.t)}</span>`) + ` <span class="cd">${inStr(next.t-now)}</span>` + (needed.length && !isNeeded(s,next.t) ? ` <span class="needtag">swap needed later</span>` : '')
-      : anyFuture ? `<span class="okdone">✓ Lineups done</span>` + (single ? ` <span class="muted">· ${kindLabel(ev[ev.length-1])} ${when(ev[ev.length-1].t)}</span>` : '')
-      : `<span class="muted">All games started</span>`;
-    d.innerHTML = `<div class="slate-h"><div class="sh-title"><span class="pill ${s.site}">${s.site}</span> <strong>${s.sport}</strong> <span class="pill type">${s.type}</span> <strong>${slateDetail(s)}</strong></div><span class="sh-r">${moneyTag(s)}${pickBtn(s)}${dlBtn(s)}<button class="x" title="Remove slate" aria-label="Remove slate"><svg viewBox="0 0 16 16" width="12" height="12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></span></div>
-      <div class="actbar"><div>${action}</div><div class="actr">${single ? `<span class="ctl">${noteBtn(s, ev[0].t)}${doneBtn(s, ev[0].t)}</span>` : ''}</div></div>${single ? noteLine(s, ev[0].t) : ''}${xiLine(s)}`;
-    const t = document.createElement('table'); t.className='sched';
-    t.innerHTML = '<colgroup><col class="c1"><col><col class="c3"><col class="c4"></colgroup>';
-    // rows: collapse everything already locked into one line, show what's left
-    const pastEv = ev.filter(e=>e.t<=now), futEv = ev.filter(e=>e.t>now);
-    const startedN = s.games.filter(g=>g.started).length;
-    const pastGames = [...s.games.filter(g=>g.started).map(g=>g.teams?.length ? g.teams.join('/') : (guessPlayed(s).replace(/<[^>]+>.*$/,'').trim() || 'earlier game')), ...pastEv.flatMap(e=>e.games)];
-    let rows = '';
-    if(pastGames.length) rows += `<tr class="past"><td class="t">Locked</td><td>${pastGames.join(', ')}</td><td></td><td></td></tr>`;
-    if(ev.length > 1 || pastGames.length) rows += futEv.map(e=>`<tr class="${e.t==nextT?'next':''} ${isDone(s,e.t)?'isdone':''} ${isNeeded(s,e.t)?'isneed':''}"><td class="t">${when(e.t)}</td><td>${e.games.join(', ')}${noteLine(s,e.t)}</td><td class="kind ${e.kind}">${kindLabel(e)}</td><td class="cbtn"><span class="ctl">${noteBtn(s,e.t)}${doneBtn(s,e.t)}</span></td></tr>`).join('');
-    t.innerHTML += rows;
-    const missing = s.games.filter(g=>(!g.ms && !g.started) || (g.src=='entered' && g.ms > now));
-    for(const g of missing){
-      const tr=document.createElement('tr');
-      const hm = g.ms ? new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(g.ms) : '12:00';
-      const val = (g.ms ? etDateKey(g.ms) : s.date)+'T'+hm;
-      tr.innerHTML=`<td colspan="4"><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span>${g.label}</span> <span class="${g.ms?'muted':'warn'} small">${g.ms?'time you entered':'start time not in file. Enter it and press Set'}</span> <input type="datetime-local" step="300" value="${val}"> <button class="setT">${g.ms?'Change':'Set'}</button></div></td>`;
-      tr.querySelector('.setT').onclick = () => {
-        const [dpart,tpart]=tr.querySelector('input').value.split('T'); if(!tpart) return;
-        const [hh,mm]=tpart.split(':').map(Number); const [y,m,dd]=dpart.split('-').map(Number);
-        manual[s.key+'|'+g.label] = g.ms = etToMs(y,m,dd,hh,mm); g.src='entered'; save(); render(); changed();
-      };
-      t.appendChild(tr);
-    }
-    if(t.rows.length) d.appendChild(t);
-    const det = document.createElement('details');
-    det.innerHTML = `<summary>${entries} entries · ${s.contests.length} contest${s.contests.length==1?'':'s'}</summary><div class="small">${s.contests.map(c=>`${c.name} · ${c.fee} × ${c.entries}`).join('<br>')}</div>` +
-      (s.site=='FD' ? `<div class="small muted" style="margin-top:4px">Times from: ${[...new Set(s.games.map(g=>g.src).filter(Boolean))].join(', ')||'none'}</div>`:'');
-    d.appendChild(det);
-    d.querySelector('.x').onclick = ()=>{ delete slates[s.key]; save(); render(); changed(); };
-    el.appendChild(d);
-  }
+  renderTodo(); renderProgress();
   renderLocks();
 }
 
-// ---------- upcoming locks: filters (what this card shows only; alerts and slate cards always cover every slate) ----------
+// ---------- where each slate stands (js/slate-status.js) ----------
+// Upload files the Savant Score Picker made, on this device (localStorage poolFiles) or any other (settings/pool-files.json)
+let FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), []), filesAt = 0;
+const HERE = (()=>{ try{ return localStorage.getItem('deviceId') || ''; }catch(e){ return ''; } })();
+async function pullFiles(){
+  FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES);
+  if(ghSync() && Date.now()-filesAt > 55e3){ filesAt = Date.now(); try{ const r = await SettingsSync.pull('pool-files'); FILES = PoolFolder.mergeRecs(FILES, r && r.value || []); }catch(e){} }
+  render();
+}
+window.addEventListener('storage', e=>{ if(e.key=='poolFiles') pullFiles(); });
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pullFiles(); });
+setInterval(()=>{ if(!document.hidden) pullFiles(); }, 2*60e3);
+
+const enc = s => encodeURIComponent(s.key);
+const firstEv = s => slateEvents(s).find(e=>e.kind=='first');
+const recOf = s => SlateStatus.fileFor(s.contests.map(c=>c.id), FILES);
+// the First Lock's done mark = uploaded. Once DK's file calls the first games started, their time is gone but the mark is still there
+function upMark(s){
+  const f = firstEv(s); if(f) return isDone(s,f.t) ? markOf(s.done[f.t]) : null;
+  const left = new Set(slateEvents(s).map(e=>String(e.t)));
+  return Object.entries(s.done||{}).filter(([t])=>!left.has(t) && +t<Date.now()).map(([,v])=>markOf(v)).find(m=>m.st==2) || null;
+}
+function statusOf(s){
+  const f = firstEv(s);
+  return SlateStatus.status({done: !!upMark(s), lock: f ? f.t : 0, started: !f && s.games.some(g=>g.started), rec: recOf(s), opened: LS.get('upOpened', {})[s.key], now: Date.now()});
+}
+const UPLOAD_AT = {DK:'https://www.draftkings.com/lineup/upload', FD:'https://www.fanduel.com/upcoming'}; // as in js/ss-start.js, which loads later
+const dayTime = t => (etDateKey(t)==todayKey() ? '' : new Date(t).toLocaleDateString('en-US',{timeZone:TZ,weekday:'short'})+' ')+fmtTime(t);
+function statusText(s, st){
+  const r = recOf(s);
+  return st=='up' ? 'Uploaded '+dayTime(upMark(s).at) : st=='locked' ? 'Locked, not marked uploaded' : st=='sent' ? 'Did it upload?'
+    : st=='file' ? 'File ready'+(r.d && r.d!=HERE && r.n ? ` on your ${esc(r.n)}` : '') : 'Needs pool';
+}
+// the slate's next step
+function actBtn(s){
+  const st = statusOf(s), f = firstEv(s), up = `<button class="act a-sent mk" data-key="${enc(s)}" data-t="${f?.t}" title="This page can't see your ${s.site=='DK'?'DraftKings':'FanDuel'} account, so you confirm it. Its alert then goes away.">Mark uploaded</button>`;
+  if(st=='up') return `<button class="act a-up" data-sel="${enc(s)}" title="${statusText(s,st)}. Shows the slate's details.">✓ Uploaded</button>`;
+  if(st=='locked') return f ? up.replace('a-sent','a-pool') : '<span class="act muted">Locked</span>';
+  if(st=='sent') return up;
+  if(st=='file') return `<a class="act a-file" data-open="${enc(s)}" href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener" title="Opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">Upload to ${s.site}</a>`;
+  return `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="Opens the Picker on this slate. With its folder on, this changes to File ready by itself.">Add pool</a>`;
+}
+// name for the first line (the site's name, or the matchup), games for the second
+function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? {name:n, sub:g} : s.games.length==1 ? {name:g, sub:''} : {name:'', sub:g}; }
+
+// ---------- progress line ----------
+function renderProgress(){
+  const box = document.getElementById('pbox'), all = Object.values(slates), days = [...new Set(all.map(firstDay))].sort();
+  // today's slates; the next day's when nothing starts today
+  const day = days.includes(todayKey()) ? todayKey() : days.find(d=>d>todayKey()) || days[days.length-1], list = all.filter(s=>firstDay(s)==day);
+  box.hidden = !list.length; if(!list.length) return;
+  const n = {up:0, file:0, sent:0, pool:0, locked:0}; for(const s of list) n[statusOf(s)]++;
+  const now = Date.now(), ev = allEvents().filter(e=>e.t>now), need = ev.filter(e=>isNeeded(e.slate,e.t)).length, nx = ev[0], files = n.file+n.sent;
+  const at = nx ? ev.filter(e=>e.t==nx.t) : [], firsts = at.filter(e=>e.kind=='first'), left = firsts.filter(e=>!isDone(e.slate,e.t)).length, swaps = at.filter(e=>isNeeded(e.slate,e.t)).length;
+  const todo = [left ? left+' left to upload' : firsts.length ? 'all uploaded' : '', swaps ? swaps+(swaps==1?' swap':' swaps')+' needed' : !firsts.length ? 'late swaps only' : ''].filter(Boolean).join(', ');
+  const pre = day==todayKey() ? '' : `<span class="muted">${new Date(day+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'})}</span> `;
+  box.innerHTML = `<div class="pl"><strong>${pre}${n.up} of ${list.length} uploaded</strong>${files ? `<span class="s-file">${files} file${files==1?'':'s'} ready</span>` : ''}${n.pool ? `<span class="muted">${n.pool} need${n.pool==1?'s':''} a pool</span>` : ''}${n.locked ? `<span class="muted">${n.locked} locked, not marked</span>` : ''}${need ? `<span class="needtag">${need} swap${need==1?'':'s'} needed</span>` : ''}
+    ${FAILS.alerts ? '<span class="pf">Alerts failed</span>' : ''}${nx ? `<span class="pn">Next lock <b class="nx">${dayTime(nx.t)}</b> ${inStr(nx.t-now)}, ${todo}${at.some(e=>inFilter(e.slate)) ? '' : ' · hidden by filters'}</span>` : ''}</div>
+    <div class="pbar" role="img" aria-label="${n.up} of ${list.length} uploaded, ${files} files ready"><i class="b-up" style="width:${n.up/list.length*100}%"></i><i class="b-file" style="width:${files/list.length*100}%"></i></div>`;
+}
+
+// ---------- to-do list: one group per lock time, the next one on top, finished ones at the bottom ----------
+let selKey = null; const openG = {}; // slate whose details show; groups you opened or closed yourself
+const xiText = s => { const t = Soccer.lineupsAt(s), now = Date.now(), f = firstEv(s);
+  return !t || !f || now>=f.t || isDone(s,f.t) ? '' : `Lineups ${now<t ? 'usually out' : 'should be out since'} ${dayTime(t)}`; };
+const timeInput = g => { // a start time the file doesn't have, or one you typed
+  const d = g.ms || Date.now(), hm = g.ms ? new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(g.ms) : '12:00';
+  return s => `<div class="tset"><span>${esc(g.label)}</span> <span class="${g.ms?'muted':'warn'} small">${g.ms?'time you entered':'start time not in file. Enter it and press Set'}</span> <input type="datetime-local" step="300" aria-label="Start time for ${esc(g.label)}" value="${g.ms ? etDateKey(d) : s.date}T${hm}"> <button class="setT" data-key="${enc(s)}" data-g="${esc(g.label)}">${g.ms?'Change':'Set'}</button></div>`; };
+const noTime = g => !g.ms && !g.started;
+function detailHtml(s, st){
+  const now = Date.now(), f = firstEv(s), ev = slateEvents(s), n = s.contests.reduce((n,c)=>n+c.entries,0);
+  const started = s.games.filter(g=>g.started).map(g=>g.teams?.length ? g.teams.join('/') : (guessPlayed(s).replace(/<[^>]+>.*$/,'').trim() || 'earlier game'));
+  const rows = ev.map(e=>`<div class="dl">${e.t>now || e.kind=='first' ? doneBtn(s,e.t) : '<span class="chkpad"></span>'}<span class="dt">${dayTime(e.t)}</span><span class="tag ${e.kind} ${isNeeded(s,e.t)?'needtag':''}">${e.t<=now ? 'Locked' : isNeeded(s,e.t) ? 'Swap needed' : kindLabel(e)}</span><span class="dg muted">${esc(e.games.join(', '))}</span><textarea class="nin" rows="1" data-key="${enc(s)}" data-t="${e.t}" aria-label="Note for ${fmtTime(e.t)}" placeholder="Add a note">${esc(noteOf(s,e.t))}</textarea></div>`).join('');
+  return `<div class="det">${started.length ? `<div class="small muted">Started: ${esc([...new Set(started)].join(', '))}</div>` : ''}${rows}${s.games.filter(g=>g.src=='entered' && g.ms>now).map(g=>timeInput(g)(s)).join('')}
+    <div class="dacts">${f && st!='up' && !(st=='locked' || st=='sent') ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Mark uploaded</button>` : ''}${f && st=='up' ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Not uploaded, undo</button>` : ''}${st=='sent' ? `<a href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener">Upload page</a>` : ''}
+      ${ev.some(e=>e.t>now) || s.games.some(noTime) ? `<a href="ss-score.html?for=${enc(s)}">Open in Picker</a>` : ''}<button class="lnk dlb" data-dl="${enc(s)}" title="${DL_TITLE}">${DL_SVG} Entries file</button><button class="lnk warn rm" data-rm="${enc(s)}">Remove slate</button></div>
+    <details class="small"><summary>${n} entries · ${s.contests.length} contest${s.contests.length==1?'':'s'}</summary>${s.contests.map(c=>`${esc(c.name)} · ${esc(c.fee)} × ${c.entries}`).join('<br>')}${s.site=='FD' ? `<div class="muted">Times from: ${[...new Set(s.games.map(g=>g.src).filter(Boolean))].join(', ')||'none'}</div>` : ''}</details></div>`;
+}
+const titleHtml = s => { const P = nameParts(s); return `<span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(s.type)}${P.name?` <b>${esc(P.name)}</b>`:''}`; };
+function rowHtml(s){
+  const st = statusOf(s), P = nameParts(s), on = selKey==s.key, notes = slateEvents(s).map(e=>noteOf(s,e.t)).filter(Boolean);
+  return `<div class="tr${on?' on':''}" id="s-${hkey(s.key)}"><div class="trow"><button class="tx" data-sel="${enc(s)}" aria-expanded="${on}"><span class="t1">${titleHtml(s)}</span><span class="t2 muted"><b class="s-${st}">${statusText(s,st)}</b><span class="ponly"> · ${fmtMoney(inPlay(s))}</span>${[P.sub, xiText(s)].filter(Boolean).map(x=>' · '+x).join('')}</span>${notes.length && !on ? `<span class="nline">${NOTE_SVG}<span>${esc(notes.join(' · ').replace(/\n+/g,' · '))}</span></span>` : ''}</button>${moneyTag(s)}${actBtn(s)}</div>
+    ${s.games.filter(noTime).map(g=>timeInput(g)(s)).join('')}${on ? detailHtml(s, st) : ''}</div>`;
+}
+const SWAP = ['Flag swap','Swap done?','✓ Swapped'], SWAPC = ['a-pool','a-need','a-up'];
+const lateHtml = e => { const s = e.slate, k = markState(s,e.t), n = noteOf(s,e.t);
+  return `<div class="tr late"><div class="trow"><button class="tx" data-sel="${enc(s)}"><span class="t1"><span class="muted">Late swap</span> ${titleHtml(s)}</span><span class="t2 muted">${esc(e.games.join(', '))}</span>${n ? `<span class="nline">${NOTE_SVG}<span>${esc(n.replace(/\n+/g,' · '))}</span></span>` : ''}</button><button class="act ${SWAPC[k]} mk" data-key="${enc(s)}" data-t="${e.t}" title="${markTitle(s,e.t)}">${SWAP[k]}</button></div></div>`; };
+function groupHtml(g){
+  const now = Date.now(), k = g.key, ups = g.first.filter(s=>statusOf(s)=='up').length, need = g.late.filter(e=>isNeeded(e.slate,e.t)).length, sd = g.late.filter(e=>isDone(e.slate,e.t)).length;
+  const total = g.first.length+need+sd, n = ups+sd, holds = selKey && g.first.some(s=>s.key==selKey);
+  const open = holds || (openG[k] ?? (g.ask || (!g.end && g.t>now && total>0 && (g.next || g.t<now+4*3600e3))));
+  const al = g.t>now && total>n ? schedMap()[(LS.get('topic','')||'')+'|'+g.t] : null;
+  const money = g.first.reduce((a,s)=>a+inPlay(s),0), meta = [g.first.length ? g.first.length+(g.first.length==1?' slate':' slates') : '', money ? fmtMoney(money) : '', g.late.length ? g.late.length+(g.late.length==1?' late swap':' late swaps') : ''].filter(Boolean).join(' · ');
+  return `<section class="grp${g.next?' next':''}${g.end && total==n?' fin':''}${total?'':' idle'}"><button class="gh" data-g="${k}" aria-expanded="${!!open}"><svg class="car" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${open?'M4 6l4 4 4-4':'M6 4l4 4-4 4'}"/></svg><strong class="gt">${g.title}</strong><span class="muted gi">${g.t>now ? inStr(g.t-now) : g.t ? 'locked' : ''}</span><span class="muted gm">${meta}</span>${need ? `<span class="needtag">${need} swap${need==1?'':'s'} needed</span>` : ''}
+    <span class="segs">${total<=12 ? g.first.map(s=>`<i class="b-${statusOf(s)}"></i>`).join('')+'<i class="b-need"></i>'.repeat(need)+'<i class="b-up"></i>'.repeat(sd) : ''}</span><strong class="gn">${g.ask ? '' : total ? `${n} of ${total} done` : 'Nothing to do'}</strong><span class="muted ga">${al && !al.cancelled ? `Alert ${al.sendAt<=now?'sent ':''}${dayTime(al.sendAt)}` : ''}</span></button>
+    ${open ? g.first.map(rowHtml).join('')+g.late.map(lateHtml).join('') : ''}</section>`;
+}
+function renderTodo(){
+  renderFilter();
+  const now = Date.now(), list = Object.values(slates).filter(inFilter).sort(bySlate), by = {}, ask = [], early = [], nextT = allEvents().find(e=>e.t>now)?.t;
+  if(selKey && !slates[selKey]) selKey = null;
+  const at = t => by[t] ||= {key:String(t), t, title:dayTime(t), first:[], late:[]};
+  for(const s of list){
+    const ev = slateEvents(s), f = firstEv(s);
+    if(f) at(f.t).first.push(s); else (s.games.some(noTime) ? ask : early).push(s);
+    for(const e of ev) if(e.kind!='first' && e.t>now) at(e.t).late.push(e);
+  }
+  const G = Object.values(by); for(const g of G){ g.next = g.t==nextT; g.end = g.t<=now || (g.first.length>0 && g.first.every(s=>statusOf(s)=='up') && g.late.every(e=>!isNeeded(e.slate,e.t))); }
+  G.sort((a,b)=>a.end-b.end || (a.t<=now)-(b.t<=now) || a.t-b.t);
+  if(ask.length) G.unshift({key:'ask', t:0, title:'Start time needed', first:ask, late:[], ask:true});
+  if(early.length) G.push({key:'early', t:0, title:'Started earlier', first:early, late:[], end:true});
+  document.getElementById('slates').innerHTML = G.map(groupHtml).join('');
+}
+// a slate's name in the graph or a list: show its details (on a phone, in the To do view)
+function selectSlate(key, toggle){
+  const jump = narrow.matches && !phoneTodo;
+  selKey = toggle && selKey==key && !jump ? null : key; if(jump){ phoneTodo = true; showView(); }
+  if(selKey){ const f = firstEv(slates[selKey]); delete openG[f ? f.t : '']; }
+  render(); if(selKey) document.getElementById('s-'+hkey(selKey))?.scrollIntoView({block: jump ? 'start' : 'nearest'});
+}
+document.addEventListener('click', e=>{
+  const b = e.target.closest('[data-sel], .gh, [data-rm], .setT, [data-open]'); if(!b) return;
+  if(b.dataset.sel){ const k = decodeURIComponent(b.dataset.sel); if(slates[k]) selectSlate(k, true); }
+  else if(b.dataset.open){ // back from the upload page, the button asks whether it worked
+    const o = LS.get('upOpened', {}), k = decodeURIComponent(b.dataset.open); for(const x in o) if(!slates[x]) delete o[x]; o[k] = Date.now(); LS.set('upOpened', o); setTimeout(render, 300); }
+  else if(b.dataset.rm){ const k = decodeURIComponent(b.dataset.rm), s = slates[k]; if(!s) return;
+    delete slates[k]; selKey = null; save(); render(); changed(); rescheduleSoon();
+    toast('Removed '+slateName(s).replace(/<[^>]+>/g,''), 'Undo', ()=>{ slates[k] = s; save(); render(); changed(); rescheduleSoon(); }, 12000); }
+  else if(b.classList.contains('setT')){
+    const s = slates[decodeURIComponent(b.dataset.key)], g = s?.games.find(x=>x.label==b.dataset.g && (noTime(x) || x.src=='entered')); if(!g) return;
+    const [dp,tp] = b.parentElement.querySelector('input').value.split('T'); if(!tp) return;
+    const [hh,mm] = tp.split(':').map(Number), [y,m,d] = dp.split('-').map(Number); document.activeElement?.blur();
+    manual[s.key+'|'+g.label] = g.ms = etToMs(y,m,d,hh,mm); g.src = 'entered'; save(); render(); changed(); }
+  else { const k = b.dataset.g, open = b.getAttribute('aria-expanded')=='true'; openG[k] = !open; if(open && b.parentElement.querySelector('.tr.on')) selKey = null; render(); }
+});
+// notes typed in a slate's details (the graph's dots open the note box instead)
+{ const el = document.getElementById('slates'), done = ()=>{ clearTimeout(noteTimer); save(); changed(); rescheduleSoon(); };
+  el.addEventListener('focusin', e=>{ if(e.target.matches('.nin')){ noteEditing = decodeURIComponent(e.target.dataset.key); e.target.classList.add('big'); } }); // stays big until the redraw, so nothing moves under a click
+  el.addEventListener('input', e=>{ const t = e.target, s = t.matches('.nin') && slates[decodeURIComponent(t.dataset.key)]; if(!s) return;
+    (s.notes ||= {})[t.dataset.t] = {text: t.value, at: Date.now()}; t.dataset.new = 1; clearTimeout(noteTimer); noteTimer = setTimeout(()=>{ save(); changed(); }, 800); });
+  // wait a moment before redrawing, so a click that ends the typing still lands on its button
+  el.addEventListener('focusout', e=>{ if(!e.target.matches('.nin')) return; noteEditing = null; if(e.target.dataset.new) done(); setTimeout(render, 250); }); }
+
+
+// ---------- filters: the graph, List and the to-do list. Alerts and the progress line always cover every slate ----------
 // FanDuel's "Single game" is a showdown slate
 const formatOf = s => s.type=='Single game' ? 'Showdown' : s.type;
 const FILTERS = {sport: s=>s.sport, format: formatOf, site: s=>s.site};
@@ -945,7 +1054,7 @@ document.getElementById('lockFilter').addEventListener('click', e=>{
   const k = b.dataset.fk, v = b.dataset.fv;
   if(!k) lockFilter = {};
   else { const p = picksOf(k); lockFilter[k] = p.includes(v) ? p.filter(x=>x!=v) : [...p, v]; }
-  LS.set('lockFilter', lockFilter); renderLocks();
+  LS.set('lockFilter', lockFilter); render();
   if(k) [...document.querySelectorAll('#lockFilter button')].find(x=>x.dataset.fk==k && x.dataset.fv==v)?.focus({preventScroll:true});
 });
 
@@ -963,18 +1072,15 @@ function renderLocks(){
     return hdr + `<tr class="${+t<now?'past':''} ${+t==nextT?'next':''}"><td class="t">${fmtTime(+t)}</td><td>${es.map(e=>`${+t>now?doneBtn(e.slate,e.t):'<span class="chkpad"></span>'} <span class="pill ${e.slate.site}">${e.slate.site}</span> ${e.slate.sport} ${e.slate.type} <span class="muted">${slateDetailHtml(e.slate)}</span> <span style="white-space:nowrap"><span class="tag ${e.kind}">${kindLabel(e)}</span> ${noteBtn(e.slate,e.t)}</span>${noteLine(e.slate,e.t)}`.replace(/^(<button[^]*?<\/button>|<span class="chkpad"><\/span>) /, (m,c)=>`<div class="tle ${isDone(e.slate,e.t)?'isdone':''} ${isNeeded(e.slate,e.t)?'isneed':''}">${c}<span>`)+'</span></div>').join('')}</td></tr>`;
   }).join('');
   try{ renderDay(); }catch(e){ console.error(e); log('Day view error: '+e.message); }
-  tick();
 }
 
 // ---------- day view ----------
-let view = LS.get('view','list'), dayKey = null, showFinished = false;
+let view = LS.get('view','day'), dayKey = null, showFinished = false, trackW = 0;
 function renderDay(){
   const isDay = view=='day';
   document.getElementById('timeline').hidden = isDay;
   document.getElementById('lockNone').hidden = isDay || allEvents().some(e=>e.t>Date.now()-6*3600e3 && inFilter(e.slate));
   const dv = document.getElementById('dayview'); dv.hidden = !isDay;
-  document.getElementById('vList').classList.toggle('on', !isDay);
-  document.getElementById('vDay').classList.toggle('on', isDay);
   if(!isDay) return;
   const now = Date.now();
   const every = allEvents(), all = every.filter(e=>inFilter(e.slate));
@@ -989,21 +1095,18 @@ function renderDay(){
   const nDone = new Set(dayEv.filter(e=>finished(e.slate)).map(e=>e.slate)).size;
   const shown = showFinished ? dayEv : dayEv.filter(e=>!finished(e.slate));
   const ev = shown.length ? shown : dayEv; // all finished: keep the time axis of the day
-  // hour range for this day
-  const [y,m,d] = day.split('-').map(Number);
-  const hourMs = h => etToMs(y,m,d,0,0) + h*3600e3;
-  const hrs = ev.map(e=>(e.t-etToMs(y,m,d,0,0))/3600e3);
-  let h0 = Math.floor(Math.min(...hrs)) - 1, h1 = Math.ceil(Math.max(...hrs)) + 1;
-  if(day==todayKey()){ const nh=(now-etToMs(y,m,d,0,0))/3600e3; if(nh>=h0-3 && nh<h0) h0=Math.floor(nh); }
-  if(h1-h0 < 4) h1 = h0+4;
-  h0=Math.max(0,h0); h1=Math.min(24,h1);
+  // hours shown: from just before the next lock, so no hours are left empty (every hour once finished slates are shown)
+  const [y,m,d] = day.split('-').map(Number), day0 = etToMs(y,m,d,0,0);
+  const hourMs = h => day0 + h*3600e3, hourOf = t => (t-day0)/3600e3;
+  const next = ev.find(e=>e.t>now)?.t;
+  const [h0,h1] = SlateStatus.axis(ev.map(e=>hourOf(e.t)), next && !showFinished ? hourOf(next) : null);
   const pct = t => ((t - hourMs(h0)) / (hourMs(h1)-hourMs(h0)) * 100);
-  const step = (h1-h0) > 8 ? 2 : 1;
+  const wide = !narrow.matches, step = !wide && h1-h0 > 5 ? 2 : 1;
   let axis='', grid='';
   for(let h=h0; h<=h1; h++){
     const x = pct(hourMs(h));
     grid += `<div class="ggrid" style="${h==h1?'right:0':`left:${x}%`}"></div>`;
-    if((h-h0)%step==0 && h<h1) axis += `<span style="left:${Math.max(4,x)}%">${((h+11)%12)+1}${h<12||h==24?'a':'p'}</span>`;
+    if((h-h0)%step==0 && h<h1) axis += `<span style="left:${x}%">${((h+11)%12)+1}${wide ? (h<12||h==24?' AM':' PM') : (h<12||h==24?'a':'p')}</span>`;
   }
   // rows: one per slate with events this day
   const upNext = every.find(e=>e.t>now)?.t; // the next lock time across all slates
@@ -1018,19 +1121,24 @@ function renderDay(){
     const goesOn = slateEvents(s).some(e=>e.t>es[es.length-1].t); // more locks on a later day
     // glow: in the next lock, and either a First Lock not yet done, or a Late Swap flagged "swap needed"
     const glow = upNext && es.some(e=>e.t==upNext && (e.kind=='first' ? !isDone(s,e.t) : isNeeded(s,e.t)));
-    const lo = startedBefore ? 0 : pct(es[0].t), hi = goesOn ? 100 : pct(es[es.length-1].t);
-    const ticks = es.map(e=>`<button class="gtick ${e.kind=='first'?'first':''} ${e.t<now?'past':''} ${isDone(e.slate,e.t)?'tdone':''} ${isNeeded(e.slate,e.t)?'tneed':''}" data-key="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${fmtTime(e.t)} ${kindLabel(e)}: ${e.games.join(', ')}. ${markTitle(e.slate,e.t)}. Hold (or right-click) for a note${noteOf(e.slate,e.t)?': '+esc(noteOf(e.slate,e.t)):''}">${isDone(e.slate,e.t)?'✓':isNeeded(e.slate,e.t)?'!':''}</button>${noteOf(e.slate,e.t) ? `<button class="gnote" data-note="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${esc(noteOf(e.slate,e.t))}">${NOTE_SVG}</button>` : ''}<span class="gtime" style="left:${Math.min(95,Math.max(5,pct(e.t)))}%">${fmtTime(e.t).replace(':00','').replace(' ','').toLowerCase()}</span>`).join('');
-    return `<div class="grow"><div class="glabel ${glow?'glow':''}" title="${s.site} ${s.sport} ${s.type} · ${slateDetail(s)}"><span class="gtxt"><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${s.sport} ${s.type}${siteName(s) ? ` · <b class="sname">${esc(siteName(s))}</b>` : ''}</span><span class="gl2 muted">${slateGamesText(s)}</span></span>${moneyTag(s)}${pickBtn(s)}${dlBtn(s)}</div>
-      <div class="gtrack">${grid}${nowLine}<div class="gbar ${s.site} ${startedBefore?'cont':''} ${goesOn?'more':''}" style="left:${lo}%;width:${Math.max(hi-lo,0.8)}%"></div>${ticks}</div></div>`;
+    const before = startedBefore || es[0].t < hourMs(h0); // began before the hours shown
+    const lo = before ? 0 : pct(es[0].t), hi = goesOn ? 100 : Math.max(0, pct(es[es.length-1].t));
+    const seen = es.filter(e=>e.t >= hourMs(h0)), st = statusOf(s), P = nameParts(s);
+    const ticks = seen.map(e=>`<button class="gtick ${e.kind=='first'?'first':''} ${e.t<now?'past':''} ${isDone(e.slate,e.t)?'tdone':''} ${isNeeded(e.slate,e.t)?'tneed':''}" data-key="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${fmtTime(e.t)} ${kindLabel(e)}: ${e.games.join(', ')}. ${markTitle(e.slate,e.t)}. Hold (or right-click) for a note${noteOf(e.slate,e.t)?': '+esc(noteOf(e.slate,e.t)):''}">${isDone(e.slate,e.t)?'✓':isNeeded(e.slate,e.t)?'!':''}</button>${noteOf(e.slate,e.t)?`<button class="gnote" style="left:${pct(e.t)}%" data-note="${encodeURIComponent(s.key)}" data-t="${e.t}" title="${esc(noteOf(e.slate,e.t))}" aria-label="Note">${NOTE_SVG}</button>`:''}`).join('')
+      + SlateStatus.labels(seen.map(e=>({x: pct(e.t), text: fmtTime(e.t).replace(/ [AP]M/,'').replace(':00','')})), trackW).map(l=>`<span class="gtime" style="left:${l.x}%">${l.text}</span>`).join('');
+    return `<div class="grow${selKey==s.key?' sel':''}"><div class="glabel ${glow?'glow':''}"><button class="gtxt" data-sel="${encodeURIComponent(s.key)}" title="${esc(slateName(s))}. Shows its details."><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(s.type)}${P.name?` <b class="sname">${esc(P.name)}</b>`:''}</span>${P.sub?`<span class="gl2 muted">${P.sub}</span>`:''}</button>${moneyTag(s)}${actBtn(s)}</div>
+      <div class="gtrack">${grid}${nowLine}<div class="gbar b-${st} ${before?'cont':''} ${goesOn?'more':''}" style="left:${lo}%;width:${Math.max(hi-lo,0.4)}%"></div>${ticks}</div></div>`;
   }).join('');
   const dayLabel = (day==todayKey()?'Today, ':(day==etDateKey(now+864e5)?'Tomorrow, ':'')) + fmtDay(hourMs(12));
   dv.innerHTML = `<div class="gantt"><div class="gaxrow"><div class="dnav"><button id="dPrev" aria-label="Day before" ${di<=0?'disabled':''}>‹</button><strong>${dayLabel}${dayMoney(day)}</strong><button id="dNext" aria-label="Day after" ${di>=days.length-1?'disabled':''}>›</button></div><div class="gaxis">${axis}</div></div><div class="gbody">${body}</div></div>
     <div class="dfoot">${nDone ? `<div class="dfin"><button id="dFin" class="small">${showFinished?'Hide':'Show'} ${nDone} finished slate${nDone==1?'':'s'}</button></div>` : ''}
     ${!rows.length ? '<p class="muted small" style="margin:8px 0">Everything on this day is finished.</p>' : ''}
-    <div class="legend"><span><i style="background:var(--warn)"></i>First Lock</span><span><i style="background:var(--ink)"></i>Late Swap</span><span><i style="background:#f5a524"></i>Swap needed</span><span><i style="background:var(--dk)"></i>Done · tap a dot to mark, hold it for a note</span></div></div>`;
+    <div class="legend"><span><u class="b-pool"></u>Needs pool</span><span><u class="b-file"></u>File ready</span><span><u class="b-up"></u>Uploaded</span><span><i style="background:var(--warn)"></i>First Lock</span><span><i style="background:var(--ink)"></i>Late Swap</span><span><i style="background:var(--need)"></i>Swap needed</span><span><i style="background:var(--done)"></i>Done</span><span>Tap a dot to mark it, hold it for a note</span></div></div>`;
   dv.querySelector('#dPrev').onclick = ()=>{ dayKey = days[di-1]; renderDay(); };
   dv.querySelector('#dNext').onclick = ()=>{ dayKey = days[di+1]; renderDay(); };
   const fb = dv.querySelector('#dFin'); if(fb) fb.onclick = ()=>{ showFinished = !showFinished; renderDay(); };
+  // the first draw doesn't know how wide the graph is: measure, and join the time labels that would touch
+  const w = dv.querySelector('.gaxis').clientWidth; if(w && Math.abs(w-trackW) > 4){ trackW = w; return renderDay(); }
   fitDay();
 }
 // wide screens: a busy day gets shorter rows, only as short as it takes to show every slate without scrolling
@@ -1040,23 +1148,37 @@ function fitDay(){
   if(!matchMedia('(min-width:1000px)').matches) return;
   for(const c of ['snug','tight']){ if(dv.scrollHeight <= dv.clientHeight+1) return; g.classList.remove('snug'); g.classList.add(c); }
 }
-document.getElementById('vList').onclick = ()=>{ view='list'; LS.set('view',view); renderDay(); };
-document.getElementById('vDay').onclick = ()=>{ view='day'; LS.set('view',view); renderDay(); };
-
-function tick(){
-  const n = allEvents().find(e=>e.t>Date.now());
-  const c = document.getElementById('countdown');
-  if(!n){ c.textContent=''; return; }
-  const m = Math.round((n.t-Date.now())/60000);
-  const dayPfx = etDateKey(n.t)==todayKey() ? '' : new Date(n.t).toLocaleDateString('en-US',{timeZone:TZ,weekday:'short'})+' ';
-  c.textContent = `next lock ${dayPfx}${fmtTime(n.t)} (in ${m>=60?Math.floor(m/60)+'h '+(m%60)+'m':m+'m'})` +
-    (allEvents().some(e=>e.t==n.t && inFilter(e.slate)) ? '' : ' · hidden by filters');
+// computers show the to-do list beside the graph or List; on a phone it's the first of three views
+const narrow = matchMedia('(max-width:999px)');
+let phoneTodo = true;
+function showView(){
+  document.body.classList.toggle('todo', phoneTodo);
+  for(const b of document.querySelectorAll('.seg [data-view]')){ const v = b.dataset.view, on = narrow.matches && phoneTodo ? v=='todo' : v==view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
 }
+document.querySelector('.lkh .seg').onclick = e=>{ const v = e.target.dataset.view; if(!v) return; phoneTodo = v=='todo'; if(!phoneTodo){ view = v; LS.set('view',view); } showView(); renderDay(); };
+narrow.addEventListener('change', showView); showView();
+
 setInterval(()=>{ if(!noteEditing) render(); }, 60000);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && !noteEditing) render(); }); // back on the page: reorder right away
 
 // ---------- ntfy ----------
-function log(msg, bad){ const l=document.getElementById('log'); l.textContent = (msg+'\n'+l.textContent).slice(0,3000); const e=document.getElementById('lastLog'); e.textContent = e.title = msg; e.classList.toggle('warn', !!bad); }
+// What the page did goes in the log under the gear and shows for a few seconds; a failure of alerts or sync stays in a red bar on top.
+let toastT = null, lastTap = 0; // only answers to something you did show up, not what the page does by itself
+for(const n of ['pointerdown','keydown','drop','change']) document.addEventListener(n, ()=>{ lastTap = Date.now(); }, true);
+function toast(msg, btn, onClick, ms=7000){
+  const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false;
+  if(btn){ const b = document.createElement('button'); b.textContent = btn; b.onclick = ()=>{ t.hidden = true; onClick(); }; t.append(b); }
+  clearTimeout(toastT); toastT = setTimeout(()=>{ t.hidden = true; }, ms);
+}
+function log(msg, bad){ const l=document.getElementById('log'); l.textContent = (msg+'\n'+l.textContent).slice(0,3000); if(!bad && Date.now()-lastTap < 20e3) toast(msg); }
+const FAILS = {}; // alerts, sync -> what went wrong
+function setFail(kind, msg){
+  if((FAILS[kind]||'')===(msg||'')) return; FAILS[kind] = msg;
+  const el = document.getElementById('failbar'), l = Object.entries(FAILS).filter(([,m])=>m); el.hidden = !l.length;
+  el.innerHTML = l.map(([k,m])=>`<div><b>${k=='alerts' ? 'Lock alerts' : 'Sync'}:</b> <span>${esc(m)}</span><button data-retry="${k}">Try again</button></div>`).join('');
+  document.documentElement.style.setProperty('--failh', (el.hidden ? 0 : el.offsetHeight+6)+'px'); renderProgress(); // on a phone the red box scrolls away and the pinned line says "Alerts failed"
+}
+document.getElementById('failbar').onclick = e=>{ const k = e.target.dataset.retry; if(k=='alerts') scheduleAlerts(false).then(ok=>{ if(ok) relayOnOpen(); }); else if(k=='sync') pullSync(true); };
 // ---------- sync between devices ----------
 // Slates are shared through a second ntfy topic, "<your topic>-sync", which your phone app
 // isn't subscribed to. Only schedule data goes there (no entry IDs or lineups), compressed.
@@ -1085,7 +1207,7 @@ function syncStatus(msg, bad){ const el=document.getElementById('syncStatus');
   const today=todayKey(); let locks=0, marks=0;
   for(const x of Object.values(slates)) for(const e of slateEvents(x)) if(etDateKey(e.t)==today){ locks++; if(isDone(x,e.t)) marks++; }
   const topic = (document.getElementById('topic').value||'').trim();
-  el.textContent='Sync: '+msg+(topic?` · topic "${topic}" · ${locks} lock${locks==1?'':'s'} today, ${marks} ✓`:''); el.title=el.textContent; el.classList.toggle('warn', !!bad); }
+  el.textContent='Sync: '+msg+(topic?` · topic "${topic}" · ${locks} lock${locks==1?'':'s'} today, ${marks} ✓`:''); el.title=el.textContent; el.classList.toggle('warn', !!bad); setFail('sync', bad && bad!='setup' ? msg : ''); }
 const nowStr = () => fmtTime(Date.now());
 // ntfy.sh limits how many messages each visitor may send (and alerts count too), so changes
 // are batched: a share goes out 15 s after the last change (or right away when the page is hidden),
@@ -1197,7 +1319,7 @@ function joinChunks(bodies){
   return out;
 }
 async function pullSync(force){
-  const t = syncTopic(); if(!t && !ghSync()){ syncStatus('enter your ntfy topic in settings, or set up History sync on Dupe Checker > History, to share slates between devices.', true); return; }
+  const t = syncTopic(); if(!t && !ghSync()){ syncStatus('enter your ntfy topic in settings, or set up History sync on Dupe Checker > History, to share slates between devices.', 'setup'); return; }
   const ghP = ghSync() ? SettingsSync.pull(GH_SLATES).catch(()=>null) : Promise.resolve(null);
   const payloads = []; let err = null;
   if(t) try{
@@ -1357,13 +1479,14 @@ async function scheduleAlerts(auto, test){
     checkRelay(now);
   }
   if(n || moved || cancelled) pushSync(); // tell your other devices what's scheduled
+  if(n || moved || cancelled) render(); // the to-do list shows when each alert goes out
   if(auto && !n && !moved && !cancelled) return true;
   log(`Alerts: ${n} new${moved?`, ${moved} moved`:''}${cancelled?`, ${cancelled} cancelled (all done)`:''} (${mFirst} min per first lock, ${mSwap} per flagged swap, + ${mBuf} buffer). Handed to your History repo; ntfy is updated in about a minute.` +
       (later ? ` ${later} more ${later==1?'is':'are'} over 3 days out and will go to ntfy closer to then.` : ''));
   return true;
 }
 // Did the relay pick up what this page handed it? Look at its report a few times after a hand-off.
-function relayStatus(msg, bad){ const el = document.getElementById('relayStatus'); if(!el) return; el.textContent = el.title = 'Alerts: '+msg; el.classList.toggle('warn', !!bad); }
+function relayStatus(msg, bad){ const el = document.getElementById('relayStatus'); if(!el) return; el.textContent = el.title = 'Alerts: '+msg; el.classList.toggle('warn', !!bad); setFail('alerts', bad ? msg : ''); }
 let relayChecks = [];
 function checkRelay(since){
   relayChecks.forEach(clearTimeout); relayChecks = [];
@@ -1489,13 +1612,15 @@ document.getElementById('syncNow').onclick = ()=>pullSync(true);
 document.getElementById('clear').onclick = ()=>{ slates={}; save(); render(); changed(); };
 render();
 // keep the left panel just under the pinned header
-const setHdr = ()=>{ document.documentElement.style.setProperty('--hdrh', (document.querySelector('.hdr').offsetHeight+12)+'px'); fitDay(); };
-setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe(document.querySelector('.hdr'));
+// (on a phone only the progress line stays pinned)
+const setHdr = ()=>{ const h = document.querySelector('.hdr').offsetHeight || document.getElementById('prog').offsetHeight; document.documentElement.style.setProperty('--hdrh', (h+12)+'px');
+  const w = document.querySelector('#dayview .gaxis')?.clientWidth; if(w && Math.abs(w-trackW) > 4) renderDay(); else fitDay(); };
+setHdr(); addEventListener('resize', setHdr); { const o = new ResizeObserver(setHdr); o.observe(document.querySelector('.hdr')); o.observe(document.getElementById('prog')); }
 (async()=>{
   const todo = Object.values(slates).filter(x=>x.site=='FD' && x.games.some(g=>!g.ms && !g.started));
   for(const x of todo) await resolveFD(x);
   if(todo.length){ save(); render(); }
-  await pullSync();
+  pullFiles(); await pullSync();
   // slates added before names were worked out, or on a device that couldn't reach ESPN
   let named = 0; for(const x of Object.values(slates)) if(await fillDay(x)) named++;
   if(named) save();
