@@ -310,7 +310,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <dialog id="dlDlg"><div id="dlMsg"></div><div class="row"><button id="dlAdd" class="primary">Add entries file</button><button id="dlClose">Close</button></div></dialog>
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
-<script src="js/settings-sync.js?v=2"></script>
+<script src="js/settings-sync.js?v=3"></script>
 <script src="js/play-table.js?v=2"></script>
 <script src="js/slate-copies.js?v=1"></script>
 <script>
@@ -1173,7 +1173,7 @@ function sentForSync(){
 // LS 'sched': "topic|lockTime" -> {sig, sendAt, nS, at}; shared with your other devices through sync.
 const schedMap = () => LS.get('sched', {});
 const seqId = t => 'lk-' + Math.round(+t/1000);
-let schedTimer = null;
+let schedTimer = null, alertRetry = null, alertFails = 0;
 // any device with your topic keeps alerts in step with your marks (alerts carry an ID per lock, so this never duplicates)
 function rescheduleSoon(){ if(!(document.getElementById('topic').value||LS.get('topic','')).trim()) return; clearTimeout(schedTimer); schedTimer = setTimeout(()=>scheduleAlerts(true), 2500); }
 async function scheduleAlerts(auto, test){
@@ -1183,7 +1183,8 @@ async function scheduleAlerts(auto, test){
   if(!topic){ if(!auto) log('Enter your ntfy topic first.'); return; }
   LS.set('topic', topic); LS.set('timing', {mFirst, mSwap, mBuf}); LS.set('autoSchedule', true);
   if(!ghSync()){ relayStatus(NTFY_BLOCKED, true); if(!auto) log(NTFY_BLOCKED); return; }
-  const sent = sentMap(), sched = schedMap();
+  clearTimeout(alertRetry);
+  const sent = sentMap(), sched = schedMap(), before = {sent:{...sent}, sched:{...sched}};
   const now = Date.now();
   const byT = {}; for(const e of allEvents()) if(e.t>now) (byT[e.t] ||= []).push(e);
   const alerts = [];
@@ -1246,8 +1247,18 @@ async function scheduleAlerts(auto, test){
   const same = rv && hkey(JSON.stringify(rv.alerts||[])) === hkey(JSON.stringify(plan.alerts));
   if(test || !auto || !same){
     let ok = false; try{ ok = await SettingsSync.push(GH_ALERTS, plan, Date.now()); }catch(e){}
-    if(!ok){ relayStatus('saving alerts to your History repo failed (check the token on Dupe Checker > History); will try again.', true);
-      log('Alerts: saving to the History repo failed.'); return false; }
+    if(!ok){
+      // these alerts weren't handed over: forget them again, so the retry sends them (also when their time has passed by then)
+      for(const [key, mineNow, old] of [['sched', sched, before.sched], ['sent3', sent, before.sent]]){
+        const cur = LS.get(key, {});
+        for(const k of Object.keys(mineNow)) if(JSON.stringify(mineNow[k])!==JSON.stringify(old[k]) && JSON.stringify(cur[k])===JSON.stringify(mineNow[k])){ if(k in old) cur[k] = old[k]; else delete cur[k]; }
+        LS.set(key, cur);
+      }
+      const wait = Math.min(30e3 * 2**alertFails++, 5*60e3); // 30 s, 1, 2, 4, then every 5 min while the page is open
+      clearTimeout(alertRetry); alertRetry = setTimeout(()=>scheduleAlerts(true, test), wait);
+      relayStatus(`NOT scheduled yet: saving them to your History repo failed. Trying again at ${fmtTime(Date.now()+wait)}; keep this page open. If it keeps failing, check the token on Dupe Checker > History.`, true);
+      log('Alerts: saving to the History repo failed, will try again.'); return false; }
+    alertFails = 0; clearTimeout(alertRetry);
     checkRelay(now);
   }
   if(n || moved || cancelled) pushSync(); // tell your other devices what's scheduled
@@ -1391,7 +1402,7 @@ setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe
   if(todo.length){ save(); render(); }
   await pullSync();
   if(LS.get('autoSchedule', false)) await scheduleAlerts(true);
-  if(!relayChecks.length) relayOnOpen();
+  if(!relayChecks.length && !alertFails) relayOnOpen(); // keep a "NOT scheduled yet" warning visible
 })();
 </script>
 <script src="js/dupe-core.js?v=26"></script>
