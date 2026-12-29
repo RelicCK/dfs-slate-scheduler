@@ -127,12 +127,13 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 </main>
 
 <script src="js/soccer.js?v=1"></script>
+<script src="js/slate-names.js?v=1"></script>
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/picker-core.js?v=40"></script>
-<script src="js/ledger.js?v=38"></script>
+<script src="js/ledger.js?v=39"></script>
 <script src="js/entry-sync.js?v=4"></script>
-<script src="js/contests-core.js?v=2"></script>
+<script src="js/contests-core.js?v=3"></script>
 <script src="js/settings-sync.js?v=3"></script>
 <script>
 'use strict';
@@ -251,7 +252,7 @@ function slateHtml(r){
     r.contests.length > mine.length ? `+${r.contests.length-mine.length} not entered` : ''].filter(Boolean).join(' · ');
   const right = `${usd0(r.fees)}`+(r.read ? `<div class="${cls(r.net)}">${r.real?'':'<span class="muted tiny">est.</span> '}${signed(r.net)} <span class="tiny">${pct(r.roi)}</span></div>` : '');
   return `<div class="sl${isOpen?' open':''}" data-key="${esc(r.key)}"><div class="top" data-tog="${esc(r.key)}" role="button" tabindex="0" aria-expanded="${isOpen}">`
-    + `<div class="nm"><span class="chev">▶</span> ${r.site ? `<span class="pill ${esc(r.site)}">${esc(r.site)}</span> ` : ''}<b>${esc(r.label)}</b> <span class="tag">${esc(r.sport||'?')}</span> <span class="tag">${r.format==='classic' ? 'Classic' : 'Showdown'}</span><div class="sub">${esc(sub)}</div></div>`
+    + `<div class="nm"><span class="chev">▶</span> ${r.site ? `<span class="pill ${esc(r.site)}">${esc(r.site)}</span> ` : ''}<b>${esc(SlateNames.withName(r.name, r.label))}</b> <span class="tag">${esc(r.sport||'?')}</span> <span class="tag">${r.format==='classic' ? 'Classic' : 'Showdown'}</span><div class="sub">${esc(sub)}</div></div>`
     + `<div class="rt">${right}</div></div>` + (isOpen ? contestsHtml(r) : '') + '</div>';
 }
 
