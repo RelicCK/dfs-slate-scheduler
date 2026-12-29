@@ -10,7 +10,7 @@ Open the GitHub Pages site, drop in your entry files, enter your ntfy topic, and
 
 ## Slate Locks (`index.html`, `js/slate-status.js`)
 
-- Each slate has one status and one button: **Needs pool** (Add pool opens the Picker on it), **File ready** (Upload to DK / FD opens the site's upload page), **Did it upload?** (Mark uploaded) and **Uploaded**. The page can't see DraftKings or FanDuel, so you confirm the upload. "Uploaded" is the same mark as the First Lock dot, which is what the lock alerts go by.
+- Each slate has one status and one button: **Needs pool** (Add pool opens the Picker on it), **File ready** (Upload to DK / FD downloads the slate's file; the site's upload page is linked in the slate's details), **Did it upload?** (Mark uploaded) and **Uploaded**. The page can't see DraftKings or FanDuel, so you confirm the upload. "Uploaded" is the same mark as the First Lock dot, which is what the lock alerts go by.
 - "File ready" comes from the Picker: it notes each upload file it hands over (contest IDs, time, device) in localStorage `poolFiles` and, with History sync, in `settings/pool-files.json`.
 - The top line counts today's slates and always covers all of them. Sport, type and site filters narrow the graph, the list and the to-do list, never the alerts.
 - The to-do list has one group per lock time, the next one first. Click a slate there or in the graph for its lock marks, notes, entries file and Remove (with Undo).
@@ -77,7 +77,7 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Upload files for every slate at once (`js/pool-folder.js`, `node tests/pool-folder-tests.js`):
   - Computers (Chrome / Edge): choose the folder you export Sim Savant pools to (not Downloads itself). While the page is open, each slate's upload file is kept in `Ready to upload/<date>/` there, with entries files taken from Slate Locks. It's remade when a newer pool, a newer entries file or your settings change it, and left alone from the slate's first lock on.
   - Slate Locks does all of this too: it runs this page hidden (`ss-score.html?engine=1`, `window.PickerEngine`), so the files come from the same code. It uses the folder already chosen here. With both pages open only one writes files (Web Lock `dfsPoolFolder`), and slates stay the same in both (BroadcastChannel `dfsSavantPage`).
-  - Phone: "Upload pool files" on Slate Locks takes every pool at once, then each slate's "Upload to DK / FD" saves its file (share sheet) and opens the site's upload page. A pool that matches no slate says so.
+  - Phone: "Upload pool files" on Slate Locks takes every pool at once, then each slate's "Upload to DK / FD" saves its file (share sheet). A pool that matches no slate says so.
   - A file you download here from your own pool, or with this slate's own settings, isn't replaced by an automatic one. When a newer pool or setting would change it, both pages say so and "Use the new one" switches (`held()`).
   - Phones and other browsers, on this page: choose every pool at once, then "Get all files" (iPhone: the share sheet, Save to Files).
   - With History sync on, `settings/pool-files.json` records which device used the newest pool per slate (contest IDs, pool time, fingerprint). A device with an older pool says so, and takes back the folder file it wrote itself if it's unchanged.

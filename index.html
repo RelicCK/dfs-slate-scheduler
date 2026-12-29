@@ -949,13 +949,14 @@ function statusText(s, st){
 // the slate's next step
 function actBtn(s){
   const st = statusOf(s), f = firstEv(s), up = `<button class="act a-sent mk" data-key="${enc(s)}" data-t="${f?.t}" title="This page can't see your ${s.site=='DK'?'DraftKings':'FanDuel'} account, so you confirm it. Its alert then goes away.">Mark uploaded</button>`;
-  const E = engOf(s), go = t => `<a class="act a-file ${s.site}" data-open="${enc(s)}" href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener" title="Opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${t}</a>`;
-  if(E && E.get && (st=='up' ? notSaved(s) : st!='locked')) return `<button class="act a-file ${s.site}" data-up="${enc(s)}" data-id="${esc(E.id)}" title="Saves this slate's upload file, then opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${st=='up' ? 'Upload again' : 'Upload to '+s.site}</button>`;
-  if(newerFile(s, st)) return go('Upload again');
+  const E = engOf(s), go = t => `<button class="act a-file ${s.site}" data-up="${enc(s)}" title="Downloads this slate's upload file">${t}</button>`;
+  if(E && E.get && (st=='up' ? notSaved(s) : st!='locked')) return go(st=='up' ? 'Upload again' : 'Upload to '+s.site);
+  const here = !ENG || (E && E.file); // the file can be downloaded on this device (until the file maker has loaded, assume so)
+  if(newerFile(s, st) && here) return go('Upload again');
   if(st=='up') return `<button class="act a-up" data-sel="${enc(s)}" title="${statusText(s,st)}. Shows the slate's details.">✓ Uploaded</button>`;
   if(st=='locked') return f ? up.replace('a-sent','a-pool') : '<span class="act muted">Locked</span>';
   if(st=='sent') return up;
-  if(st=='file') return go('Upload to '+s.site);
+  if(st=='file' && here) return go('Upload to '+s.site);
   if(E && !E.locked) return E.bad && E.ent ? `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="${esc(E.t)}">See in Picker</a>` : '<span class="act muted">Making file</span>';
   return `<button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.${ENGI.state=='on' || ENGI.state=='wait' ? ' Pools you export to '+esc(ENGI.folder)+' are added by themselves.' : ''}">Add pool</button>`;
 }
@@ -966,7 +967,7 @@ function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? 
 // ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
 // It watches the pool folder and makes every file with the Picker's own code and rules. This part only shows it.
 let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], slates:[]}, engSig = '', engT = null, engWait = null;
-const ENGINE_URL = 'ss-score.html?engine=1'; // raise the number when ss-score.html or its scripts change what this page relies on
+const ENGINE_URL = 'ss-score.html?engine=2'; // raise the number when ss-score.html or its scripts change what this page relies on
 function engineUp(){
   return engWait ||= new Promise(ok=>{
     const fr = document.createElement('iframe'); fr.hidden = true; fr.title = 'Upload file maker'; fr.src = ENGINE_URL; const t0 = Date.now();
@@ -1016,17 +1017,17 @@ async function poolAct(a){
   }catch(e){ if(e.name!='AbortError') log(e.message); }
 }
 document.addEventListener('click', e=>{ const b = e.target.closest('[data-pool],[data-get],[data-addpool],[data-up]'); if(!b) return;
-  if(b.dataset.up) return saveAndOpen(decodeURIComponent(b.dataset.up), b.dataset.id, b);
+  if(b.dataset.up) return saveFile(decodeURIComponent(b.dataset.up), b);
   if('addpool' in b.dataset) document.getElementById('file').click(); else poolAct(b.dataset.pool || b.dataset.get); });
-/* "Upload to DK / FD": save the slate's file, then go to the site's upload page. On an iPhone the file goes through the share
-   sheet (Save to Files); a browser only opens a new tab straight from a tap, and that tap is spent by then, so this tab goes
-   there itself. Cancel the sheet and nothing opens. The row then asks whether it uploaded, with the file and page under it. */
-async function saveAndOpen(key, id, btn){
-  const s = slates[key]; if(!s || !ENG) return; btn.disabled = true;
+/* "Upload to DK / FD" only downloads the slate's file (an iPhone shows its save sheet; cancel it and nothing changes). It opens
+   no site: your tabs for DK and FD are open already. The row then asks whether it uploaded. */
+async function saveFile(key, btn){
+  const s = slates[key]; if(!s) return; btn.disabled = true;
   try{
-    const e = await ENG.save(id, window); if(e) return log(e);
+    if(!ENG && !await engineUp()) return;
+    const E = engOf(s); if(!E || !E.file) return log(E ? 'This file is still being made. Try again in a few seconds.' : "This slate's file isn't on this device. Add its pool here to make it.");
+    const e = await ENG.save(E.id, window); if(e) return log(e);
     const o = LS.get('upOpened', {}); for(const x in o) if(!slates[x]) delete o[x]; o[key] = Date.now()+1000; LS.set('upOpened', o); FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES); render();
-    const a = navigator.userActivation, w = a && a.isActive && window.open(UPLOAD_AT[s.site], '_blank'); if(w) w.opener = null; else location.assign(UPLOAD_AT[s.site]);
   }catch(x){ log(`The file could not be saved: ${x.message}`); } finally{ btn.disabled = false; }
 }
 window.addEventListener('load', ()=>setTimeout(engineUp, 300));
@@ -1060,7 +1061,7 @@ function detailHtml(s, st){
   const started = s.games.filter(g=>g.started).map(g=>g.teams?.length ? g.teams.join('/') : (guessPlayed(s).replace(/<[^>]+>.*$/,'').trim() || 'earlier game'));
   const rows = ev.map(e=>`<div class="dl">${e.t>now || e.kind=='first' ? doneBtn(s,e.t) : '<span class="chkpad"></span>'}<span class="dt">${dayTime(e.t)}</span><span class="tag ${e.kind} ${isNeeded(s,e.t)?'needtag':''}">${e.t<=now ? 'Locked' : isNeeded(s,e.t) ? 'Swap needed' : kindLabel(e)}</span><span class="dg muted">${esc(e.games.join(', '))}</span><textarea class="nin" rows="1" data-key="${enc(s)}" data-t="${e.t}" aria-label="Note for ${fmtTime(e.t)}" placeholder="Add a note">${esc(noteOf(s,e.t))}</textarea></div>`).join('');
   return `<div class="det">${started.length ? `<div class="small muted">Started: ${esc([...new Set(started)].join(', '))}</div>` : ''}${rows}${s.games.filter(g=>g.src=='entered' && g.ms>now).map(g=>timeInput(g)(s)).join('')}
-    <div class="dacts">${f && st!='up' && !(st=='locked' || st=='sent') ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Mark uploaded</button>` : ''}${f && st=='up' ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Not uploaded, undo</button>` : ''}${st=='sent' ? `<a href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener">Upload page</a>` : ''}
+    <div class="dacts">${f && st!='up' && !(st=='locked' || st=='sent') ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Mark uploaded</button>` : ''}${f && st=='up' ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Not uploaded, undo</button>` : ''}${st!='locked' ? `<a href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener">${s.site} upload page</a>` : ''}
       ${ev.some(e=>e.t>now) || s.games.some(noTime) ? `<a href="ss-score.html?for=${enc(s)}">Open in Picker</a>` : ''}${engOf(s)?.file ? `<button class="lnk" data-get="${esc(engOf(s).id)}">Save upload file</button>` : ''}<button class="lnk dlb" data-dl="${enc(s)}" title="${DL_TITLE}">${DL_SVG} Entries file</button><button class="lnk warn rm" data-rm="${enc(s)}">Remove slate</button></div>
     ${engOf(s)?.rules ? `<div class="small muted">Rules: ${esc(engOf(s).rules)}</div>` : ''}<details class="small"><summary>${n} entries · ${s.contests.length} contest${s.contests.length==1?'':'s'}</summary>${s.contests.map(c=>`${esc(c.name)} · ${esc(c.fee)} × ${c.entries}`).join('<br>')}${s.site=='FD' ? `<div class="muted">Times from: ${[...new Set(s.games.map(g=>g.src).filter(Boolean))].join(', ')||'none'}</div>` : ''}</details></div>`;
 }
@@ -1107,10 +1108,8 @@ function selectSlate(key, toggle){
   render(); if(selKey) document.getElementById('s-'+hkey(selKey))?.scrollIntoView({block: jump ? 'start' : 'nearest'});
 }
 document.addEventListener('click', e=>{
-  const b = e.target.closest('[data-sel], .gh, [data-rm], .setT, [data-open]'); if(!b) return;
+  const b = e.target.closest('[data-sel], .gh, [data-rm], .setT'); if(!b) return;
   if(b.dataset.sel){ const k = decodeURIComponent(b.dataset.sel); if(slates[k]) selectSlate(k, true); }
-  else if(b.dataset.open){ // back from the upload page, the button asks whether it worked
-    const o = LS.get('upOpened', {}), k = decodeURIComponent(b.dataset.open); for(const x in o) if(!slates[x]) delete o[x]; o[k] = Date.now(); LS.set('upOpened', o); setTimeout(render, 300); }
   else if(b.dataset.rm){ const k = decodeURIComponent(b.dataset.rm), s = slates[k]; if(!s) return;
     delete slates[k]; selKey = null; save(); render(); changed(); rescheduleSoon();
     toast('Removed '+slateName(s).replace(/<[^>]+>/g,''), 'Undo', ()=>{ slates[k] = s; save(); render(); changed(); rescheduleSoon(); }, 12000); }

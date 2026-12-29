@@ -934,12 +934,13 @@ $('pfBox').onclick = e=>{ const b = e.target.closest('button'); if(!b) return; i
   const x = SLATES[b.dataset.s]; if(x && x!==F){ openSlate(x); prepare(); } };
 /* iPhone / iPad: every file in one go through the share sheet (Save to Files). Elsewhere: one download after another. */
 $('getAll').onclick = async ()=>{ const e = await getFiles(toGet(), window); if(e) $('dlMsg').textContent = e; else { showNext(); showFiles(); } };
+const outOf = x => held(x) ? x.hand.csv : x.mk.csv; // a file you made by hand stays the one you get until you switch
 async function getFiles(g, win){ // win: the page whose button was tapped (the browser only shares from there). Returns what went wrong
-  const files = g.map(x=>new File([x.mk.csv], x.mk.name, {type: 'text/csv'})), marks = g.map(x=>x.mk);
+  const files = g.map(x=>new File([outOf(x)], x.mk.name, {type: 'text/csv'})), marks = g.map(x=>x.mk), own = g.map(held);
   const share = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   if(share && win.navigator.canShare && win.navigator.canShare({files})){ try{ await win.navigator.share({files}); }catch(e){ return e.name==='AbortError' ? 'Nothing was saved.' : 'The files could not be shared: '+e.message; } }
-  else for(const m of marks){ saveCsv(m.csv, m.name); await new Promise(r=>setTimeout(r, 350)); }
-  await Promise.all(g.map((x, i)=>x.mk===marks[i] ? handedOver(x) : 0)); paintAll(); return '';
+  else for(const f of files){ saveCsv(await f.text(), f.name); await new Promise(r=>setTimeout(r, 350)); }
+  await Promise.all(g.map((x, i)=>x.mk===marks[i] && !own[i] ? handedOver(x) : 0)); paintAll(); return '';
 }
 /* What Slate Locks uses (window.PickerEngine of the hidden copy). It only shows and asks; files are made by the code above. */
 const cidsFor = (()=>{ const m = new WeakMap(); return x=>{ if(!x.ent) return x.mk && x.mk.cids || []; let c = m.get(x.ent); if(!c){ try{ c = [...new Set(PC.parseEntries(x.ent.text).entries.map(e=>String(e.contestId||'')).filter(Boolean))]; }catch(e){ c = []; } m.set(x.ent, c); } return c; }; })();

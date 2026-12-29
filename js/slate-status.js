@@ -4,7 +4,7 @@
      pool    no upload file from the Savant Score Picker yet
      file    the Picker handed over an upload file (its folder, a download, or "Get all files"): a record in localStorage
              "poolFiles" / settings/pool-files.json, see used() in ss-score.html. Tied to the slate by contest ID.
-     sent    you opened DraftKings' or FanDuel's upload page from here since that file (this browser only)
+     sent    you downloaded that file from Slate Locks (this browser only)
      up      you marked it uploaded. That is the First Lock's "done" mark, so alerts follow it. This site can't see your
              DraftKings or FanDuel account, so nothing sets this by itself.
      locked  the first lock passed without that mark */
