@@ -23,6 +23,13 @@ function status(o){
   if(!o.rec) return 'pool';
   return o.opened && o.opened >= o.rec.at ? 'sent' : 'file';
 }
+/* Reminders for building in Sim Savant, by sport ('' = every sport) and slate type ('showdown' includes FanDuel's single game,
+   'classic', '' = both). A slate shows its first match until it has a pool. Add or change them here only.
+   text: the to-do list and the lock alert; tag: the graph and the pool box; short: the same where there's little room */
+const BUILD_TIPS = [
+  {sport: 'NBA', type: 'showdown', text: 'Build with Balanced diversity', tag: 'Balanced diversity', short: 'Balanced'},
+];
+const tipFor = s => { const type = /showdown|single game/i.test(s.type||'') ? 'showdown' : 'classic'; return BUILD_TIPS.find(b=>(!b.sport || b.sport===s.sport) && (!b.type || b.type===type)) || null; };
 /* The graph's time scale, in hours of the day. o = {locks: hours, now: hour or null (another day), all: also show what's over}
    Today it starts a little before now, so the now line is always there with the gap to the next lock, and it moves on minute by
    minute: nothing it is based on changes when a lock passes, so it never jumps. A stretch without locks is drawn at most
@@ -50,6 +57,6 @@ function labels(pts, width){
   }
   return out.map(l=>({x: width ? l.x/width*100 : 0, text: l.text}));
 }
-const api = {fileFor, status, scale, labels};
+const api = {fileFor, status, tipFor, scale, labels};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.SlateStatus = api;
 })(typeof window!=='undefined' ? window : globalThis);
