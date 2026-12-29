@@ -240,6 +240,7 @@ button.gtick:hover{transform:scale(1.15)}
   #slates{grid-column:2;grid-row:2}
   .layout:has(> #timelineCard[hidden]){grid-template-columns:minmax(0,1fr)}
   .layout:has(> #timelineCard[hidden]) > *{grid-column:1}
+  #dayview{overflow-x:hidden} /* the graph is always as wide as the card */
   .lkh .lkt{white-space:nowrap}
   .lkh .lkf{order:0;flex:0 1 auto;margin:0 auto 0 8px;gap:4px 10px}
   .lkh .lkf .fg{gap:3px}
@@ -972,7 +973,7 @@ function renderDay(){
   let axis='', grid='';
   for(let h=h0; h<=h1; h++){
     const x = pct(hourMs(h));
-    grid += `<div class="ggrid" style="left:${x}%"></div>`;
+    grid += `<div class="ggrid" style="${h==h1?'right:0':`left:${x}%`}"></div>`;
     if((h-h0)%step==0 && h<h1) axis += `<span style="left:${Math.max(4,x)}%">${((h+11)%12)+1}${h<12||h==24?'a':'p'}</span>`;
   }
   // rows: one per slate with events this day
