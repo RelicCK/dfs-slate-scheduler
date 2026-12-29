@@ -25,16 +25,21 @@ async function pull(name){
   const d = JSON.parse(unb64(j.content||''));
   return d && d.format===FORMAT ? {at: Number(d.at)||0, value: d.value, sha: j.sha} : null;
 }
-const chains = {};
-/* Write the value (newest wins: an older write than the one in the repo is dropped). Resolves true when saved. */
+const chains = {}, TRIES = 8;
+const pause = i => new Promise(r => setTimeout(r, 500*(i+1) + Math.random()*1000)); // 0.5-1.5 s, growing by 0.5 s
+const temporary = e => { const m = /^GitHub (\d+)$/.exec(e.message); return !m || ['409','422','429'].includes(m[1]) || +m[1] >= 500; }; // no status = no connection
+/* Write the value (newest wins: an older write than the one in the repo is dropped). Resolves true when saved.
+   GitHub refuses a write with 409 whenever anything else was committed at the same moment, also to other files.
+   Adding a day's entries files commits about once a second for a minute, so wait a growing moment between tries. */
 function push(name, value, at){
   if(!cfg()) return Promise.resolve(false);
   const run = async () => {
-    for(let tries=0; tries<3; tries++){
-      let cur = null; try{ cur = await gh(path(name)); }catch(e){ return false; }
+    for(let tries=0; tries<TRIES; tries++){
+      if(tries) await pause(tries-1);
+      let cur = null; try{ cur = await gh(path(name)); }catch(e){ if(!temporary(e)) return false; continue; }
       let sha = null; if(cur){ sha = cur.sha; try{ const d = JSON.parse(unb64(cur.content||'')); if(d && Number(d.at) > at) return false; }catch(e){} }
       try{ await gh(path(name), {method:'PUT', body:{message:'settings: '+name, content: b64(JSON.stringify({format:FORMAT, version:VERSION, at, value})), ...(sha ? {sha} : {})}}); return true; }
-      catch(e){ if(!/ 409| 422/.test(e.message)) return false; } // someone else wrote in between: read again
+      catch(e){ if(!temporary(e)) return false; } // someone else wrote in between: read again
     }
     return false;
   };
