@@ -359,7 +359,7 @@ function renderStats(cs){
 }
 $('expView').onchange = renderExp; $('expAll').onchange = renderExp;
 $('dl').onclick = ()=>{ if(!RES) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([RES.upload.csv], {type:'text/csv'}));
-  a.download = (F.ent.name.replace(/\.csv$/i,'') || 'DKEntries')+'-sabersim.csv';
+  a.download = [S.ent.site==='FD' ? 'FD' : 'DK', F.ent.name.replace(/\.csv$/i,'').replace(/-entries-upload-template/i,'').replace(/^DKEntries\b[ -]*/i,''), 'sabersim upload.csv'].filter(Boolean).join(' ');
   { const o = {csv: RES.upload.csv, entText: F.ent.text, entName: F.ent.name}, pt = F.pool.text; if(window.Rooting) setTimeout(()=>{ const pool = SB.parsePool(pt), ent = PC.parseEntries(o.entText); Rooting.save({...o, sport: PC.detectSport('', pool, ent), own: Rooting.poolOwn(pool, ent)}).catch(e=>console.warn('Rooting:', e.message)); }, 50); } // Rooting tab
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
 const dz = $('drop');

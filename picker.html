@@ -508,7 +508,7 @@ $('dl').onclick = ()=>{
   if(!S.res || !S.ent) return;
   const up = PC.uploadCSV(S.pool, S.ent, S.res.picks, S.se ? {only: PC.isSingleEntry} : S.mix ? {groups: [{only: PC.isSingleEntry, picks: S.mix.res.picks}, {only: S.keep ? e=>!S.keep(e) : null, picks: S.res.picks}]} : S.keep ? {only: e=>!S.keep(e)} : null);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([up.csv], {type:'text/csv'}));
-  a.download = (S.entName.replace(/\.csv$/i,'') || 'DKEntries')+'-picked.csv';
+  a.download = [S.ent.site==='FD' ? 'FD' : 'DK', S.entName.replace(/\.csv$/i,'').replace(/-entries-upload-template/i,'').replace(/^DKEntries\b[ -]*/i,''), 'picked upload.csv'].filter(Boolean).join(' ');
   if(window.Ledger && S.ledgerKey) Ledger.attachFile(S.ledgerKey, 'upload', a.download, up.csv, rulesNow()).catch(e=>console.error(e)); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   { const o = {csv: up.csv, entText: S.entText, entName: S.entName, sport: S.sport}, pool = S.pool, ent = S.ent; if(window.Rooting && o.entText) setTimeout(()=>Rooting.save({...o, own: Rooting.poolOwn(pool, ent)}).catch(e=>console.warn('Rooting:', e.message)), 50); } // Rooting tab
   const site = S.ent.site==='FD' ? 'FanDuel' : 'DraftKings', how = S.ent.site==='FD'?'Upload it on FanDuel with the entries upload (Upload lineups / Edit entries).':'Upload it on DraftKings under Lineups, Edit Entries, Upload.';

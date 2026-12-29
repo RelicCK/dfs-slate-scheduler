@@ -14,6 +14,9 @@
 'use strict';
 const EVERY = 4000, OUT = 'Ready to upload', KEEP_MS = 12*3600e3;
 const isCandidate = name => /\.csv$/i.test(name) && !/^\./.test(name);
+/* Files this site made itself: "... upload.csv" and "NOT FOR UPLOAD ...", also a browser's copies like "... upload (1).csv".
+   DK's and FD's own entries files are named DKEntries... and FanDuel-...-entries-upload-template.csv. */
+const isOurs = name => / upload( ?\(\d+\)| - Copy)*\.csv$/i.test(name) || /^NOT FOR UPLOAD /.test(name);
 const fileKey = f => f.name+'|'+f.size+'|'+f.lastModified;
 
 /* Pool files not taken yet, oldest first (so the newest pool of a slate is taken last). isPool(text) tells a pool from other files. */
@@ -23,7 +26,7 @@ async function newPools(files, seen, isPool, now=Date.now()){
     if(!isCandidate(f.name) || !f.size) continue;
     const k = fileKey(f); here.add(k);
     if(seen[k] || now - f.lastModified > KEEP_MS) continue;
-    const t = await f.text(); if(isPool(t)) out.push(f); else { seen[k] = 1; changed = true; other.push({name: f.name, entries: /entry[ _]id/i.test(t.slice(0, 200))}); }
+    const t = await f.text(); if(isPool(t)) out.push(f); else { seen[k] = 1; changed = true; if(!isOurs(f.name)) other.push({name: f.name, entries: /entry[ _]id/i.test(t.slice(0, 200))}); }
   }
   for(const k of Object.keys(seen)) if(!here.has(k)){ delete seen[k]; changed = true; }
   return {pools: out.sort((a,b)=>a.lastModified-b.lastModified), other, changed};
@@ -63,7 +66,7 @@ function newerElsewhere(recs, me){
   return best && best.pa > at(me.h) ? best : null;
 }
 
-const api = {newPools, isCandidate, fileKey, etMs, etDate, firstLock, mergeRecs, newerElsewhere, OUT, KEEP_MS};
+const api = {isOurs, newPools, isCandidate, fileKey, etMs, etDate, firstLock, mergeRecs, newerElsewhere, OUT, KEEP_MS};
 if(typeof module!=='undefined' && module.exports){ module.exports = api; return; }
 
 // ---------- storage ----------
