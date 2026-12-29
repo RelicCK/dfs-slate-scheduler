@@ -8,6 +8,7 @@ const NOW = Date.now(), file = (name, text, age=0) => new File([text], name, {la
   let r = await P.newPools(files, seen, isPool, NOW);
   t('pools only, oldest first', r.pools.map(f=>f.name).join()==='a (1).csv,b.csv', r.pools.map(f=>f.name));
   t('other files are remembered, pools not until taken', Object.keys(seen).length===1);
+  t('other files are reported, entries files marked', r.other.some(o=>o.name==='DKEntries.csv' && o.entries) && !r.other.some(o=>/pool|yester|crdown/.test(o.name)), r.other);
   for(const f of r.pools) seen[P.fileKey(f)] = 1;
   r = await P.newPools(files, seen, isPool, NOW); t('second look: nothing new', !r.pools.length && !r.changed);
   r = await P.newPools([...files, file('b.csv','pool again')], seen, isPool, NOW); t('the same name saved again is a new pool', r.pools.length===1);

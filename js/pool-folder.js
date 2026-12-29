@@ -5,7 +5,8 @@
    changed. The only file ever deleted is an upload file this page wrote itself, still exactly as written, when another
    device used a newer pool for that slate.
    The folder handle, a token for it and the pool files already taken live in IndexedDB "dfsPoolFolder" (this browser only).
-   One tab does the work at a time (Web Lock "dfsPoolFolder"); a second one waits.
+   Both Slate Locks (through a hidden copy of the Picker) and the Picker itself can do the work. One of them does it at a
+   time (Web Lock "dfsPoolFolder"); the others wait and read the folder's state again when it's their turn.
 
    Also here (no DOM): when a slate first locks, and which device used the newest pool of a slate (settings/pool-files.json
    in the History repo: contest IDs, pool time and a fingerprint, no lineups). */
@@ -17,15 +18,15 @@ const fileKey = f => f.name+'|'+f.size+'|'+f.lastModified;
 
 /* Pool files not taken yet, oldest first (so the newest pool of a slate is taken last). isPool(text) tells a pool from other files. */
 async function newPools(files, seen, isPool, now=Date.now()){
-  const out = [], here = new Set(); let changed = false;
+  const out = [], other = [], here = new Set(); let changed = false;
   for(const f of files){
     if(!isCandidate(f.name) || !f.size) continue;
     const k = fileKey(f); here.add(k);
     if(seen[k] || now - f.lastModified > KEEP_MS) continue;
-    if(isPool(await f.text())) out.push(f); else { seen[k] = 1; changed = true; }
+    const t = await f.text(); if(isPool(t)) out.push(f); else { seen[k] = 1; changed = true; other.push({name: f.name, entries: /entry[ _]id/i.test(t.slice(0, 200))}); }
   }
   for(const k of Object.keys(seen)) if(!here.has(k)){ delete seen[k]; changed = true; }
-  return {pools: out.sort((a,b)=>a.lastModified-b.lastModified), changed};
+  return {pools: out.sort((a,b)=>a.lastModified-b.lastModified), other, changed};
 }
 
 // ---------- when a slate first locks ----------
@@ -85,6 +86,7 @@ async function tick(){
     const files = [];
     for await(const h of d.values()) if(h.kind==='file' && isCandidate(h.name)){ try{ files.push(await h.getFile()); }catch(e){ /* still being written, or gone */ } }
     const r = await newPools(files, seen, hooks.isPool); if(d!==dir) return;
+    if(r.other.length && hooks.other) hooks.other(r.other);
     if(r.pools.length){ await hooks.take(r.pools); for(const f of r.pools) seen[fileKey(f)] = 1; }
     if(r.pools.length || r.changed) await put('seen', seen);
     if(err) set('on');
@@ -94,7 +96,11 @@ async function tick(){
 /* A page behind another tab only gets a timer once a minute; a worker's timer keeps its pace. */
 function run(){
   if(release) return; set('wait');
-  const go = () => new Promise(done=>{ release = done; set('on'); tick(); });
+  const go = async () => { // another tab may have changed the folder, or taken pools, while this one waited
+    try{ dir = await get('dir') || null; seen = await get('seen') || {}; token = await get('token') || ''; }catch(e){}
+    if(!dir) return set('off');
+    if(await dir.queryPermission({mode:'readwrite'})!=='granted') return set('ask');
+    await new Promise(done=>{ release = done; set('on'); hooks.paint(); tick(); }); };
   if(navigator.locks) navigator.locks.request('dfsPoolFolder', ()=>dir ? go() : null).catch(()=>{}); else go();
   if(!worker){ try{ worker = new Worker(URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${EVERY})`]))); worker.onmessage = tick; }catch(e){ worker = setInterval(tick, EVERY); } }
 }
@@ -106,15 +112,20 @@ async function start(h){
     if(await dir.queryPermission({mode:'readwrite'})==='granted') run(); else set('ask');
   }catch(e){ console.warn('pool folder:', e.message); }
 }
-async function choose(){
-  let d; try{ d = await root.showDirectoryPicker({id: 'dfs-pools', mode: 'readwrite', startIn: 'downloads'}); }
+const chan = typeof BroadcastChannel==='function' ? new BroadcastChannel('dfsPoolFolder') : null, tell = () => chan && chan.postMessage(1);
+if(chan) chan.onmessage = ()=>{ if(hooks && (state==='off' || state==='ask')) start(hooks); }; // chosen or allowed in another tab
+const pick = () => root.showDirectoryPicker({id: 'dfs-pools', mode: 'readwrite', startIn: 'downloads'});
+/* For Slate Locks, whose own click has to open the browser's question: allow the saved folder again */
+async function grant(){ const d = dir || await get('dir'); return !!d && await d.requestPermission({mode:'readwrite'})==='granted'; }
+async function choose(chosen){
+  let d; try{ d = chosen || await root.showDirectoryPicker({id: 'dfs-pools', mode: 'readwrite', startIn: 'downloads'}); }
   catch(e){ if(e.name!=='AbortError') set(state, e.message); return; }
   dir = d; seen = {}; token = Math.random().toString(36).slice(2); err = '';
   try{ await put('dir', d); await put('seen', {}); await put('token', token); }catch(e){ console.warn('pool folder:', e.message); }
-  if(release){ hooks.paint(); tick(); } else run();
+  tell(); if(release){ hooks.paint(); tick(); } else run();
 }
-async function allow(){ try{ if(await dir.requestPermission({mode:'readwrite'})==='granted'){ if(release){ set('on'); tick(); } else run(); } }catch(e){ set(state, e.message); } }
-async function stop(){ dir = null; seen = {}; if(release){ release(); release = null; } try{ await del('dir'); await del('seen'); await del('token'); }catch(e){} set('off'); }
+async function allow(){ try{ if(await dir.requestPermission({mode:'readwrite'})==='granted'){ tell(); if(release){ set('on'); tick(); } else run(); } }catch(e){ set(state, e.message); } }
+async function stop(){ dir = null; seen = {}; try{ await del('dir'); await del('seen'); await del('token'); }catch(e){} if(release){ release(); release = null; } set('off'); }
 
 const day = async (date, create) => (await dir.getDirectoryHandle(OUT, {create})).getDirectoryHandle(date, {create});
 async function write(date, name, csv){
@@ -127,6 +138,6 @@ async function takeBack(date, name, csv){
   catch(e){ if(e.name==='NotFoundError') return true; throw e; }
 }
 
-Object.assign(api, {supported, start, choose, allow, stop, tick, write, takeBack, state: ()=>state, error: ()=>err, on: ()=>state==='on', folder: ()=>dir ? dir.name : '', token: ()=>token});
+Object.assign(api, {supported, pick, grant, start, choose, allow, stop, tick, write, takeBack, state: ()=>state, error: ()=>err, on: ()=>state==='on', folder: ()=>dir ? dir.name : '', token: ()=>token});
 root.PoolFolder = api;
 })(typeof window!=='undefined' ? window : globalThis);
