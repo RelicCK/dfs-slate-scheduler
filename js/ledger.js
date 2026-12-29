@@ -345,6 +345,16 @@ function dueList(L, today){
   }
   return out.sort((a,b)=>a.rec.date<b.rec.date?-1:1);
 }
+/* Slates that started before today but still have a game to come (Monday + Thursday NFL): their results aren't asked
+   for until the day after the last game. The card names them, so they don't look forgotten. */
+function unfinished(L, today){
+  today = today || etDate();
+  const slates = norm(L).slates;
+  return Object.entries(slates).map(([key, r])=>({key, rec: r, end: lastDay(r, slates)}))
+    .filter(({rec: r, end})=>(r.site==='DK' || r.site==='FD') && !r.sbOnly && !r.skipAll && r.date < today && end >= today
+      && Object.values(r.contests||{}).some(c=>!c.extra && !c.result && !c.skip))
+    .sort((a, b)=>a.end < b.end ? -1 : a.end > b.end ? 1 : 0);
+}
 /* SaberSim tab: showdown slates (DK/FD, the day after the games, up to DUE_DAYS) that still lack any of the five files
    kept per slate: contest standings, the initial entries file, SaberSim projections, SaberSim pool, and the entries
    file with the SaberSim lineups you played. Standings and entries are the same records the Picker ledger uses. */
@@ -1258,6 +1268,8 @@ function paint(){
   else if(!all.length) h += `<div class="note" style="margin-top:0">Each slate you load here (pool with projections or entries) is saved: date, sport, contests and entry IDs, and the files. From the next day you'll be asked here for the finished DraftKings contest standings. A newer file for the same slate replaces the older one.</div>`;
   else { const r = all[0][1], ns = SETS.filter(([k])=>(r.files||{})[k]).length, fk = Object.keys(r.files||{}).filter(k=>r.files[k] && !/^ss_/.test(k) && !(ssPaused() && (k==='pool' || k==='proj'))).map(k=>KINDS[k]||k).concat(ns && !ssPaused() ? [ns+' Sim Savant set'+(ns===1?'':'s')] : []);
     h += `<div class="small">Latest: ${slateTitle(r)} <span class="muted">(${esc(fk.join(', ').toLowerCase())}; ${Object.keys(r.contests||{}).length} contest${Object.keys(r.contests||{}).length===1?'':'s'})</span></div>`; }
+  const unf = unfinished(L).filter(x=>passes(x.rec, v));
+  if(unf.length) h += `<div class="note">Not finished yet, so not asked for: ${unf.map(x=>`${slateTitle(x.rec)} (last game ${esc(dayLabel(x.end))}, results due ${esc(dayLabel(addDays(x.end, 1)))})`).join('; ')}.</div>`;
   if(!(due.length && v.open)) h += folderHtml();
   if(!(due.length && v.open)) h += noteHtml(); // else it's up by the buttons (toolsRow)
   h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
@@ -1337,7 +1349,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, addResults, nextResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, addResults, nextResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, unfinished, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, lastDay, laterGames, fillLater, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load, repair: L=>repair(norm0(L)), FIXES};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);

@@ -16,6 +16,12 @@ m = L.slateMeta({site:'FD', sport:'NFL', entText: fd(['LV@CLE','NYJ@MIA']), entN
 t('FD start time from Slate Locks', m.label==='2 games from 1:00 PM' && m.date==='2026-11-29', m);
 m = L.slateMeta({site:'FD', sport:'NFL', entText: fd([]), entName: name});
 t('FD with no player list keeps the slate id', m.label==='FD slate 137235', m);
+{ const c = o=>({id:'1', entries:['1'], ...o}), mt = {'BAL@CIN':'2026-12-31'};
+  const S = {slates:{dk:{date:'2026-12-28', site:'DK', sport:'NFL', games:['NYG@DET','BAL@CIN'], later:mt, contests:{1:c()}}, fd:{date:'2026-12-28', site:'FD', sport:'NFL', games:['NYG@DET','BAL@CIN'], contests:{1:c()}},
+    done:{date:'2026-12-28', site:'DK', sport:'NBA', games:['A@B'], later:{}, contests:{1:c()}}}, deleted:{}, files:{}};
+  const ks = a => a.map(x=>x.key).sort().join(), un = L.unfinished(S, '2026-12-29');
+  t('Mon + Thu slates are listed as unfinished, not due', ks(un)==='dk,fd' && un.every(x=>x.end==='2026-12-31') && ks(L.dueList(S, '2026-12-29').filter(x=>x.open.length))==='done', un);
+  t('and are due the day after the last game', !L.unfinished(S, '2027-01-01').length && ks(L.dueList(S, '2027-01-01').filter(x=>x.open.length))==='dk,done,fd'); }
 t('one game is showdown even if saved as classic', L.formatOf({format:'classic', games:['DEN@PHI']})==='showdown' && L.askSets({format:'classic', games:['DEN@PHI']}).join()==='ss_cov,ss_w1c,ss_w1m,ss_w1s');
 t('several games are classic', L.formatOf({games:['A@B','C@D']})==='classic' && L.formatOf({format:'showdown', games:['A@B','C@D']})==='classic');
 t('no games: saved format, else showdown', L.formatOf({format:'classic'})==='classic' && L.formatOf({})==='showdown');
