@@ -50,23 +50,39 @@ function firstLock(entText, ids, locks){
 }
 
 // ---------- which device used the newest pool ----------
-/* rec = {c: [contest IDs], h: pool fingerprint, pa: pool time, at, d: device id, n: device name}. One per slate and device. */
+/* rec = {c: [contest IDs], h: pool fingerprint, pa: pool time, at: when these lineups were first made, u: when this was written,
+   l: lineups fingerprint, d: device id, n: device name, m: 1 = made by hand in the Picker, f: when you chose this pool over a
+   newer one, p: [[h, pa]] every pool seen for the slate}. One per slate and device. */
+const stamp = r => r.u || r.at;
 const shares = (a, b) => { const s = new Set(a); return b.some(x=>s.has(x)); };
 function mergeRecs(a, b, now=Date.now()){
   const out = [];
-  for(const r of [...(a||[]), ...(b||[])].filter(r=>r && Array.isArray(r.c) && r.at > now-2*KEEP_MS).sort((x,y)=>y.at-x.at))
+  for(const r of [...(a||[]), ...(b||[])].filter(r=>r && Array.isArray(r.c) && stamp(r) > now-2*KEEP_MS).sort((x,y)=>stamp(y)-stamp(x)))
     if(!out.some(o=>o.d===r.d && shares(o.c, r.c))) out.push(r);
   return out;
 }
-/* The newest pool another device used for this slate, when it's newer than ours; else null. The same pool counts from
-   the first time any device had it (a phone may give a file the time you chose it instead of the time you exported it). */
+/* When each pool of a slate was first seen on any device. A phone may give a file the time you chose it instead of the time you
+   exported it, and an old pool can come back later by mistake: its first time counts. */
+function poolTimes(recs, c){
+  const T = new Map(), add = (h, pa) => { if(h && pa && !(T.get(h) <= pa)) T.set(h, pa); };
+  for(const r of recs||[]) if(shares(r.c, c)){ add(r.h, r.pa); for(const [h, pa] of r.p||[]) add(h, pa); }
+  return T;
+}
+const timeOf = (T, r) => Math.max(r.f||0, Math.min(T.get(r.h)||Infinity, r.pa||Infinity)); // how new a record's file counts as
+/* The newer file another device has for this slate, else null: a newer pool, or the same pool changed by hand or chosen there
+   since. me = {c, h, pa, d, l, f} */
 function newerElsewhere(recs, me){
-  const mine = (recs||[]).filter(r=>shares(r.c, me.c)), at = h => Math.min(...mine.filter(r=>r.h===h).map(r=>r.pa), h===me.h ? me.pa : Infinity);
-  const best = mine.filter(r=>r.d!==me.d && r.h!==me.h).map(r=>({...r, pa: at(r.h)})).sort((x,y)=>y.pa-x.pa)[0];
-  return best && best.pa > at(me.h) ? best : null;
+  const T = poolTimes(recs, me.c), own = timeOf(T, me);
+  const best = (recs||[]).filter(r=>shares(r.c, me.c) && r.d!==me.d && (r.h!==me.h || ((r.m || r.f) && r.l!==me.l))).map(r=>({...r, pa: timeOf(T, r)})).sort((x,y)=>y.pa-x.pa)[0];
+  return best && best.pa > own ? best : null;
+}
+/* The record that counts for a slate: the one of its newest pool, then the newest lineups. Or null */
+function current(recs, c){
+  c = (c||[]).map(String); const l = (recs||[]).filter(r=>r && Array.isArray(r.c) && r.c.some(x=>c.includes(String(x)))), T = poolTimes(l, l.flatMap(r=>r.c));
+  return l.sort((a,b)=>timeOf(T, b)-timeOf(T, a) || b.at-a.at)[0] || null;
 }
 
-const api = {isOurs, newPools, isCandidate, fileKey, etMs, etDate, firstLock, mergeRecs, newerElsewhere, OUT, KEEP_MS};
+const api = {isOurs, newPools, isCandidate, fileKey, etMs, etDate, firstLock, mergeRecs, newerElsewhere, poolTimes, timeOf, current, shares, stamp, OUT, KEEP_MS};
 if(typeof module!=='undefined' && module.exports){ module.exports = api; return; }
 
 // ---------- storage ----------

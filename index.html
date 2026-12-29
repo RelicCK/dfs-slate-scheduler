@@ -417,13 +417,13 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <dialog id="dlDlg"><div id="dlMsg"></div><div class="row"><button id="dlAdd" class="primary">Add entries file</button><button id="dlClose">Close</button></div></dialog>
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
-<script src="js/settings-sync.js?v=3"></script>
+<script src="js/settings-sync.js?v=4"></script>
 <dialog id="playDlg" aria-labelledby="playTtl"><div class="pth"><span><strong id="playTtl">Play table</strong> <span class="muted small" id="playUpd"></span></span><button id="playClose" class="primary">Done</button></div><div id="playTable">Loading…</div></dialog>
 <script src="js/play-table.js?v=3"></script>
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>
-<script src="js/pool-folder.js?v=3"></script>
+<script src="js/pool-folder.js?v=4"></script>
 <script src="js/slate-status.js?v=4"></script>
 <script>
 const TZ = 'America/New_York';
@@ -932,18 +932,28 @@ function render(){
 // Upload files the Savant Score Picker made, on this device (localStorage poolFiles) or any other (settings/pool-files.json)
 let FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), []), filesAt = 0;
 const HERE = (()=>{ try{ return localStorage.getItem('deviceId') || ''; }catch(e){ return ''; } })();
+let filesOk = 0; const pageAt = Date.now(); // when the other devices' files were last read
+async function readFiles(){ // -> true when it worked
+  filesAt = Date.now(); let r; try{ r = await SettingsSync.pull('pool-files'); }catch(e){ return false; }
+  filesOk = Date.now(); FILES = PoolFolder.mergeRecs(FILES, r && r.value || []); shareFiles(); return true;
+}
+const shareFiles = () => { FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES); if(ENG && filesOk){ ENG.recs(FILES); engDraw(); } }; // the file maker goes by the same list
+async function readMarks(){ // marks made on another device while this page stayed open
+  try{ const g = await SettingsSync.pull(GH_SLATES); if(g && g.value && Array.isArray(g.value.slates) && mergeDone(SlateCopies.join(g.value.slates)).changedLocal){ save(); render(); if(LS.get('autoSchedule', false)) rescheduleSoon(); } }catch(e){}
+}
 async function pullFiles(){
-  FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES);
-  if(ghSync() && Date.now()-filesAt > 55e3){ filesAt = Date.now(); try{ const r = await SettingsSync.pull('pool-files'); FILES = PoolFolder.mergeRecs(FILES, r && r.value || []); }catch(e){} }
+  shareFiles();
+  if(ghSync() && Date.now()-filesAt > 55e3) await Promise.all([readFiles(), readMarks()]);
   render(); pullTips();
 }
 window.addEventListener('storage', e=>{ if(e.key=='poolFiles') pullFiles(); if(e.key=='buildTips'){ drawTipSwitches(); render(); } });
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pullFiles(); });
-setInterval(()=>{ if(!document.hidden) pullFiles(); }, 2*60e3);
+setInterval(()=>{ if(!document.hidden) pullFiles(); }, 60e3);
+window.addEventListener('online', ()=>{ filesAt = 0; pullFiles(); pullSync(); });
 
 const enc = s => encodeURIComponent(s.key);
 const firstEv = s => slateEvents(s).find(e=>e.kind=='first');
-const recOf = s => SlateStatus.fileFor(s.contests.map(c=>c.id), FILES);
+const recOf = s => PoolFolder.current(FILES, s.contests.map(c=>c.id));
 // the First Lock's done mark = uploaded. Once DK's file calls the first games started, their time is gone but the mark is still there
 function upMark(s){
   const f = firstEv(s); if(f) return isDone(s,f.t) ? markOf(s.done[f.t]) : null;
@@ -970,7 +980,8 @@ const dayTime = t => (etDateKey(t)==todayKey() ? '' : new Date(t).toLocaleDateSt
 const again = (s, st) => (st=='file' || st=='sent') && !!upMark(s); // has to go up again
 function statusText(s, st){
   const r = recOf(s), E = engOf(s), bad = E && E.bad && !E.locked && st!='locked' && !(E.e && /^ready · \d+ of \d+, \d+ left out$/.test(E.t)) /* the entry count says that */ ? `<span class="warn">${esc(E.t)}</span>` : '';
-  if(st=='file' && again(s, st)) return `<span class="needtag">New file since you uploaded</span>`;
+  const away = r && r.d && r.d!=HERE && r.n && !(E && E.file && !E.old);
+  if(st=='file' && again(s, st)) return `<span class="needtag">New file ${away ? `on your ${esc(r.n)} ` : ''}since you uploaded</span>`;
   if(E && !E.locked && st=='pool') return bad || (E.get ? 'File ready' : E.t.startsWith('making') ? 'Making the file' : 'File ready');
   if(bad && st!='up') return bad;
   return st=='up' ? 'Uploaded '+dayTime(upMark(s).at) : st=='locked' ? 'Locked, not marked uploaded' : st=='sent' ? 'Did it upload?'
@@ -985,7 +996,7 @@ function actBtn(s){
   if(st=='locked') return f ? up.replace('a-sent','a-pool') : '<span class="act muted">Locked</span>';
   if(st=='sent') return up;
   if(st=='file' && here) return go(again(s, st) ? 'Upload again' : 'Upload to '+s.site);
-  if(E && !E.locked) return E.bad && E.ent ? `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="${esc(E.t)}">See in Picker</a>` : '<span class="act muted">Making file</span>';
+  if(E && !E.locked && !E.old) return E.bad && E.ent ? `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="${esc(E.t)}">See in Picker</a>` : '<span class="act muted">Making file</span>';
   return `<button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.${ENGI.state=='on' || ENGI.state=='wait' ? ' Pools you export to '+esc(ENGI.folder)+' are added by themselves.' : ''}">Add pool</button>`;
 }
 // what to remember when building the slate in Sim Savant (BUILD_TIPS in js/slate-status.js)
@@ -1012,12 +1023,12 @@ function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? 
 // ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
 // It watches the pool folder and makes every file with the Picker's own code and rules. This part only shows it.
 let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], slates:[]}, engSig = '', engT = null, engWait = null;
-const ENGINE_URL = 'ss-score.html?engine=6'; // raise the number when ss-score.html or its scripts change what this page relies on
+const ENGINE_URL = 'ss-score.html?engine=7'; // raise the number when ss-score.html or its scripts change what this page relies on
 function engineUp(){
   return engWait ||= new Promise(ok=>{
     const fr = document.createElement('iframe'); fr.hidden = true; fr.title = 'Upload file maker'; fr.src = ENGINE_URL; const t0 = Date.now();
     const look = ()=>{ let e = null; try{ e = fr.contentWindow.PickerEngine; }catch(x){}
-      if(e && e.ready){ ENG = e; e.changed = ()=>{ clearTimeout(engT); engT = setTimeout(engDraw, 60); }; engDraw(); ok(true); }
+      if(e && e.ready){ ENG = e; if(filesOk) e.recs(FILES); e.changed = ()=>{ clearTimeout(engT); engT = setTimeout(engDraw, 60); }; engDraw(); ok(true); }
       else if(Date.now()-t0 > 30e3){ fr.remove(); engWait = null; log('The upload file maker did not load. Reload the page to try again.', true); ok(false); } else setTimeout(look, 150); };
     document.body.append(fr); look();
   });
@@ -1027,7 +1038,7 @@ function engDraw(){
   const i = ENG.info(), sig = JSON.stringify(i); if(sig===engSig) return; engSig = sig; ENGI = i;
   setFail('folder', i.state=='ask' ? `your browser needs your OK to use ${i.folder} again. No upload files are made there until then.` : '');
   setFail('folderGone', i.state=='on' && i.error ? i.error : '');
-  FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES); render();
+  FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), PoolFolder.mergeRecs(ENG.known(), FILES)); render();
 }
 function renderPools(){
   const box = document.getElementById('poolBox'), i = ENGI; if(!ENG){ box.hidden = true; return; }
@@ -1045,6 +1056,10 @@ function renderPools(){
       + (soon.length>6 ? `<li class="pn1 muted">and ${soon.length-5} more, in the list below</li>` : '') : '',
     ...lost.map(x=>`<li><span><b>${esc(x.ent ? x.n : x.pool)}</b> <span class="${x.bad||!x.ent?'warn':'muted'}">${x.ent ? esc(x.t)+'. Its slate isn\'t on this page' : 'matches none of your slates. Add that slate\'s entries file to get an upload file'}</span></span>${x.ent ? '' : act('add','Add entries file')}${act('remove:'+esc(x.id),'Remove')}</li>`),
     ...i.slates.filter(x=>x.held && !x.locked).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.t)}. It stays until you switch</span></span>${act('use:'+esc(x.id),'Use the new one')}</li>`),
+    ...i.slates.filter(x=>x.alt).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.alt)} is older than the pool in use, so it wasn't used</span></span>${act('alt:'+esc(x.id),'Use it anyway')}${act('noalt:'+esc(x.id),'OK')}</li>`),
+    ...i.slates.filter(x=>x.old && !x.locked && (x.at > now-10*60e3 || !Object.values(slates).some(s=>engOf(s)===x && statusOf(s)=='up'))).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${x.old.m ? `You made this file by hand on your ${esc(x.old.n)}` : `Your ${esc(x.old.n)} used a newer pool`}, so this device's file isn't offered</span></span>${act('force:'+esc(x.id),"Use this device's anyway")}</li>`),
+    !ghSync() ? `<li><span class="warn">History sync is off in this browser, so it can't see newer pools or marks from your other devices.</span><a href="analytics.html">Set it up</a></li>`
+      : filesAt && now-Math.max(filesOk, pageAt) > 3*60e3 ? `<li><span class="warn">Can't reach your other devices' data${filesOk ? ' since '+fmtTime(filesOk) : ''}. A newer pool from another device wouldn't show here.</span></li>` : '',
     ...odd.map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.rulesBad)}</span></span></li>`),
     i.notes.length ? `<li><span class="warn">${i.notes.slice(-3).map(esc).join('<br>')}${i.notes.length>3 ? `<br>and ${i.notes.length-3} more` : ''}</span>${act('notes','OK')}</li>` : ''].join('');
   const h = (line || fresh ? `<div class="pbx">${line}${allBtn()}</div>` : '')+(li ? `<ul>${li}</ul>` : '');
@@ -1058,6 +1073,9 @@ async function poolAct(a){
   if(a=='stop') return ENG.stop();
   if(a.startsWith('remove:')) return ENG.remove(a.slice(7));
   if(a.startsWith('use:')) return ENG.use(a.slice(4));
+  if(a.startsWith('force:')) return ENG.force(a.slice(6));
+  if(a.startsWith('alt:')) return ENG.alt(a.slice(4), true);
+  if(a.startsWith('noalt:')) return ENG.alt(a.slice(6), false);
   try{
     if(a=='allow'){ if(await PoolFolder.grant()) await ENG.allow(); }
     else if(a=='choose') await ENG.choose(await PoolFolder.pick());
@@ -1096,9 +1114,22 @@ const freshUps = () => Object.values(slates).filter(s=>statusOf(s)=='file' && (E
 // on a computer it sits in the progress line, which always shows; on a phone with the pools
 const allBtn = () => { const l = ENG ? freshUps() : [], n = l.length, e = l.reduce((t,s)=>t+entriesOf(s)[0], 0); return n ? `<button class="primary pall" data-pool="get" title="Every file that's ready and not uploaded yet, or changed since you uploaded it. Slates that have locked are left out.">Download ${n==1 ? '1 upload' : 'all '+n} (${e} ${e==1?'entry':'entries'})</button>` : ''; };
 let saving = false;
+/* Right before a download: does another device have a newer pool? This page may have been asleep or offline since it last looked.
+   When that can't be found out, the first tap says so and a second one within a minute downloads anyway. */
+let unsure = 0, looked = 0;
+async function lookFirst(){
+  if(!ghSync() || Date.now()-looked < 20e3) return true; // just looked: an iPhone may want a second tap to open its save sheet
+  if(Date.now()-unsure < 60e3) return true;
+  if(await Promise.race([readFiles(), new Promise(r=>setTimeout(()=>r(false), 4000))])){ looked = Date.now(); return true; }
+  unsure = Date.now(); log("Couldn't check your other devices for a newer pool. Tap again to download this device's file anyway."); return false;
+}
 async function saveFiles(list){
   if(saving || !list.length) return; saving = true;
   try{
+    if(!await lookFirst()) return;
+    const stale = list.filter(s=>engOf(s)?.old); list = list.filter(s=>!stale.includes(s) && engOf(s)?.file);
+    if(stale.length){ render(); const o = engOf(stale[0]).old; log(`${stale.length==1 ? 'Not downloaded' : stale.length+' files not downloaded'}: ${o.m ? 'you made this file by hand on your '+o.n : 'your '+o.n+' used a newer pool'}.${stale.length==1 ? '' : ' See the list next to the graph.'}`); }
+    if(!list.length) return;
     const e = await ENG.save(list.map(s=>engOf(s).id), window); if(e) return log(e);
     const o = LS.get('upOpened', {}); for(const x in o) if(!slates[x]) delete o[x]; for(const s of list) o[s.key] = Date.now()+1000;
     LS.set('upOpened', o); FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES); render();
@@ -1622,6 +1653,7 @@ async function planAlerts(auto, test){
   LS.set('topic', topic); LS.set('timing', {mFirst, mSwap, mBuf, mUp}); LS.set('autoSchedule', true);
   if(!ghSync()){ relayStatus(NTFY_BLOCKED, true); if(!auto) log(NTFY_BLOCKED); return; }
   clearTimeout(alertRetry);
+  if(Date.now()-filesOk > 5e3) await readFiles(); // a newer pool on another device brings an alert back
   // marks made on another device since this page last looked: without them an alert that device cancelled would come back
   try{ const g = await SettingsSync.pull(GH_SLATES); if(g && g.value && Array.isArray(g.value.slates) && mergeDone(SlateCopies.join(g.value.slates)).changedLocal){ save(); render(); } }catch(e){}
   let remote = null; try{ remote = await SettingsSync.pull(GH_ALERTS); }catch(e){}

@@ -23,5 +23,8 @@ const S = require('../js/settings-sync.js');
   busy = 99; busyStatus = 409; puts = 0; t('gives up after 8 tries', await S.push('lock-alerts', {a:3}, 600)===false && puts===8, puts);
   busy = 99; busyStatus = 401; puts = 0; t('a refused token stops at once', await S.push('lock-alerts', {a:3}, 600)===false && puts===1, puts);
   busy = 0;
+  t('two devices adding at the same moment both keep theirs', (await Promise.all([1,2,3].map(n=>S.update('list', v=>[...(v||[]), n])))).every(Boolean) && (await S.pull('list')).value.length===3);
+  let first = true; t('another device writes between read and write: starts again from its value', await S.update('list', v=>{ if(first){ first = false; const f = files['/repos/me/dfs-history/contents/settings/list.json'], d = JSON.parse(Buffer.from(f.content,'base64')); d.value.push(9); files['/repos/me/dfs-history/contents/settings/list.json'] = {sha:'other', content:Buffer.from(JSON.stringify(d)).toString('base64')}; } return [...v, 4]; }) && (await S.pull('list')).value.join()==='1,2,3,9,4', (await S.pull('list')).value);
+  await S.push('ahead', 1, Date.now()+9e6); t('works when another device\'s clock is ahead', await S.update('ahead', ()=>2) && (await S.pull('ahead')).value===2);
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail?1:0);
 })();
