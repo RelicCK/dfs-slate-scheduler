@@ -173,6 +173,7 @@ details.fold>summary b{font-size:15px}
 .dlbar{margin-top:8px}.dlbar .tiny{display:block;margin-top:5px}
 .dlbar a.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 12px;text-decoration:none;line-height:1.3}
 .dlbar a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.dlbar a.btn.DK{background:color-mix(in srgb,var(--dk) 78%,#000);border-color:transparent;color:#fff}.dlbar a.btn.FD{background:color-mix(in srgb,var(--fd) 78%,#000);border-color:transparent;color:#fff} /* the Upload buttons on Slate Locks look the same */
 .subnav a.due{color:var(--warn);font-weight:600}
 @media (max-width:700px){
   .dlbar .row{flex-wrap:nowrap}.dlbar .row>*{flex:1 1 auto;min-height:46px;font-weight:600;font-size:15px;padding:6px 8px;display:flex;align-items:center;justify-content:center;text-align:center}
@@ -613,7 +614,7 @@ function showNext(){
   const done = isDone(), up = $('upSite'), nx = $('nextS'), next = nextSlate();
   $('dl').classList.toggle('primary', !done); up.hidden = !done; nx.hidden = !(done && next);
   if(done) $('dl').textContent = 'Download again'; else if(F.done && RES && ENT) $('dlMsg').textContent = 'Picks changed since you downloaded. '+$('dlMsg').textContent;
-  if(!up.hidden){ up.href = ENT.site==='FD' ? SSStart.FD_UPCOMING : SSStart.DK_EDIT; up.textContent = 'Upload on '+ENT.site; }
+  if(!up.hidden){ up.href = ENT.site==='FD' ? SSStart.FD_UPCOMING : SSStart.DK_EDIT; up.textContent = 'Upload on '+ENT.site; up.classList.toggle('DK', ENT.site!=='FD'); up.classList.toggle('FD', ENT.site==='FD'); }
   if(!nx.hidden) nx.textContent = 'Next slate ›';
   paintAll(); toRooting();
 }
