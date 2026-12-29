@@ -65,6 +65,11 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Sim Savant's export (Dec 13) has no Savant Score column; the file comes sorted by it, best first, so without the column the page ranks by file order.
 - Several pools can be chosen at once: each is a slate with its own chip, matched to its entries file, and stays in this browser for 12 hours (IndexedDB `dfsSavantPage`). "Pick" on a Slate Locks card opens the page on that slate (`?for=<slate key>`). The download button is in the sticky header (on a phone the tabs scroll away and the button stays); after a download it offers the site's upload page and the next slate. "Downloaded" only shows while the picks still match the file you downloaded.
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file, only with the slate's entries file. Without one the main button asks for it, and "Picks list only" saves a list named "NOT FOR UPLOAD ..." (DK and FD reject it: no entry IDs or contests). Not part of the contest ledger.
+- Upload files for every slate at once (`js/pool-folder.js`, `node tests/pool-folder-tests.js`):
+  - Computers (Chrome / Edge): choose the folder you export Sim Savant pools to (not Downloads itself). While the page is open, each slate's upload file is kept in `Ready to upload/<date>/` there, with entries files taken from Slate Locks. It's remade when a newer pool, a newer entries file or your settings change it, and left alone from the slate's first lock on.
+  - Phones and other browsers: choose every pool at once, then "Get all files" (iPhone: the share sheet, Save to Files).
+  - With History sync on, `settings/pool-files.json` records which device used the newest pool per slate (contest IDs, pool time, fingerprint). A device with an older pool says so, and takes back the folder file it wrote itself if it's unchanged.
+  - Nothing here reads from or signs in to Sim Savant, DraftKings or FanDuel: exporting and uploading stay by hand.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.
 
 ## Rooting (`rooting.html`)
