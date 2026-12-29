@@ -28,6 +28,7 @@
 */
 (function(root){
 'use strict';
+const soc = () => (typeof module!=='undefined' && module.exports) ? require('./soccer.js') : root.Soccer;
 const KEY = 'ledger', API = 'https://api.github.com', INDEX = 'ledger/index.json.gz', FORMAT = 'dfs-contest-ledger', VERSION = 1;
 const DUE_DAYS = 21; // stop asking for results after three weeks
 const EXTRA_N = Infinity, EXTRA_DAYS = 9, EXTRA_MIN_FEE = 3, EXTRA_MAX_FEE = 100, EXTRA_MIN_PRIZE = 5000, EXTRA_V = 2; // contests you didn't enter added per DK slate; asked for while DK keeps their standings
@@ -159,7 +160,7 @@ function slateMeta({site, sport, entText, entName, poolName, today}){
   today = today || etDate();
   const games = new Map(); let first = null;
   const re = /\b([A-Z0-9]{2,5})@([A-Z0-9]{2,5})\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/g;
-  let m; const s = String(entText||'');
+  let m; const s = soc().atGames(entText);
   while((m = re.exec(s))){
     const g = m[1]+'@'+m[2], ymd = `${m[5]}-${m[3]}-${m[4]}`, hr = (+m[6]%12) + (m[8]==='PM'?12:0), t = ymd+' '+String(hr).padStart(2,'0')+':'+m[7];
     if(!games.has(g) || games.get(g) > t) games.set(g, t);
@@ -185,7 +186,7 @@ function slateMeta({site, sport, entText, entName, poolName, today}){
    DraftKings: the entries file's game times. FanDuel files have none, so Slate Locks' times stand in. */
 function laterGames(text, entName, games, date){
   const days = new Map(), re = /\b([A-Z0-9]{2,5}@[A-Z0-9]{2,5})\s+(\d{2})\/(\d{2})\/(\d{4})\s+\d{1,2}:\d{2}\s*(?:AM|PM)/g; let m;
-  while((m = re.exec(String(text||'')))) days.set(m[1], `${m[4]}-${m[2]}-${m[3]}`);
+  text = soc().atGames(text); while((m = re.exec(text))) days.set(m[1], `${m[4]}-${m[2]}-${m[3]}`);
   return days.size ? laterOf(days, date) : fdLater(fdSlateId(text, entName), games, date);
 }
 // date: the slate's day when it's known (a file exported mid-slate only has times for the games still to come)
@@ -254,7 +255,7 @@ function fdFirstTime(text, entName, games){
 /* How many different start (lock) times the slate's games have: DK entries files list each game's time; FD ones don't, so
    Slate Locks' times stand in. 0 = unknown. 1 = every game locks together (like showdown: no late swap). */
 function lockTimes(text, entName){
-  const s = String(text||''), re = /\b([A-Z0-9]{2,5})@([A-Z0-9]{2,5})\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/g, ts = new Set(); let m;
+  const s = soc().atGames(text), re = /\b([A-Z0-9]{2,5})@([A-Z0-9]{2,5})\s+(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/g, ts = new Set(); let m;
   while((m = re.exec(s))) ts.add(m[5]+m[3]+m[4]+' '+((+m[6]%12) + (m[8]==='PM'?12:0))+':'+m[7]);
   if(ts.size) return ts.size;
   const games = fdGames(s); if(!games.size) return 0;
@@ -744,7 +745,7 @@ function catchUp(){ return backfill().then(()=>importEntries()).then(n=>{ const 
 /* A slate that wasn't saved from the Picker, started by hand (from its standings files). */
 function createSlate({date, sport, label, site}){
   date = /^\d{4}-\d{2}-\d{2}$/.test(date||'') ? date : addDays(etDate(), -1);
-  site = site || 'DK'; sport = String(sport||'').toUpperCase(); label = String(label||'').trim().toUpperCase().replace(/\s*@\s*/g,'@') || 'Slate';
+  site = site || 'DK'; sport = soc().norm(sport); label = String(label||'').trim().toUpperCase().replace(/\s*@\s*/g,'@') || 'Slate';
   const L = load(), key = [date, site, sport, label].join('|'), now = Date.now();
   if(!L.slates[key]) L.slates[key] = {key, date, site, sport, label, games: /@/.test(label) ? [label] : [], createdAt: now, files:{}, contests:{}, manual: true, updatedAt: now};
   delete L.deleted[key]; save(L);
@@ -761,7 +762,7 @@ function isTop1Pool(t){ const S = root.SsScoreCore; if(S && S.isTop1Pool) return
   const d = rows.slice(1).filter(r=>r.some(c=>String(c).trim()!=='')); return d.length>0 && d.filter(r=>{ const v = String(r[j]==null?'':r[j]).replace(/[%,\s]/g,''); return v!=='' && !isNaN(v); }).length >= d.length/2; }
 const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), sv_pool0: t=>KIND_CHECK.sv_pool(t), sv_pool: t=>{ const h = t.split(/\r?\n/)[0]||''; return (/savant\s*score/i.test(h) || (/(^|,)\s*proj/i.test(h) && /iterscore|top\s*1\s*%/i.test(h))) && !isTop1Pool(t); }, proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
 async function addSlateFile(key, kind, file){
-  const text = await file.text();
+  const text = await soc().readText(file);
   if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'SaberSim lineups export (pool format) or entries file with lineups filled in', sv_pool:'Sim Savant lineup pool export (sorted by Savant Score)', sv_pool0:'Sim Savant lineup pool export (sorted by Savant Score)'})[kind]}.`);
   const f = await storeBytes(file.name, enc(text));
   const L = load(), r = L.slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
@@ -780,7 +781,7 @@ async function addSlateFile(key, kind, file){
 /* Add a Sim Savant set to a slate. kind: one of SETS, or null to tell it from the file name.
    The file must be a DraftKings upload / entries file holding your entry IDs on that slate. */
 async function addSet(key, kind, file){
-  const text = await file.text();
+  const text = await soc().readText(file);
   kind = kind || setKind(file.name);
   if(!kind) throw new Error(`Couldn't tell which Sim Savant set ${file.name} is from its name. Use that set's button.`);
   const ids = setEntryIds(text);
@@ -828,7 +829,7 @@ function queueSets(key, files){
 /* A dropped DraftKings upload file: if its entry IDs are on a slate from an earlier day that still lacks sets
    (or the name says it's a set), queue it there. null when it isn't one (then it's an entries file for the Picker). */
 async function addSetAuto(file){
-  const ids = setEntryIds(await file.text()); if(!ids) return null;
+  const ids = setEntryIds(await soc().readText(file)); if(!ids) return null;
   let best = null, bn = 0;
   for(const [k, r] of Object.entries(load().slates)){ let n = 0; for(const c of Object.values(r.contests||{})) for(const e of c.entries||[]) if(ids.has(e)) n++; if(n > bn || (n===bn && n && r.date > best[1].date)){ bn = n; best = [k, r]; } }
   const named = !!setKind(file.name);
@@ -867,10 +868,10 @@ function nameDate(name){ const n = String(name||''); let m = /(20\d\d)-(\d\d)-(\
    (projections exports: NFL_2026-12-10-815pm_DK_SHOWDOWN_MIN--NE.csv, NBA_..._SAS-vs-BOS.csv; first team = away). */
 function nameSlate(name){
   const n = String(name||''), site = /(^|[_\-\s])fd([_\-\s.]|$)|fanduel/i.test(n) ? 'FD' : /(^|[_\-\s])dk([_\-\s.]|$)|draftkings/i.test(n) ? 'DK' : '';
-  const sp = /(?:^|[_\-\s])(nfl|nba|nhl|mlb|wnba|cfb|cbb|pga|soc|mma)(?=[_\-\s.]|$)/i.exec(n), t = /(?:^|[_\-\s])(\d{1,2})(\d\d)?\s*(am|pm)(?=[_\-\s.(]|$)/i.exec(n);
+  const sp = /(?:^|[_\-\s])(nfl|nba|nhl|mlb|wnba|cfb|cbb|pga|soc|soccer|epl|mls|ucl|uel|mma)(?=[_\-\s.]|$)/i.exec(n), t = /(?:^|[_\-\s])(\d{1,2})(\d\d)?\s*(am|pm)(?=[_\-\s.(]|$)/i.exec(n);
   let time = null; if(t){ let h = +t[1] % 12; if(/pm/i.test(t[3])) h += 12; time = pad2(h)+':'+(t[2]||'00'); }
   const g = /_([A-Z]{2,4})(?:--|-vs-|-at-|-@-|@)([A-Z]{2,4})(?=[_.\s(]|$)/.exec(n);
-  return {site, sport: sp ? sp[1].toUpperCase() : '', date: nameDate(n), time, label: g ? g[1]+'@'+g[2] : ''};
+  return {site, sport: sp ? soc().norm(sp[1]) : '', date: nameDate(n), time, label: g ? g[1]+'@'+g[2] : ''};
 }
 const timeLabel = hm => { const [h, m] = hm.split(':').map(Number); return (h%12||12)+':'+pad2(m)+(h<12 ? ' AM' : ' PM'); };
 /* DraftKings slate of a SaberSim file nobody saved yet: the saved lobby for that day (contest-data branch) lists its
@@ -929,7 +930,7 @@ function poolMinSal(text){
   return isFinite(m) ? m : null;
 }
 async function placeSavant(key, file, o={}){
-  const text = await file.text(); if(isTop1Pool(text)) throw new Error(`${file.name} is a Top 1% pool (Top 1% column filled, no Savant Score column), not a Savant Score export, so it isn't saved for the Savant Score backtest.`); if(!KIND_CHECK.sv_pool(text)) throw new Error(`${file.name} doesn't look like a Sim Savant lineup pool export.`);
+  const text = await soc().readText(file); if(isTop1Pool(text)) throw new Error(`${file.name} is a Top 1% pool (Top 1% column filled, no Savant Score column), not a Savant Score export, so it isn't saved for the Savant Score backtest.`); if(!KIND_CHECK.sv_pool(text)) throw new Error(`${file.name} doesn't look like a Sim Savant lineup pool export.`);
   const r = load().slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const fs = r.files||{}, mine = poolMinSal(text);
   const h = await sha(enc(text)); for(const k of ['sv_pool','sv_pool0']) if(fs[k] && fs[k].hash===h) return {kind: k, same: true, msg: `${file.name} is already on ${r.label}.`};
@@ -955,7 +956,7 @@ async function addSavantPools(files, onStep){
   const msgs = []; let ok = 0, bad = 0;
   for(let fi=0; fi<files.length; fi++){ const file = files[fi];
     if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
-    const text = await file.text();
+    const text = await soc().readText(file);
     if(isTop1Pool(text)){ msgs.push(`${file.name}: a Top 1% pool, not a Savant Score export (skipped).`); bad++; continue; }
     if(!KIND_CHECK.sv_pool(text)){ msgs.push(`${file.name}: not a Sim Savant lineup pool export.`); bad++; continue; }
     const ids = new Set(); { const rows = root.DupeCore.parseCSV(text), h = (rows[0]||[]).map(x=>String(x).trim()); let n = h.findIndex(x=>/^proj/i.test(x)); if(n<0) n = 6;
@@ -980,7 +981,7 @@ async function addSaberSimFiles(files, onStep){
     if(onStep) onStep(`Matching ${file.name} (${fi+1} of ${files.length})…`);
     // a pool-format export with only a few hundred lineups is the lineups you played (SaberSim exports the chosen
     // lineups with the same columns as the pool, which is 5,000)
-    const text = await file.text(), kind = SBC.isPool(text) ? (sbRowCount(text) <= SB_PLAYED_MAX ? 'sb_played' : 'sb_pool') : SBC.isProj(text) ? 'sb_proj' : null;
+    const text = await soc().readText(file), kind = SBC.isPool(text) ? (sbRowCount(text) <= SB_PLAYED_MAX ? 'sb_played' : 'sb_pool') : SBC.isProj(text) ? 'sb_proj' : null;
     if(!kind && /entry[\s_]*id/i.test(text.split(/\r?\n/)[0]||'')){
       // an entries file: with lineups filled in = the lineups SaberSim assigned (what you played), matched by entry IDs
       // (else contest IDs); empty = the initial entries file, which starts or updates its slate
@@ -1028,7 +1029,7 @@ function skipSets(key, on=true){ const L = load(), r = L.slates[key]; if(!r) ret
    the Sim Savant sets like any other slate. */
 async function startFromEntries(file){
   const PC = root.PickerCore; if(!PC) throw new Error('Reload the page and try again.');
-  const text = await file.text(); let ent;
+  const text = await soc().readText(file); let ent;
   try{ ent = PC.parseEntries(text); }catch(e){ throw new Error(file.name+': '+e.message); }
   if(!ent.entries.length) throw new Error(file.name+' has no entries in it.');
   const sport = PC.detectSport(file.name, {slots: ent.slots}, ent);
@@ -1274,7 +1275,7 @@ function paint(){
   if(!(due.length && v.open)) h += noteHtml(); // else it's up by the buttons (toolsRow)
   h += `<div class="tiny" style="margin-top:6px">${syncLine}</div>`;
   h += `<div class="row small" style="margin-top:6px;gap:14px">${all.length ? `<a href="#" id="lgAll">${showAll?'Hide':'Show'} all slates</a>` : ''}<a href="#" id="lgEnt">Start a slate from an entries file</a><a href="sabersim.html">SaberSim files →</a><a href="#" id="lgSS" title="${ssPaused() ? 'Sim Savant sets, pools and projections are on hold: not asked for, hidden here and left out of the Backtest. Nothing is deleted.' : 'Put Sim Savant on hold: stop asking for its sets, pools and projections and hide them. Nothing is deleted.'}">${ssPaused() ? 'Sim Savant: paused · turn on' : 'Pause Sim Savant'}</a><a href="#" id="lgNew">${showNew?'Cancel':'…or from standings'}</a></div>`;
-  if(showNew){ const sp = ['NFL','NBA','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','F1','OTHER'];
+  if(showNew){ const sp = ['NFL','NBA','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOC','F1','OTHER'];
     h += `<div class="lgs"><div class="note" style="margin:0 0 6px">For a slate that wasn't loaded here. Pick the day the games were played, then choose its DraftKings contest standings files (one per contest). Your entries are found by your DraftKings name (${esc(myName())}). You can add the pool, projections and entries file to it afterwards under Show all slates.</div>
       <div class="row"><input type="date" id="lgD" value="${addDays(etDate(), -1)}" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">
       <select id="lgS" style="font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)">${sp.map(x=>`<option${x==='NFL'?' selected':''}>${x}</option>`).join('')}</select>

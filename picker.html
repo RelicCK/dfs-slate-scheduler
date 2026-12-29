@@ -159,16 +159,17 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="out"></div>
 </main>
 
+<script src="js/soccer.js?v=1"></script>
 <script src="js/dupe-core.js?v=26"></script>
-<script src="js/picker-core.js?v=39"></script>
+<script src="js/picker-core.js?v=40"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/results-folder.js?v=1"></script>
-<script src="js/ledger.js?v=37"></script>
+<script src="js/ledger.js?v=38"></script>
 <script src="js/ss-score-core.js?v=21"></script>
 <script src="js/settings-sync.js?v=3"></script>
-<script src="js/rooting.js?v=2"></script>
+<script src="js/rooting.js?v=3"></script>
 <script src="js/entry-sync.js?v=4"></script>
-<script src="js/ss-start.js?v=5"></script>
+<script src="js/ss-start.js?v=6"></script>
 <script>
 const $ = id => document.getElementById(id), PC = window.PickerCore;
 const S = {limits:{}, pool:null, ent:null, poolName:'', entName:'', entAuto:false, res:null, projText:'', projName:''};
@@ -314,7 +315,7 @@ async function readFiles(files, forced){
   for(const f of files){
     // finished contest standings (DraftKings zip or CSV) go to the contest ledger
     if(!forced && window.Ledger && /\.zip$/i.test(f.name)){ try{ const r = await Ledger.addResult(f); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msg)+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }
-    const t = await f.text();
+    const t = await Soccer.readText(f);
     // a Sim Savant set (a DraftKings upload file for an earlier slate still missing sets) is queued on its slate in the ledger
     // Sim Savant paused: an entries file with lineups filled in = the SaberSim lineups you played, saved on its slate
     if(!forced && window.Ledger && Ledger.ssPaused && Ledger.ssPaused() && Ledger.setEntryIds(t)){ try{ const r = await Ledger.addSaberSimFiles([f]); $('msg').innerHTML = '<span class="'+(r.ok?'good':'warn')+'">'+esc(r.msgs.join(' '))+'</span>'; }catch(e){ $('msg').innerHTML = '<span class="warn">'+esc(f.name)+': '+esc(e.message)+'</span>'; } continue; }

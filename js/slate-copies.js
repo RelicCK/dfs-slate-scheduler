@@ -7,6 +7,8 @@
 */
 (function(root){
 'use strict';
+// soccer slates saved as "EPL" with "TOT vs BHA" games
+const fixSlate = s => ((typeof module!=='undefined' && module.exports) ? require('./soccer.js') : root.Soccer).fixSlate(s);
 const ids = s => (s.contests||[]).map(c=>c.id).filter(Boolean).map(String);
 function same(a, b){
   if(a.site!=='DK' || b.site!=='DK') return false;
@@ -42,7 +44,7 @@ function merge(a, b){
 /* [slates] -> the same list with copies of one slate joined */
 function join(list){
   const out = [];
-  for(const s of [...list].sort((a, b)=>(a.addedAt||0)-(b.addedAt||0))){
+  for(const s of list.map(fixSlate).sort((a, b)=>(a.addedAt||0)-(b.addedAt||0))){
     let m = s, at = out.length;
     for(let i=out.length-1; i>=0; i--) if(same(out[i], m)){ m = merge(out[i], m); out.splice(i, 1); at = i; }
     out.splice(at, 0, m);

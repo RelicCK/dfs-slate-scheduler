@@ -27,6 +27,7 @@
 (function(root){
 'use strict';
 const DC = (typeof module!=='undefined' && module.exports) ? require('./dupe-core.js') : root.DupeCore;
+const SOC = (typeof module!=='undefined' && module.exports) ? require('./soccer.js') : root.Soccer;
 const CAP_SLOTS = ['CPT','MVP','CAPTAIN','STAR','PRO'];
 const num = v => { const s = String(v==null?'':v).replace(/[%,$\s]/g,''); return s==='' ? NaN : Number(s); };
 const roundHalfEven = x => { const f = Math.floor(x), d = x-f; if(Math.abs(d-0.5) < 1e-9) return f%2===0 ? f : f+1; return Math.round(x); };
@@ -312,6 +313,13 @@ function contestGroup(e, over){
    are copied exactly as they are in the entries file when they already hold a lineup, and left out when blank. */
 /* opt.groups = [{only, picks}, ...] fills each group's entries from its own picks (e.g. single-entry contests with
    the single entry rules, the rest with the regular rules) in one file; an entry goes to the first group that takes it. */
+/* Slot names as compared between a pool and an entries file. Soccer spells them differently from file to file ("FWD / MID",
+   "FWD/MID", "F/M"; "GK", "G"), and a lineup in the wrong order would be refused, so there they're brought to one spelling. */
+function slotKeys(...lists){
+  const up = s => String(s).toUpperCase(); if(!lists.some(SOC.isSlots)) return up;
+  const one = {FWD:'F', MID:'M', DEF:'D', G:'GK'};
+  return s => up(s).split('/').map(x=>x.trim()).map(x=>one[x]||x).sort().join('/');
+}
 function uploadCSV(pool, ent, picks, opt){
   const only = opt && opt.only;
   const groups = opt && opt.groups ? opt.groups : [{only, picks}];
@@ -319,7 +327,7 @@ function uploadCSV(pool, ent, picks, opt){
   const per = new Map(); entries.forEach(e=>per.set(e.contestId, (per.get(e.contestId)||0)+1));
   const order = entries.map((e,i)=>({e,i})).filter(o=>fill[o.i]).sort((a,b)=>per.get(a.e.contestId)-per.get(b.e.contestId) || a.i-b.i);
   // map pool slot order to entries slot order by name when they differ
-  const ps = pool.slots.map(s=>s.toUpperCase()), es = ent.slots.map(s=>s.toUpperCase());
+  const sk = slotKeys(pool.slots, ent.slots), ps = pool.slots.map(sk), es = ent.slots.map(sk);
   let map = es.map((_,j)=>j);
   if(es.length===ps.length && es.join()!==ps.join()){
     const used = new Set(); map = es.map(s=>{ const j = ps.findIndex((p,k)=>p===s && !used.has(k)); if(j>=0) used.add(j); return j; });
@@ -385,11 +393,13 @@ function parseProjections(text, key){
 
 /* Which sport a slate is: from the Sim Savant file name (nba-dk-..., nfl-fd-...), then the entries file's
    contest names, then the pool's roster slots. '' when unknown. */
-const SPORTS = ['NBA','WNBA','NFL','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOCCER','LOL','CS'];
+const SPORTS = ['NBA','WNBA','NFL','NHL','MLB','CFB','CBB','PGA','NASCAR','MMA','SOC','LOL','CS'];
 function detectSport(poolName, pool, ent){
   const m = /^\s*([a-z]+)[-_ ]/i.exec(String(poolName||''));
-  if(m && SPORTS.includes(m[1].toUpperCase())) return m[1].toUpperCase();
+  if(m && SPORTS.includes(SOC.norm(m[1]))) return SOC.norm(m[1]);
+  const fd = /^FanDuel-([A-Za-z0-9]+)-\d{4}-/.exec(String(poolName||'')); if(fd && SOC.norm(fd[1])===SOC.SPORT) return SOC.SPORT;
   if(ent && ent.entries) for(const e of ent.entries){ const c = /\b(WNBA|NBA|NFL|NHL|MLB|CFB|CBB)\b/.exec(String(e.contest||'').toUpperCase()); if(c) return c[1]; }
+  if(SOC.isSlots(pool && pool.slots) || (ent && (SOC.isSlots(ent.slots) || (ent.entries||[]).some(e=>SOC.isContest(e.contest))))) return SOC.SPORT;
   const sl = new Set(((pool && pool.slots) || []).map(x=>String(x).toUpperCase().replace(/\d+$/,'')));
   if(sl.has('PG') || sl.has('SG') || (sl.has('C') && sl.has('F') && sl.has('G') && !sl.has('W'))) return 'NBA';
   if(sl.has('W') || (sl.has('D') && sl.has('G'))) return 'NHL';
@@ -402,6 +412,7 @@ function detectSport(poolName, pool, ent){
    FanDuel MLB $35,000. On FanDuel, if the pool has a lineup above the table's cap, the cap is the pool's top salary rounded up to $5,000. */
 const DK_CAP = 50000, FD_CAPS = {NHL:55000, MLB:35000};
 function salaryCap(site, sport, pool){
+  if(site==='FD' && sport===SOC.SPORT) return !(pool && pool.rows || []).some(r=>r.sal > 1000) ? 100 : 60000; // FanDuel soccer: a 100-point budget (single game: dollars)
   let c = site==='FD' ? (FD_CAPS[sport] || 60000) : DK_CAP;
   let mx = 0; for(const r of (pool && pool.rows) || []) if(r.sal > mx) mx = r.sal;
   if(site==='FD' && mx > c) c = Math.ceil(mx/5000)*5000;
@@ -409,7 +420,7 @@ function salaryCap(site, sport, pool){
 }
 function siteMinSal(dkMin, site, sport, pool){
   const v = Number(dkMin)||0; if(!(v>0)) return 0;
-  return Math.round(v * salaryCap(site, sport, pool) / DK_CAP / 100) * 100;
+  const cap = salaryCap(site, sport, pool); return cap <= 1000 ? Math.round(v * cap / DK_CAP) : Math.round(v * cap / DK_CAP / 100) * 100;
 }
 
 const api = {projCopies, DK_CAP, salaryCap, siteMinSal, QUALITY, QUALITY_RANK, ownStats, pctCut, detectSport, parseProjections, matchSavedEntries, parsePool, parseEntries, identity, pick, summarize, uploadCSV, isSingleEntry, contestSize, contestGroup, entryLineups, SMALL_FIELD, roundHalfEven};
