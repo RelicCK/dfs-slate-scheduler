@@ -280,6 +280,9 @@ a.act:hover,button.act:hover{filter:brightness(1.12)}
 .dacts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding-top:3px;font-size:13px}.dacts a,.lnk{color:var(--accent);font-weight:600;font-size:13px;text-decoration:none}.lnk,.lnk.dlb{display:inline-flex;width:auto;height:auto;gap:4px;align-items:center;border:0;background:none;padding:2px 0}.lnk.warn{color:var(--warn);margin-left:auto}.lnk:hover,.dacts a:hover{text-decoration:underline}
 .tset{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 14px 8px;font-size:13.5px}.det .tset{padding:0}.tset input{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 /* graph */
+/* quiet by default: only the slate's own name, files ready to upload and the next lock stand out */
+.glabel .gtxt,#timelineCard .money{color:var(--muted)}.glabel .a-pool{border-color:transparent;color:var(--muted);font-weight:500}.glabel .a-pool:hover{border-color:var(--line);color:var(--ink)}
+.glow .gtxt,.glow .muted,#timelineCard .glow .money{color:color-mix(in srgb,var(--muted) 55%,var(--ink))}.glabel.glow .a-pool{border-color:color-mix(in srgb,var(--muted) 55%,transparent);color:var(--ink);font-weight:700}
 button.gtxt{border:0;background:none;padding:0 0 0 2px;border-radius:4px;text-align:left;font-size:inherit}.sname{font-weight:700}.grow.sel{background:color-mix(in srgb,var(--accent) 10%,var(--card))}.legend u{display:inline-block;width:16px;height:6px;border-radius:3px;margin-right:5px;vertical-align:2px}.gtick.tneed{background:var(--need)!important}
 .gtime{font-variant-numeric:tabular-nums}.gbar{opacity:.75}
 @media (min-width:1000px){
@@ -928,6 +931,7 @@ function actBtn(s){
   return `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="Opens the Picker on this slate. With its folder on, this changes to File ready by itself.">Add pool</a>`;
 }
 // name for the first line (the site's name, or the matchup), games for the second
+const shortType = s => /showdown|single game/i.test(s.type) ? 'SD' : s.type; // in the graph, so the matchup fits
 function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? {name:n, sub:g} : s.games.length==1 ? {name:g, sub:''} : {name:'', sub:g}; }
 
 // ---------- progress line ----------
@@ -1126,7 +1130,7 @@ function renderDay(){
     const seen = es.filter(e=>e.t >= hourMs(h0)), st = statusOf(s), P = nameParts(s);
     const ticks = seen.map(e=>`<button class="gtick ${e.kind=='first'?'first':''} ${e.t<now?'past':''} ${isDone(e.slate,e.t)?'tdone':''} ${isNeeded(e.slate,e.t)?'tneed':''}" data-key="${encodeURIComponent(e.slate.key)}" data-t="${e.t}" style="left:${pct(e.t)}%" title="${fmtTime(e.t)} ${kindLabel(e)}: ${e.games.join(', ')}. ${markTitle(e.slate,e.t)}. Hold (or right-click) for a note${noteOf(e.slate,e.t)?': '+esc(noteOf(e.slate,e.t)):''}">${isDone(e.slate,e.t)?'✓':isNeeded(e.slate,e.t)?'!':''}</button>${noteOf(e.slate,e.t)?`<button class="gnote" style="left:${pct(e.t)}%" data-note="${encodeURIComponent(s.key)}" data-t="${e.t}" title="${esc(noteOf(e.slate,e.t))}" aria-label="Note">${NOTE_SVG}</button>`:''}`).join('')
       + SlateStatus.labels(seen.map(e=>({x: pct(e.t), text: fmtTime(e.t).replace(/ [AP]M/,'').replace(':00','')})), trackW).map(l=>`<span class="gtime" style="left:${l.x}%">${l.text}</span>`).join('');
-    return `<div class="grow${selKey==s.key?' sel':''}"><div class="glabel ${glow?'glow':''}"><button class="gtxt" data-sel="${encodeURIComponent(s.key)}" title="${esc(slateName(s))}. Shows its details."><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(s.type)}${P.name?` <b class="sname">${esc(P.name)}</b>`:''}</span>${P.sub?`<span class="gl2 muted">${P.sub}</span>`:''}</button>${moneyTag(s)}${actBtn(s)}</div>
+    return `<div class="grow${selKey==s.key?' sel':''}"><div class="glabel ${glow?'glow':''}"><button class="gtxt" data-sel="${encodeURIComponent(s.key)}" title="${esc(slateName(s))}. Shows its details."><span class="gl1"><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b class="sname">${esc(P.name)}</b>`:''}</span>${P.sub?`<span class="gl2 muted">${P.sub}</span>`:''}</button>${moneyTag(s)}${actBtn(s)}</div>
       <div class="gtrack">${grid}${nowLine}<div class="gbar b-${st} ${before?'cont':''} ${goesOn?'more':''}" style="left:${lo}%;width:${Math.max(hi-lo,0.4)}%"></div>${ticks}</div></div>`;
   }).join('');
   const dayLabel = (day==todayKey()?'Today, ':(day==etDateKey(now+864e5)?'Tomorrow, ':'')) + fmtDay(hourMs(12));
