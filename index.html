@@ -250,14 +250,15 @@ button.gtick:hover{transform:scale(1.15)}
   .hdr .top>.row{order:4}
   .hdr #appVersionTip{order:5;flex:1 0 100%}
 }
-/* where a slate stands: one color per status, in the graph, the to-do list and the progress line. Green only means done. */
+/* where a slate stands: one color per status, in the graph, the to-do list and the progress line. Green only means done,
+   except the filled Upload buttons, which wear their site's color (darker than the badge, so white text reads well). */
 .b-pool,.b-locked{background:var(--pool)}.b-file,.b-sent{background:var(--accent)}.b-up{background:var(--done)}.b-need{background:var(--need)}
 .s-pool,.s-locked{color:var(--muted)}.s-file,.s-sent{color:var(--accent)}.s-up{color:var(--done)}.needtag{color:var(--needink)}
 button.primary,.seg button.on,.lkf button.on{color:var(--onacc)}
 button.chk.on{background:var(--done);border-color:var(--done);color:var(--ondone)}.gtick.tdone{background:var(--done)!important;color:var(--ondone)}
 .money{color:var(--ink);background:none;font-weight:500;font-size:13px;padding:0}
 .act{flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:112px;height:28px;padding:0;border:1px solid transparent;border-radius:7px;background:none;font-size:12.5px;font-weight:700;white-space:nowrap;text-decoration:none}
-.a-pool{border-color:color-mix(in srgb,var(--muted) 55%,transparent);color:var(--ink)}.a-file{background:var(--accent);color:var(--onacc)}.a-sent{border-color:var(--done);color:var(--done)}.a-up{color:var(--done)}.a-need{background:var(--need);color:#1a1200}
+.a-pool{border-color:color-mix(in srgb,var(--muted) 55%,transparent);color:var(--ink)}.a-file{color:#fff}.a-file.DK{background:color-mix(in srgb,var(--dk) 78%,#000)}.a-file.FD{background:color-mix(in srgb,var(--fd) 78%,#000)}.a-sent{border-color:var(--done);color:var(--done)}.a-up{color:var(--done)}.a-need{background:var(--need);color:#1a1200}
 a.act:hover,button.act:hover{filter:brightness(1.12)}
 .pf{display:none;background:var(--fail);color:#fff;border-radius:6px;padding:0 7px;font-weight:600}#prog{min-width:0}#timelineCard[hidden]{display:none!important}
 .pl{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 14px;font-size:14px;font-variant-numeric:tabular-nums}.pl strong{font-size:17px}.pl .needtag{font-size:14px}.pl .pn{margin-left:auto}.nx{color:var(--warn)}
@@ -948,8 +949,8 @@ function statusText(s, st){
 // the slate's next step
 function actBtn(s){
   const st = statusOf(s), f = firstEv(s), up = `<button class="act a-sent mk" data-key="${enc(s)}" data-t="${f?.t}" title="This page can't see your ${s.site=='DK'?'DraftKings':'FanDuel'} account, so you confirm it. Its alert then goes away.">Mark uploaded</button>`;
-  const E = engOf(s), go = t => `<a class="act a-file" data-open="${enc(s)}" href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener" title="Opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${t}</a>`;
-  if(E && E.get && (st=='up' ? notSaved(s) : st!='locked')) return `<button class="act a-file" data-up="${enc(s)}" data-id="${esc(E.id)}" title="Saves this slate's upload file, then opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${st=='up' ? 'Upload again' : 'Upload to '+s.site}</button>`;
+  const E = engOf(s), go = t => `<a class="act a-file ${s.site}" data-open="${enc(s)}" href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener" title="Opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${t}</a>`;
+  if(E && E.get && (st=='up' ? notSaved(s) : st!='locked')) return `<button class="act a-file ${s.site}" data-up="${enc(s)}" data-id="${esc(E.id)}" title="Saves this slate's upload file, then opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${st=='up' ? 'Upload again' : 'Upload to '+s.site}</button>`;
   if(newerFile(s, st)) return go('Upload again');
   if(st=='up') return `<button class="act a-up" data-sel="${enc(s)}" title="${statusText(s,st)}. Shows the slate's details.">✓ Uploaded</button>`;
   if(st=='locked') return f ? up.replace('a-sent','a-pool') : '<span class="act muted">Locked</span>';
