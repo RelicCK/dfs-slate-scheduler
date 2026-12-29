@@ -76,7 +76,10 @@ Picks your lineups from a Sim Savant lineup pool with the rules the backtests se
 - Exposure table: pool vs picks per player (and captain), sortable. Download: DK / FD upload file, only with the slate's entries file. Without one the main button asks for it, and "Picks list only" saves a list named "NOT FOR UPLOAD ..." (DK and FD reject it: no entry IDs or contests). Not part of the contest ledger.
 - Upload files for every slate at once (`js/pool-folder.js`, `node tests/pool-folder-tests.js`):
   - Computers (Chrome / Edge): choose the folder you export Sim Savant pools to (not Downloads itself). While the page is open, each slate's upload file is kept in `Ready to upload/<date>/` there, with entries files taken from Slate Locks. It's remade when a newer pool, a newer entries file or your settings change it, and left alone from the slate's first lock on.
-  - Phones and other browsers: choose every pool at once, then "Get all files" (iPhone: the share sheet, Save to Files).
+  - Slate Locks does all of this too: it runs this page hidden (`ss-score.html?engine=1`, `window.PickerEngine`), so the files come from the same code. It uses the folder already chosen here. With both pages open only one writes files (Web Lock `dfsPoolFolder`), and slates stay the same in both (BroadcastChannel `dfsSavantPage`).
+  - Phone: "Upload pool files" on Slate Locks takes every pool at once, then each slate's "Upload to DK / FD" saves its file (share sheet) and opens the site's upload page. A pool that matches no slate says so.
+  - A file you download here from your own pool, or with this slate's own settings, isn't replaced by an automatic one. When a newer pool or setting would change it, both pages say so and "Use the new one" switches (`held()`).
+  - Phones and other browsers, on this page: choose every pool at once, then "Get all files" (iPhone: the share sheet, Save to Files).
   - With History sync on, `settings/pool-files.json` records which device used the newest pool per slate (contest IDs, pool time, fingerprint). A device with an older pool says so, and takes back the folder file it wrote itself if it's unchanged.
   - Nothing here reads from or signs in to Sim Savant, DraftKings or FanDuel: exporting and uploading stay by hand.
 - `js/ss-score-core.js` (no DOM); `node tests/ss-score-tests.js` runs the checks.

@@ -265,6 +265,10 @@ a.act:hover,button.act:hover{filter:brightness(1.12)}
 #failbar{background:var(--fail);color:#fff;border-radius:8px;padding:7px 12px;font-size:14px}#failbar[hidden]{display:none}
 #failbar div{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}#failbar div+div{margin-top:6px}#failbar span{flex:1 1 220px}#failbar button{background:none;border-color:#fff;color:#fff;font-weight:600;padding:4px 12px}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;max-width:min(640px,calc(100vw - 24px));padding:9px 14px;border-radius:10px;background:var(--ink);color:var(--bg);font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.3);overflow-wrap:anywhere}#toast button{margin-left:12px;background:none;border:0;padding:4px;color:inherit;font-weight:700;text-decoration:underline}
+/* pool folder */
+#poolBox{padding:8px 14px;font-size:13.5px}#poolBox .pbx{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}#poolBox .pbx>span{flex:1 1 200px;min-width:0}
+#poolBox .ok{color:var(--done);font-weight:600}#poolBox ul{list-style:none;margin:6px 0 0;padding:0}#poolBox li{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:4px 0;border-top:1px solid var(--line)}#poolBox li>span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+#poolBox button:not(.lnk){padding:5px 12px;font-size:13.5px;font-weight:600}
 /* to-do list */
 #slates{display:flex;flex-direction:column;gap:8px}
 .grp{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}.grp.next{border-color:var(--warn)}.grp.fin .gt{color:var(--done)}.grp.idle{opacity:.75}
@@ -306,12 +310,13 @@ button.gtxt{border:0;background:none;padding:0 0 0 2px;border-radius:4px;text-al
   .pf{display:inline}
   .hdr #prog{position:sticky;top:calc(-1*var(--failh,0px));z-index:20;margin:0 -16px 10px;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
   .pl .pn{margin-left:0;flex-basis:100%}.pbar{margin-top:6px}
-  .layout{display:flex;flex-direction:column}#extras{display:contents}#ssStarts{order:1}#slates{order:2}#playTable{order:3;margin-top:12px}
+  .layout{display:flex;flex-direction:column}#extras{display:contents}#poolBox,#ssStarts{order:1}#slates{order:2}#playTable{order:3;margin-top:12px}
   .lkh .lkt{display:none}.lkh{flex-wrap:wrap}.lkh .seg{order:1;flex:1 0 100%}.lkh .lkf{order:2;margin-top:8px;gap:6px 12px}.seg button{flex:1;min-height:42px;font-size:15px;font-weight:600}.lkf button{min-height:36px;padding:4px 12px;font-size:14px}
   body.todo #timeline,body.todo #dayview,body.todo #lockNone{display:none}body.todo #timelineCard{border:0;background:none;padding:0}
   body:not(.todo) #slates,body:not(.todo) #extras>*{display:none}
   .act,.trow .act{width:118px;height:44px;font-size:14px}.trow{padding:8px 12px}.late .trow{padding:6px 12px}.trow .money{display:none}.tx{font-size:15px;min-height:44px}.t1{white-space:normal}
   .gh{flex-wrap:wrap;padding:11px 12px}.gm{order:9}.gh .needtag{order:10}.ga{order:11;margin-left:auto}.gm,.ga{margin-top:1px}.segs i{width:9px}
+  #poolBox{padding:10px 12px;margin-bottom:10px}#poolBox button:not(.lnk){min-height:44px;font-size:15px}#poolBox .pup{flex:1 0 100%}
   .det{padding:4px 12px 12px}.nin{font-size:16px;height:36px}.dl .chk{width:36px;height:36px}.dacts a,.lnk{min-height:36px;display:inline-flex;align-items:center;font-size:14px}.tset{padding:0 12px 10px}.tset input{font-size:16px}
   .gaxrow{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}.gaxis,.grow .gtrack{margin-left:150px;margin-right:16px}.gaxis{margin-top:4px}
   .grow{padding:3px 0;min-height:42px}.grow .glabel{position:absolute;left:0;top:0;bottom:0;width:142px;margin:0;padding:0 2px;font-size:12.5px}.grow .glabel.glow{margin-left:0;padding-left:2px}.grow .glabel .money,.grow .glabel .act{display:none}.gtxt{overflow:hidden}.gtxt .gl1 b{display:block;overflow:hidden;text-overflow:ellipsis}.gtxt .gl1:has(b)~.gl2{display:none}#failbar div{display:block}#failbar span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#failbar button{margin-top:5px}.gtxt .gl2{font-size:11.5px}
@@ -370,6 +375,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
   <div class="layout">
   <div id="extras">
+    <div class="card" id="poolBox" hidden></div>
     <div class="card" id="ssStarts" hidden></div>
     <div class="card" id="playTable" hidden></div>
   </div>
@@ -396,7 +402,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>
-<script src="js/pool-folder.js?v=1"></script>
+<script src="js/pool-folder.js?v=2"></script>
 <script src="js/slate-status.js?v=1"></script>
 <script>
 const TZ = 'America/New_York';
@@ -615,8 +621,10 @@ async function resolveFD(s){
 
 // ---------- files ----------
 async function handleFiles(files){
+  const pools = [];
   for(const f of files){
     const text = await Soccer.readText(f);
+    if(window.SSStart && SSStart.sniff(text)==='pool' && await engineUp()){ pools.push({f, text}); continue; } // the Picker's hidden copy makes the upload file
     const rows = parseCSV(text.replace(/^﻿/,''));
     if(!rows.length) continue;
     let s;
@@ -624,7 +632,7 @@ async function handleFiles(files){
     else if(rows[0].includes('entry_id')){ s = parseFD(rows, f.name); keepEntryFile(f.name, text); }
     else if(window.SSStart && SSStart.sniff(text) && window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ log(`Skipped ${f.name}: Sim Savant is paused (turn it on in the Picker's Contest ledger box)`); continue; }
     else if(window.SSStart && SSStart.sniff(text)){ log(`Finding the slate for ${f.name}…`); try{ log((await SSStart.add(f.name, text)).msg); }catch(e){ log(`${f.name}: ${e.message}`); } continue; }
-    else { log(`Skipped ${f.name}: not a DK or FD entries file or a Sim Savant file`); continue; }
+    else { log(`Skipped ${f.name}: not a DK or FD entries file or a Sim Savant file`); if(ENG) ENG.note(`${f.name}: not a Sim Savant pool or an entries file, so it isn't used.`); continue; }
     if(window.SSStart) try{ SSStart.entriesAdded(f.name, text); }catch(e){}
     s.addedAt = Date.now(); s.file = f.name;
     if(slates[s.key]){ // merge contests from repeat uploads
@@ -639,7 +647,15 @@ async function handleFiles(files){
   }
   for(const s of Object.values(slates)) if(s.site=='FD') await resolveFD(s);
   save(); render(); changed();
+  if(pools.length) await addPools(pools); else if(ENG) ENG.poke();
   if(LS.get('autoSchedule', false)) scheduleAlerts(true);
+}
+/* Sim Savant pools added by hand. One without an entries file gets a "Start from Sim Savant" card, which links to the download */
+async function addPools(pools){
+  let r; try{ r = await ENG.add(pools.map(p=>p.f)); }catch(e){ return log(`The pools could not be added: ${e.message}`); }
+  for(const p of pools) if(r.took.some(t=>t.pool===p.f.name && !t.ent) && !(window.Ledger && Ledger.ssPaused && Ledger.ssPaused())){ try{ await SSStart.add(p.f.name, p.text); }catch(e){} }
+  const no = r.took.filter(t=>!t.ent), n = r.took.length-no.length;
+  log([n ? `${n} pool${n==1?'':'s'} added.` : '', no.length ? `${no.length} match${no.length==1?'es':''} none of your slates.` : ''].filter(Boolean).join(' '));
 }
 
 // raw DraftKings and FanDuel entries files for the Lineup Picker page: kept on this device (last 4 days, newest 12)
@@ -884,7 +900,7 @@ function render(){
     LS.set('inplayByDay', ip); }
   migrateNotes();
   prune();
-  renderTodo(); renderProgress();
+  renderTodo(); renderProgress(); renderPools();
   renderLocks();
 }
 
@@ -911,28 +927,108 @@ function upMark(s){
   return Object.entries(s.done||{}).filter(([t])=>!left.has(t) && +t<Date.now()).map(([,v])=>markOf(v)).find(m=>m.st==2) || null;
 }
 function statusOf(s){
-  const f = firstEv(s);
-  return SlateStatus.status({done: !!upMark(s), lock: f ? f.t : 0, started: !f && s.games.some(g=>g.started), rec: recOf(s), opened: LS.get('upOpened', {})[s.key], now: Date.now()});
+  const f = firstEv(s), E = engOf(s);
+  const st = SlateStatus.status({done: !!upMark(s), lock: f ? f.t : 0, started: !f && s.games.some(g=>g.started), rec: recOf(s), opened: LS.get('upOpened', {})[s.key], now: Date.now()});
+  return E && E.get && (st=='pool' || st=='sent') ? 'file' : st; // made on this device, not saved yet
 }
 const UPLOAD_AT = {DK:'https://www.draftkings.com/lineup/upload', FD:'https://www.fanduel.com/upcoming'}; // as in js/ss-start.js, which loads later
 const dayTime = t => (etDateKey(t)==todayKey() ? '' : new Date(t).toLocaleDateString('en-US',{timeZone:TZ,weekday:'short'})+' ')+fmtTime(t);
+// made here since the upload you marked, and not saved yet (a phone or other browser without the folder)
+const notSaved = s => { const E = engOf(s), m = upMark(s); return !!(E && E.get && !E.locked && m && (E.redo || E.at>m.at)); };
+// a new file since the upload you marked (late news, another pool): it has to go up again
+const newerFile = (s, st) => { if(st!='up') return false; if(notSaved(s)) return true; const r = recOf(s), f = firstEv(s); return !!(r && f && f.t>Date.now() && r.at>upMark(s).at && r.at>(LS.get('upOpened', {})[s.key]||0)); };
 function statusText(s, st){
-  const r = recOf(s);
+  const r = recOf(s), E = engOf(s), bad = E && E.bad && !E.locked && st!='locked' ? `<span class="warn">${esc(E.t)}</span>` : '';
+  if(newerFile(s, st)) return `<span class="needtag">New file since you uploaded</span>`;
+  if(E && !E.locked && st=='pool') return bad || (E.get ? 'File ready' : E.t.startsWith('making') ? 'Making the file' : 'File ready');
+  if(bad && st!='up') return bad;
   return st=='up' ? 'Uploaded '+dayTime(upMark(s).at) : st=='locked' ? 'Locked, not marked uploaded' : st=='sent' ? 'Did it upload?'
-    : st=='file' ? 'File ready'+(r.d && r.d!=HERE && r.n ? ` on your ${esc(r.n)}` : '') : 'Needs pool';
+    : st=='file' ? 'File ready'+(r && !(E && E.get) && r.d && r.d!=HERE && r.n ? ` on your ${esc(r.n)}` : '') : 'Needs pool';
 }
 // the slate's next step
 function actBtn(s){
   const st = statusOf(s), f = firstEv(s), up = `<button class="act a-sent mk" data-key="${enc(s)}" data-t="${f?.t}" title="This page can't see your ${s.site=='DK'?'DraftKings':'FanDuel'} account, so you confirm it. Its alert then goes away.">Mark uploaded</button>`;
+  const E = engOf(s), go = t => `<a class="act a-file" data-open="${enc(s)}" href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener" title="Opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${t}</a>`;
+  if(E && E.get && (st=='up' ? notSaved(s) : st!='locked')) return `<button class="act a-file" data-up="${enc(s)}" data-id="${esc(E.id)}" title="Saves this slate's upload file, then opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">${st=='up' ? 'Upload again' : 'Upload to '+s.site}</button>`;
+  if(newerFile(s, st)) return go('Upload again');
   if(st=='up') return `<button class="act a-up" data-sel="${enc(s)}" title="${statusText(s,st)}. Shows the slate's details.">✓ Uploaded</button>`;
   if(st=='locked') return f ? up.replace('a-sent','a-pool') : '<span class="act muted">Locked</span>';
   if(st=='sent') return up;
-  if(st=='file') return `<a class="act a-file" data-open="${enc(s)}" href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener" title="Opens ${s.site=='DK'?"DraftKings' upload page":'FanDuel'}">Upload to ${s.site}</a>`;
-  return `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="Opens the Picker on this slate. With its folder on, this changes to File ready by itself.">Add pool</a>`;
+  if(st=='file') return go('Upload to '+s.site);
+  if(E && !E.locked) return E.bad && E.ent ? `<a class="act a-pool" href="ss-score.html?for=${enc(s)}" title="${esc(E.t)}">See in Picker</a>` : '<span class="act muted">Making file</span>';
+  return `<button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.${ENGI.state=='on' || ENGI.state=='wait' ? ' Pools you export to '+esc(ENGI.folder)+' are added by themselves.' : ''}">Add pool</button>`;
 }
 // name for the first line (the site's name, or the matchup), games for the second
 const shortType = s => /showdown|single game/i.test(s.type) ? 'SD' : s.type; // in the graph, so the matchup fits
 function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? {name:n, sub:g} : s.games.length==1 ? {name:g, sub:''} : {name:'', sub:g}; }
+
+// ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
+// It watches the pool folder and makes every file with the Picker's own code and rules. This part only shows it.
+let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], slates:[]}, engSig = '', engT = null, engWait = null;
+const ENGINE_URL = 'ss-score.html?engine=1'; // raise the number when ss-score.html or its scripts change what this page relies on
+function engineUp(){
+  return engWait ||= new Promise(ok=>{
+    const fr = document.createElement('iframe'); fr.hidden = true; fr.title = 'Upload file maker'; fr.src = ENGINE_URL; const t0 = Date.now();
+    const look = ()=>{ let e = null; try{ e = fr.contentWindow.PickerEngine; }catch(x){}
+      if(e && e.ready){ ENG = e; e.changed = ()=>{ clearTimeout(engT); engT = setTimeout(engDraw, 60); }; engDraw(); ok(true); }
+      else if(Date.now()-t0 > 30e3){ fr.remove(); engWait = null; log('The upload file maker did not load. Reload the page to try again.', true); ok(false); } else setTimeout(look, 150); };
+    document.body.append(fr); look();
+  });
+}
+const engOf = s => { const ids = new Set(s.contests.map(c=>String(c.id))); return ENGI.slates.find(x=>x.cids.some(c=>ids.has(c))); };
+function engDraw(){
+  const i = ENG.info(), sig = JSON.stringify(i); if(sig===engSig) return; engSig = sig; ENGI = i;
+  setFail('folder', i.state=='ask' ? `your browser needs your OK to use ${i.folder} again. No upload files are made there until then.` : '');
+  setFail('folderGone', i.state=='on' && i.error ? i.error : '');
+  FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES); render();
+}
+function renderPools(){
+  const box = document.getElementById('poolBox'), i = ENGI; if(!ENG){ box.hidden = true; return; }
+  const now = Date.now(), get = i.slates.filter(x=>x.get), here = new Set(Object.values(slates).map(engOf).filter(Boolean));
+  const soon = Object.values(slates).filter(s=>{ const f = firstEv(s); return f && f.t>now && f.t<now+3600e3 && statusOf(s)=='pool' && !engOf(s); }).sort((a,b)=>firstEv(a).t-firstEv(b).t);
+  const lost = i.slates.filter(x=>!x.locked && !here.has(x)), odd = i.slates.filter(x=>!x.locked && x.rulesBad);
+  const act = (a, t) => `<button class="lnk" data-pool="${a}">${t}</button>`;
+  const line = i.state=='on' || i.state=='wait' ? `<span><span class="ok">● Watching ${esc(i.folder)}</span> <span class="muted">${i.state=='wait' ? 'in another tab' : 'while this page is open'}. Files go to its ${PoolFolder.OUT} folder.</span></span>${i.state=='on' ? act('add','Add pools')+act('choose','Change')+act('stop','Stop') : act('add','Add pools')}`
+    : i.state=='ask' ? `<span class="warn">${esc(i.folder)} isn't being watched.</span><button class="primary" data-pool="allow">Allow</button>${act('stop','Stop using it')}`
+    : i.state=='none' ? `<button class="primary pup" data-pool="add">Upload pool files</button>`
+    : i.state=='off' ? `<button class="primary" data-pool="add">Upload pool files</button><span class="muted">Or choose the folder you export Sim Savant pools to, and every upload file is made there. Not Downloads itself: a folder inside it.</span><button data-pool="choose">Choose folder</button>` : '';
+  const li = [
+    soon.length ? `<li><span class="needtag">${soon.length==1 ? 'Locks' : soon.length+' slates lock'} within the hour without a pool: ${soon.slice(0,3).map(s=>esc(slateName(s).replace(/<[^>]+>/g,''))).join('; ')}${soon.length>3 ? ' and '+(soon.length-3)+' more' : ''}</span></li>` : '',
+    ...lost.map(x=>`<li><span><b>${esc(x.ent ? x.n : x.pool)}</b> <span class="${x.bad||!x.ent?'warn':'muted'}">${x.ent ? esc(x.t)+'. Its slate isn\'t on this page' : 'matches none of your slates. Add that slate\'s entries file to get an upload file'}</span></span>${x.ent ? '' : act('add','Add entries file')}${act('remove:'+esc(x.id),'Remove')}</li>`),
+    ...i.slates.filter(x=>x.held && !x.locked).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.t)}. It stays until you switch</span></span>${act('use:'+esc(x.id),'Use the new one')}</li>`),
+    ...odd.map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.rulesBad)}</span></span></li>`),
+    i.notes.length ? `<li><span class="warn">${i.notes.slice(-3).map(esc).join('<br>')}${i.notes.length>3 ? `<br>and ${i.notes.length-3} more` : ''}</span>${act('notes','OK')}</li>` : ''].join('');
+  const h = (line || get.length ? `<div class="pbx">${line}${get.length>1 ? act('get', `Save all ${get.length} upload files`) : ''}</div>` : '')+(li ? `<ul>${li}</ul>` : '');
+  box.hidden = !h; if(box.dataset.h!==h){ box.dataset.h = h; box.innerHTML = h; }
+}
+async function poolAct(a){
+  if(!ENG) return;
+  if(a=='add') return document.getElementById('file').click();
+  if(a=='notes') return ENG.clearNotes();
+  if(a=='stop') return ENG.stop();
+  if(a.startsWith('remove:')) return ENG.remove(a.slice(7));
+  if(a.startsWith('use:')) return ENG.use(a.slice(4));
+  try{
+    if(a=='allow'){ if(await PoolFolder.grant()) await ENG.allow(); }
+    else if(a=='choose') await ENG.choose(await PoolFolder.pick());
+    else { const e = await ENG.save(a=='get' ? '' : a, window); if(e) log(e); }
+  }catch(e){ if(e.name!='AbortError') log(e.message); }
+}
+document.addEventListener('click', e=>{ const b = e.target.closest('[data-pool],[data-get],[data-addpool],[data-up]'); if(!b) return;
+  if(b.dataset.up) return saveAndOpen(decodeURIComponent(b.dataset.up), b.dataset.id, b);
+  if('addpool' in b.dataset) document.getElementById('file').click(); else poolAct(b.dataset.pool || b.dataset.get); });
+/* "Upload to DK / FD": save the slate's file, then go to the site's upload page. On an iPhone the file goes through the share
+   sheet (Save to Files); a browser only opens a new tab straight from a tap, and that tap is spent by then, so this tab goes
+   there itself. Cancel the sheet and nothing opens. The row then asks whether it uploaded, with the file and page under it. */
+async function saveAndOpen(key, id, btn){
+  const s = slates[key]; if(!s || !ENG) return; btn.disabled = true;
+  try{
+    const e = await ENG.save(id, window); if(e) return log(e);
+    const o = LS.get('upOpened', {}); for(const x in o) if(!slates[x]) delete o[x]; o[key] = Date.now()+1000; LS.set('upOpened', o); FILES = PoolFolder.mergeRecs(LS.get('poolFiles', []), FILES); render();
+    const a = navigator.userActivation, w = a && a.isActive && window.open(UPLOAD_AT[s.site], '_blank'); if(w) w.opener = null; else location.assign(UPLOAD_AT[s.site]);
+  }catch(x){ log(`The file could not be saved: ${x.message}`); } finally{ btn.disabled = false; }
+}
+window.addEventListener('load', ()=>setTimeout(engineUp, 300));
 
 // ---------- progress line ----------
 function renderProgress(){
@@ -964,8 +1060,8 @@ function detailHtml(s, st){
   const rows = ev.map(e=>`<div class="dl">${e.t>now || e.kind=='first' ? doneBtn(s,e.t) : '<span class="chkpad"></span>'}<span class="dt">${dayTime(e.t)}</span><span class="tag ${e.kind} ${isNeeded(s,e.t)?'needtag':''}">${e.t<=now ? 'Locked' : isNeeded(s,e.t) ? 'Swap needed' : kindLabel(e)}</span><span class="dg muted">${esc(e.games.join(', '))}</span><textarea class="nin" rows="1" data-key="${enc(s)}" data-t="${e.t}" aria-label="Note for ${fmtTime(e.t)}" placeholder="Add a note">${esc(noteOf(s,e.t))}</textarea></div>`).join('');
   return `<div class="det">${started.length ? `<div class="small muted">Started: ${esc([...new Set(started)].join(', '))}</div>` : ''}${rows}${s.games.filter(g=>g.src=='entered' && g.ms>now).map(g=>timeInput(g)(s)).join('')}
     <div class="dacts">${f && st!='up' && !(st=='locked' || st=='sent') ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Mark uploaded</button>` : ''}${f && st=='up' ? `<button class="lnk mk" data-key="${enc(s)}" data-t="${f.t}">Not uploaded, undo</button>` : ''}${st=='sent' ? `<a href="${UPLOAD_AT[s.site]}" target="_blank" rel="noopener">Upload page</a>` : ''}
-      ${ev.some(e=>e.t>now) || s.games.some(noTime) ? `<a href="ss-score.html?for=${enc(s)}">Open in Picker</a>` : ''}<button class="lnk dlb" data-dl="${enc(s)}" title="${DL_TITLE}">${DL_SVG} Entries file</button><button class="lnk warn rm" data-rm="${enc(s)}">Remove slate</button></div>
-    <details class="small"><summary>${n} entries · ${s.contests.length} contest${s.contests.length==1?'':'s'}</summary>${s.contests.map(c=>`${esc(c.name)} · ${esc(c.fee)} × ${c.entries}`).join('<br>')}${s.site=='FD' ? `<div class="muted">Times from: ${[...new Set(s.games.map(g=>g.src).filter(Boolean))].join(', ')||'none'}</div>` : ''}</details></div>`;
+      ${ev.some(e=>e.t>now) || s.games.some(noTime) ? `<a href="ss-score.html?for=${enc(s)}">Open in Picker</a>` : ''}${engOf(s)?.file ? `<button class="lnk" data-get="${esc(engOf(s).id)}">Save upload file</button>` : ''}<button class="lnk dlb" data-dl="${enc(s)}" title="${DL_TITLE}">${DL_SVG} Entries file</button><button class="lnk warn rm" data-rm="${enc(s)}">Remove slate</button></div>
+    ${engOf(s)?.rules ? `<div class="small muted">Rules: ${esc(engOf(s).rules)}</div>` : ''}<details class="small"><summary>${n} entries · ${s.contests.length} contest${s.contests.length==1?'':'s'}</summary>${s.contests.map(c=>`${esc(c.name)} · ${esc(c.fee)} × ${c.entries}`).join('<br>')}${s.site=='FD' ? `<div class="muted">Times from: ${[...new Set(s.games.map(g=>g.src).filter(Boolean))].join(', ')||'none'}</div>` : ''}</details></div>`;
 }
 const titleHtml = s => { const P = nameParts(s); return `<span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(s.type)}${P.name?` <b>${esc(P.name)}</b>`:''}`; };
 function rowHtml(s){
@@ -1176,13 +1272,14 @@ function toast(msg, btn, onClick, ms=7000){
 }
 function log(msg, bad){ const l=document.getElementById('log'); l.textContent = (msg+'\n'+l.textContent).slice(0,3000); if(!bad && Date.now()-lastTap < 20e3) toast(msg); }
 const FAILS = {}; // alerts, sync -> what went wrong
+const FAIL_UI = {alerts:['Lock alerts','Try again'], sync:['Sync','Try again'], folder:['Pool folder','Allow'], folderGone:['Pool folder','Choose again']};
 function setFail(kind, msg){
   if((FAILS[kind]||'')===(msg||'')) return; FAILS[kind] = msg;
   const el = document.getElementById('failbar'), l = Object.entries(FAILS).filter(([,m])=>m); el.hidden = !l.length;
-  el.innerHTML = l.map(([k,m])=>`<div><b>${k=='alerts' ? 'Lock alerts' : 'Sync'}:</b> <span>${esc(m)}</span><button data-retry="${k}">Try again</button></div>`).join('');
+  el.innerHTML = l.map(([k,m])=>`<div><b>${FAIL_UI[k][0]}:</b> <span>${esc(m)}</span><button data-retry="${k}">${FAIL_UI[k][1]}</button></div>`).join('');
   document.documentElement.style.setProperty('--failh', (el.hidden ? 0 : el.offsetHeight+6)+'px'); renderProgress(); // on a phone the red box scrolls away and the pinned line says "Alerts failed"
 }
-document.getElementById('failbar').onclick = e=>{ const k = e.target.dataset.retry; if(k=='alerts') scheduleAlerts(false).then(ok=>{ if(ok) relayOnOpen(); }); else if(k=='sync') pullSync(true); };
+document.getElementById('failbar').onclick = e=>{ const k = e.target.dataset.retry; if(k=='alerts') scheduleAlerts(false).then(ok=>{ if(ok) relayOnOpen(); }); else if(k=='sync') pullSync(true); else if(k=='folder') poolAct('allow'); else if(k=='folderGone') poolAct('choose'); };
 // ---------- sync between devices ----------
 // Slates are shared through a second ntfy topic, "<your topic>-sync", which your phone app
 // isn't subscribed to. Only schedule data goes there (no entry IDs or lineups), compressed.
