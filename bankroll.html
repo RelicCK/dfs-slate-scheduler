@@ -143,7 +143,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   </section>
   </div>
 </main>
-<script src="js/settings-sync.js?v=2"></script>
+<script src="js/settings-sync.js?v=3"></script>
 <script>
 const LS = {get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const TZ = 'America/New_York';
@@ -399,7 +399,7 @@ fill(); fillDep(); fillOwn(); render(); pull();
 <script src="js/soccer.js?v=1"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/picker-core.js?v=40"></script>
-<script src="js/ledger.js?v=37"></script>
+<script src="js/ledger.js?v=38"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/version.js?v=1"></script>
 </body>
