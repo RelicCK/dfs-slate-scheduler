@@ -1,7 +1,7 @@
 {
   "updated": "2026-12-29",
-  "from": "NFL showdown (90 slates), NBA showdown (119) and NBA classic (75), Dec 29; all-sports showdown (218), all-sports classic (124), NFL classic (18) and NHL classic (31), Dec 28",
-  "change": "Rechecked Dec 29 (NFL showdown, NBA showdown and classic), no rows changed",
+  "from": "NFL showdown (90 slates), NHL showdown (9), NBA showdown (119) and NBA classic (75), Dec 29; all-sports showdown (218), all-sports classic (124), NFL classic (18) and NHL classic (31), Dec 28",
+  "change": "Rechecked Dec 29 (NFL, NHL and NBA showdown, NBA classic), no rows changed",
   "rows": [
     {"id": "nfl-sd", "level": "normal", "slate": "NFL showdown", "skip": "Single entry", "sizes": [
       {"size": "Less than 5,000", "entries": "10"},
