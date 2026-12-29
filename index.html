@@ -146,9 +146,13 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 #dlDlg a{color:var(--accent)}
 #noteDlg .row,#dlDlg .row{display:flex;justify-content:flex-end;gap:8px}
 .okdone{color:var(--dk);font-weight:700}
-/* Play table */
-#playTable{padding:10px 14px}
-#playTable summary{color:var(--ink);font-size:15px}
+/* Play table: a pop-up, full screen on a phone */
+#playDlg{box-sizing:border-box;border:1px solid var(--line);border-radius:12px;padding:0;background:var(--card);color:var(--ink);width:min(820px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;overscroll-behavior:contain;box-shadow:0 10px 40px rgba(0,0,0,.35)}#playDlg::backdrop{background:rgba(0,0,0,.45)}
+body:has(#playDlg[open]){overflow:hidden}
+.pth{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}.pth strong{font-size:16px}
+#playTable{padding:4px 16px 14px}
+.hdr .top>.row button{white-space:nowrap}@media (min-width:1000px) and (max-width:1199px){#addFiles .wide{display:none}}
+@media (min-width:700px){#playTable tbody td:not(.pt-slate){white-space:nowrap}}
 #playTable table{font-size:14px;margin-top:4px}
 #playTable td{vertical-align:middle}
 #playTable .pt-slate span{margin-right:6px}
@@ -157,7 +161,8 @@ button.gtick{-webkit-touch-callout:none;-webkit-user-select:none;user-select:non
 #playTable input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 #playTable tr.pt-more td{border-top-style:dashed}
 #playTable p{margin:6px 0 0}
-@media (max-width:480px){#playTable{padding:10px 8px}#playTable table{font-size:12px}#playTable th{font-size:11px;vertical-align:bottom}#playTable td,#playTable th{padding:6px 3px}#playTable input{width:42px;padding:4px 3px;margin-left:1px}#playTable .pt-slate span{margin-right:3px}#playTable .pt-slate{width:22%}}
+@media (max-width:600px){#playDlg{width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;border:0;border-radius:0}.pth{padding:calc(8px + env(safe-area-inset-top)) 12px 8px}.pth button{min-height:44px;min-width:76px;font-size:16px}#playTable{padding-bottom:calc(14px + env(safe-area-inset-bottom))}}
+@media (max-width:480px){#playTable{padding-left:8px;padding-right:8px}#playTable table{font-size:12px}#playTable th{font-size:11px;vertical-align:bottom}#playTable td,#playTable th{padding:6px 3px}#playTable input{width:42px;padding:4px 3px;margin-left:1px}#playTable .pt-slate span{margin-right:3px}#playTable .pt-slate{width:22%}}
 /* Start from Sim Savant cards */
 #ssStarts .ssrow{border-top:1px solid var(--line);padding:9px 26px 4px 0;position:relative}
 #ssStarts .ssrow:first-of-type{border-top:none}
@@ -316,7 +321,7 @@ button.gtxt{border:0;background:none;padding:0 0 0 2px;border-radius:4px;text-al
   .pf{display:inline}
   .hdr #prog{position:sticky;top:calc(-1*var(--failh,0px));z-index:20;margin:0 -16px 10px;padding:8px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
   .pl .pn{margin-left:0;flex-basis:100%}.pbar{margin-top:6px}
-  .layout{display:flex;flex-direction:column}#extras{display:contents}#poolBox,#ssStarts{order:1}#slates{order:2}#playTable{order:3;margin-top:12px}
+  .layout{display:flex;flex-direction:column}#extras{display:contents}#poolBox,#ssStarts{order:1}#slates{order:2}
   .lkh .lkt{display:none}.lkh{flex-wrap:wrap}.lkh .seg{order:1;flex:1 0 100%}.lkh .lkf{order:2;margin-top:8px;gap:6px 12px}.seg button{flex:1;min-height:42px;font-size:15px;font-weight:600}.lkf button{min-height:36px;padding:4px 12px;font-size:14px}
   body.todo #timeline,body.todo #dayview,body.todo #lockNone{display:none}body.todo #timelineCard{border:0;background:none;padding:0}
   body:not(.todo) #slates,body:not(.todo) #extras>*{display:none}
@@ -345,6 +350,7 @@ function markBankDue(){ try{ const b = JSON.parse(localStorage.getItem('bankroll
   document.querySelectorAll('.apptabs a[href="bankroll.html"]').forEach(a=>{ a.classList.toggle('due', due); a.title = due ? "Enter yesterday's bankroll" : ''; }); }catch(e){} }
 markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) markBankDue(); });</script>
     <div class="row">
+      <button id="playBtn" aria-haspopup="dialog">Play table</button>
       <button class="primary" id="addFiles">+ Add<span class="wide"> files</span></button>
       <button id="gear" title="Settings" aria-label="Settings">⚙</button>
     </div>
@@ -386,7 +392,6 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <div id="extras">
     <div class="card" id="poolBox" hidden></div>
     <div class="card" id="ssStarts" hidden></div>
-    <div class="card" id="playTable" hidden></div>
   </div>
   <div class="card" id="timelineCard" hidden>
     <div class="slate-h lkh"><strong class="lkt">Upcoming locks</strong>
@@ -407,7 +412,8 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
 <script src="js/settings-sync.js?v=3"></script>
-<script src="js/play-table.js?v=2"></script>
+<dialog id="playDlg" aria-labelledby="playTtl"><div class="pth"><span><strong id="playTtl">Play table</strong> <span class="muted small" id="playUpd"></span></span><button id="playClose" class="primary">Done</button></div><div id="playTable">Loading…</div></dialog>
+<script src="js/play-table.js?v=3"></script>
 <script src="js/soccer.js?v=1"></script>
 <script src="js/slate-copies.js?v=2"></script>
 <script src="js/slate-names.js?v=1"></script>

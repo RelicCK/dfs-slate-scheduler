@@ -1,7 +1,7 @@
-/* Play table card on Slate Locks: what to play and skip per sport and slate type, from the latest backtests.
+/* Play table (a button and pop-up on Slate Locks): what to play and skip per sport and slate type, from the latest backtests.
 
    The rows live in play-table.json (public, read fresh on every visit), so a new backtest only changes that file.
-   Dollar amounts are never in that file or anywhere in this public repo: they are typed into the card, or filled in by
+   Dollar amounts are never in that file or anywhere in this public repo: they are typed into the table, or filled in by
    a link ending in #spend=<row id>:<dollars>,... (browsers don't send that part to the server). They stay in
    localStorage "playSpend" {at, amounts:{<row id>: dollars}} and sync as settings/play-spend.json in the private
    History repo (SettingsSync, newest "at" wins).
@@ -52,9 +52,8 @@ async function load(){
 function render(){
   const box = document.getElementById('playTable'); if(!box || !table) return;
   if(box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // typing an amount: don't wipe it
-  const d = el('details'); d.open = read('playTableOpen', true); d.addEventListener('toggle', ()=>write('playTableOpen', d.open));
-  const day = new Date(table.updated+'T12:00Z').toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'});
-  const s = el('summary'); s.append(el('strong', '', 'Play table'), ' ', el('span', 'muted small', 'updated '+day)); d.append(s);
+  const d = [], day = new Date(table.updated+'T12:00Z').toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'});
+  document.getElementById('playUpd').textContent = 'updated '+day;
   const t = el('table'), hr = el('tr'), head = el('thead'), body = el('tbody');
   for(const h of ['Slate', 'Contest size', 'Optimal entries per tournament', 'Skip', 'Per slate']){ const th = el('th', '', h); th.scope = 'col'; hr.append(th); }
   head.append(hr);
@@ -78,14 +77,24 @@ function render(){
       tr.append(...cells); body.append(tr);
     });
   }
-  t.append(head, body); d.append(t);
-  d.append(el('p', 'small muted', Object.values(LEVELS).map(x=>x.join(' ')).join(' · ')+'. '+(table.note||'')));
-  if(table.change) d.append(el('p', 'small muted', table.change+'.'));
-  box.replaceChildren(d); box.hidden = false;
+  t.append(head, body); d.push(t);
+  d.push(el('p', 'small muted', Object.values(LEVELS).map(x=>x.join(' ')).join(' · ')+'. '+(table.note||'')));
+  if(table.change) d.push(el('p', 'small muted', table.change+'.'));
+  box.replaceChildren(...d);
 }
 function takeLink(){
   const linked = parseSpend(location.hash); if(!linked) return;
-  save(linked); history.replaceState(null, '', location.pathname+location.search); render();
+  save(linked); history.replaceState(null, '', location.pathname+location.search); render(); open(); // so you see what it filled in
+}
+const dlg = document.getElementById('playDlg');
+function open(){ if(dlg && !dlg.open) dlg.showModal(); }
+// an amount you were still typing is saved first, however the pop-up is closed
+const keep = () => { if(dlg.contains(document.activeElement)) document.activeElement.blur(); };
+if(dlg){
+  document.getElementById('playBtn').onclick = open;
+  document.getElementById('playClose').onclick = ()=>{ keep(); dlg.close(); };
+  dlg.addEventListener('cancel', keep); // Escape
+  dlg.addEventListener('click', e=>{ if(e.target===dlg){ keep(); dlg.close(); } }); // outside it
 }
 takeLink(); render(); load(); pull();
 window.addEventListener('hashchange', takeLink); // the link opened while this page is already up: the browser doesn't reload

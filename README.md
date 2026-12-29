@@ -26,12 +26,12 @@ Open the GitHub Pages site, drop in your entry files, enter your ntfy topic, and
 - The Savant Score Picker uses its "Other sports" rules until there are soccer results. FanDuel classic has a 100-point budget.
 - `node tests/soccer-tests.js` runs the checks.
 
-## Play table (card at the top of Slate Locks)
+## Play table (button at the top of Slate Locks)
 
-What to play and skip per sport and slate type, from the latest backtests. Tap its title to fold it.
+What to play and skip per sport and slate type, from the latest backtests. It opens in a pop-up, full screen on a phone.
 
 - The rows are in `play-table.json`, read fresh on every visit: after a backtest, edit only that file (`updated`, `change`, `rows`; keep the row ids; each row has one `sizes` line per contest size with its `entries`).
-- Dollar amounts per slate are private and never go in this repo. Type them into the card, or open the page with `#spend=<row id>:<dollars>,...`. They stay in the browser and sync through the private History repo (`settings/play-spend.json`).
+- Dollar amounts per slate are private and never go in this repo. Type them into the table, or open the page with `#spend=<row id>:<dollars>,...`, which also opens the pop-up. They stay in the browser and sync through the private History repo (`settings/play-spend.json`).
 - `js/play-table.js`; `node tests/play-table-tests.js` runs the checks.
 
 ## Dupe Checker (`analytics.html`)
