@@ -361,6 +361,9 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
       <label><input type="number" id="mSwap" min="0" max="60" style="width:52px"> min per late swap</label>
       <label>+ <input type="number" id="mBuf" min="0" max="120" style="width:52px"> min buffer</label>
     </div>
+    <div class="row small" style="margin-top:8px" title="A second alert that names the slates not marked uploaded, or whose lineups changed since. 0 turns it off.">
+      <label>Warn <input type="number" id="mUp" min="0" max="120" style="width:52px"> min before first lock if a slate isn't uploaded</label>
+    </div>
     <div class="row" style="margin-top:8px">
       <button class="primary" id="schedule">Schedule alerts</button>
       <button id="test">Send test</button>
@@ -906,6 +909,7 @@ function render(){
   prune();
   renderTodo(); renderProgress(); renderPools();
   renderLocks();
+  watchMissing();
 }
 
 // ---------- where each slate stands (js/slate-status.js) ----------
@@ -975,7 +979,7 @@ function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? 
 // ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
 // It watches the pool folder and makes every file with the Picker's own code and rules. This part only shows it.
 let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], slates:[]}, engSig = '', engT = null, engWait = null;
-const ENGINE_URL = 'ss-score.html?engine=4'; // raise the number when ss-score.html or its scripts change what this page relies on
+const ENGINE_URL = 'ss-score.html?engine=5'; // raise the number when ss-score.html or its scripts change what this page relies on
 function engineUp(){
   return engWait ||= new Promise(ok=>{
     const fr = document.createElement('iframe'); fr.hidden = true; fr.title = 'Upload file maker'; fr.src = ENGINE_URL; const t0 = Date.now();
@@ -1039,6 +1043,20 @@ async function saveFile(key, btn){
 }
 /* "Download all uploads": every file that's ready here and not uploaded, or whose lineups changed since; none past first lock.
    One CSV per slate, since DK and FD take one at a time. An iPhone gets one save sheet for all of them. */
+/* Why a slate isn't fully uploaded, for the alert shortly before its first lock; '' = it is. else = another device says its
+   lineups changed (it made a new file that isn't saved yet, so there's no record of it). */
+function missing(s, elsewhere){
+  const m = upMark(s), r = recOf(s); if(!m) return 'not marked uploaded';
+  if(redo(s, firstEv(s)) || elsewhere) return 'lineups changed since you uploaded';
+  return r && r.s>0 && r.at<=m.at ? `uploaded, but ${r.s} ${r.s==1?'entry has':'entries have'} no lineup` : '';
+}
+// marks and new files change what's missing: bring the alerts in step (only once this device has read the other devices' marks)
+let missWas = null;
+function watchMissing(){
+  if(!missWas) return; const now = Date.now(), is = {}; let moved = false;
+  for(const s of Object.values(slates)){ const f = firstEv(s); if(!f || f.t<=now) continue; is[s.key] = missing(s); if(s.key in missWas && missWas[s.key]!==is[s.key]) moved = true; }
+  missWas = is; if(moved && LS.get('autoSchedule', false)) rescheduleSoon();
+}
 const freshUps = () => Object.values(slates).filter(s=>statusOf(s)=='file' && (E=>E && E.file && E.cur && !E.old && !E.locked)(engOf(s))).sort(bySlate);
 // on a computer it sits in the progress line, which always shows; on a phone with the pools
 const allBtn = () => { const n = ENG ? freshUps().length : 0; return n ? `<button class="primary pall" data-pool="get" title="Every file that's ready and not uploaded yet, or changed since you uploaded it. Slates that have locked are left out.">Download all uploads (${n})</button>` : ''; };
@@ -1338,7 +1356,7 @@ const nowStr = () => fmtTime(Date.now());
 let pushTimer = null, pushBackoff = 0, pushRetryAt = 0;
 function pushSync(now){
   clearTimeout(pushTimer);
-  const wait = Math.max(now ? 0 : 15e3, pushRetryAt - Date.now());
+  const wait = Math.max(now ? 0 : ghSync() ? 3e3 : 15e3, pushRetryAt - Date.now());
   pushTimer = setTimeout(doPushSync, wait);
 }
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden && pushTimer && Date.now() >= pushRetryAt){ clearTimeout(pushTimer); pushTimer=null; doPushSync(); } });
@@ -1515,19 +1533,55 @@ const schedMap = () => LS.get('sched', {});
 const seqId = t => 'lk-' + Math.round(+t/1000);
 let schedTimer = null, alertRetry = null, alertFails = 0;
 // any device with your topic keeps alerts in step with your marks (alerts carry an ID per lock, so this never duplicates)
-function rescheduleSoon(){ if(!(document.getElementById('topic').value||LS.get('topic','')).trim()) return; clearTimeout(schedTimer); schedTimer = setTimeout(()=>scheduleAlerts(true), 2500); }
-async function scheduleAlerts(auto, test){
+function rescheduleSoon(){ if(!(document.getElementById('topic').value||LS.get('topic','')).trim()) return; clearTimeout(schedTimer); schedTimer = setTimeout(()=>{ schedTimer = null; scheduleAlerts(true); }, 2500); }
+// leaving the page right after a mark: don't wait
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && schedTimer){ clearTimeout(schedTimer); schedTimer = null; scheduleAlerts(true); } });
+// one at a time, so an older plan never lands on top of a newer one
+let schedChain = Promise.resolve();
+function scheduleAlerts(auto, test){ const run = ()=>planAlerts(auto, test); return schedChain = schedChain.then(run, run); }
+/* The second alert of a lock, "up-<time>": mUp minutes before it, naming the slates that aren't fully uploaded (missing()).
+   Same rules as the first: goes out once, moves or is cancelled as you mark slates. sched key "topic|lockTime|up". */
+const upSeq = t => 'up-' + Math.round(+t/1000);
+function upAlert(t, firsts, mUp, now, prev, rem, lkNow){
+  const mine = {}, list = [];
+  for(const e of firsts){
+    const s = e.slate, h = hkey(s.key), m = upMark(s), x = rem && rem[h], r = recOf(s);
+    // what only this device knows (a new file it hasn't saved) travels in the alert, so another device's plan doesn't drop it
+    if(m && redo(s, e) && !(r && r.at>m.at)) mine[h] = {at: x && x.d===HERE && x.at>m.at ? x.at : now, d: HERE};
+    else if(m && x && x.at>m.at && (x.d!==HERE || !ENG)) mine[h] = x;
+    const why = missing(s, !!mine[h]); if(why) list.push({s, why});
+  }
+  if(!mUp || !list.length) return {a:{lock:+t, seq:upSeq(t), sig:'cancel', cancel:true}, s: prev && !prev.cancelled && prev.sendAt>now ? {cancelled:true, sendAt:+t, at:now} : null};
+  if(prev && !prev.cancelled && prev.sendAt<=now) return null; // it has gone out
+  const sendAt = +t - mUp*60e3, late = sendAt <= now+15e3;
+  if(late && lkNow) return null; // slates added this late: the first alert goes out right now and says the same
+  const lines = []; let site = '';
+  for(const {s, why} of list.sort((a,b)=>bySlate(a.s,b.s))){
+    if(s.site!==site){ if(lines.length) lines.push(''); lines.push(s.site=='DK'?'DraftKings':'FanDuel'); site = s.site; }
+    lines.push(`  • ${s.sport} ${s.type} · ${slateDetail(s)} · ${why}`);
+  }
+  lines.push('', 'Already uploaded? Tap Mark uploaded on Slate Locks.');
+  const title = `Not uploaded: ${list.length} slate${list.length==1?'':'s'} lock${list.length==1?'s':''} at ${fmtTime(+t)} ET`, body = lines.join('\n');
+  const sig = hkey('up\n'+title+'\n'+body+'\n'+Math.round(sendAt/60e3)), a = {lock:+t, seq:upSeq(t), sig, title, body, at: late ? 0 : Math.floor(sendAt/1000)};
+  if(Object.keys(mine).length) a.redo = mine;
+  return {a, s: prev && prev.sig===sig ? null : {sig, sendAt: late ? now : sendAt, at:now}};
+}
+async function planAlerts(auto, test){
   const topic = document.getElementById('topic').value.trim();
   const num = (id,d) => { const v = parseFloat(document.getElementById(id).value); return isFinite(v) && v>=0 ? v : d; };
-  const mFirst = num('mFirst',3), mSwap = num('mSwap',4), mBuf = num('mBuf',5);
+  const mFirst = num('mFirst',3), mSwap = num('mSwap',4), mBuf = num('mBuf',5), mUp = num('mUp',10);
   if(!topic){ if(!auto) log('Enter your ntfy topic first.'); return; }
-  LS.set('topic', topic); LS.set('timing', {mFirst, mSwap, mBuf}); LS.set('autoSchedule', true);
+  LS.set('topic', topic); LS.set('timing', {mFirst, mSwap, mBuf, mUp}); LS.set('autoSchedule', true);
   if(!ghSync()){ relayStatus(NTFY_BLOCKED, true); if(!auto) log(NTFY_BLOCKED); return; }
   clearTimeout(alertRetry);
+  // marks made on another device since this page last looked: without them an alert that device cancelled would come back
+  try{ const g = await SettingsSync.pull(GH_SLATES); if(g && g.value && Array.isArray(g.value.slates) && mergeDone(SlateCopies.join(g.value.slates)).changedLocal){ save(); render(); } }catch(e){}
+  let remote = null; try{ remote = await SettingsSync.pull(GH_ALERTS); }catch(e){}
+  const rv = remote && remote.value && remote.value.topic===topic ? remote.value : null, remOf = new Map((rv && rv.alerts || []).map(a=>[a.seq, a]));
   const sent = sentMap(), sched = schedMap(), before = {sent:{...sent}, sched:{...sched}};
   const now = Date.now();
   const byT = {}; for(const e of allEvents()) if(e.t>now) (byT[e.t] ||= []).push(e);
-  const alerts = [];
+  const alerts = [], lkNow = new Set();
   let n=0, moved=0, cancelled=0, later=0;
   for(const [t,all] of Object.entries(byT)){
     const k = topic+'|'+t, prev = sched[k];
@@ -1559,12 +1613,18 @@ async function scheduleAlerts(auto, test){
     const body = lines.join('\n');
     const sig = hkey('p5\n'+title+'\n'+body+'\n'+Math.round(sendAt/60e3));
     const at = sendAt > now + 15e3 ? Math.floor(sendAt/1000) : 0;
-    alerts.push({lock:+t, seq:seqId(t), sig, title, body, at});
+    alerts.push({lock:+t, seq:seqId(t), sig, title, body, at}); if(!at && !(prev && prev.sig===sig)) lkNow.add(t);
     if(prev && prev.sig===sig) continue;
     if(sendAt - now > MAX_DELAY) later++;
     else if(prev && !prev.cancelled && prev.sendAt > now) moved++; else n++;
     sched[k] = {sig, sendAt: at ? sendAt : now, nS, at: now};
     for(const e of flagged) sent[sentId(topic,t,'need:'+e.slate.key)] = now;
+  }
+  for(const [t,all] of Object.entries(byT)){
+    const firsts = all.filter(e=>e.kind=='first'), k = topic+'|'+t+'|up', prev = sched[k]; if(!firsts.length) continue;
+    const u = upAlert(t, firsts, mUp, now, prev, (remOf.get(upSeq(t))||{}).redo, lkNow.has(t)); if(!u) continue;
+    alerts.push(u.a);
+    if(u.s){ sched[k] = u.s; if(u.s.cancelled) cancelled++; else if(+t - mUp*60e3 - now > MAX_DELAY) later++; else if(prev && !prev.cancelled) moved++; else n++; }
   }
   for(const [k,v] of Object.entries(sched)) if(v.sendAt < now - 86400e3) delete sched[k];
   for(const [k,v] of Object.entries(sent)) if(v < now - 4*86400e3) delete sent[k];
@@ -1573,16 +1633,14 @@ async function scheduleAlerts(auto, test){
   // know slates this one doesn't have yet, and its alerts for locks unknown here are kept (unless this device
   // changed its slates after that plan was written, e.g. removed one: then those alerts are cancelled).
   // Skipped when the repo already holds exactly this plan, unless you pressed Schedule alerts or Send test.
-  let remote = null; try{ remote = await SettingsSync.pull(GH_ALERTS); }catch(e){}
-  const rv = remote && remote.value && remote.value.topic===topic ? remote.value : null;
-  const mine = new Set(alerts.map(a=>a.lock));
+  const mine = new Set(alerts.map(a=>a.seq));
   for(const a of (rv && rv.alerts || [])){
-    if(mine.has(a.lock) || !(a.lock > now)) continue;
-    mine.add(a.lock);
+    if(mine.has(a.seq) || !(a.lock > now)) continue;
+    mine.add(a.seq);
     if(remote.at >= LS.get('changedAt',0) || a.cancel) alerts.push(a);
     else alerts.push({lock:a.lock, seq:a.seq, sig:'cancel', cancel:true});
   }
-  const plan = {topic, alerts: alerts.sort((a,b)=>a.lock-b.lock)};
+  const plan = {topic, alerts: alerts.sort((a,b)=>a.lock-b.lock || (a.seq<b.seq ? -1 : 1))};
   if(test) plan.test = test;
   const same = rv && hkey(JSON.stringify(rv.alerts||[])) === hkey(JSON.stringify(plan.alerts));
   if(test || !auto || !same){
@@ -1604,7 +1662,7 @@ async function scheduleAlerts(auto, test){
   if(n || moved || cancelled) pushSync(); // tell your other devices what's scheduled
   if(n || moved || cancelled) render(); // the to-do list shows when each alert goes out
   if(auto && !n && !moved && !cancelled) return true;
-  log(`Alerts: ${n} new${moved?`, ${moved} moved`:''}${cancelled?`, ${cancelled} cancelled (all done)`:''} (${mFirst} min per first lock, ${mSwap} per flagged swap, + ${mBuf} buffer). Handed to your History repo; ntfy is updated in about a minute.` +
+  log(`Alerts: ${n} new${moved?`, ${moved} moved`:''}${cancelled?`, ${cancelled} cancelled (all done)`:''} (${mFirst} min per first lock, ${mSwap} per flagged swap, + ${mBuf} buffer${mUp ? `; ${mUp} min before first lock if not uploaded` : ''}). Handed to your History repo; ntfy is updated in about a minute.` +
       (later ? ` ${later} more ${later==1?'is':'are'} over 3 days out and will go to ntfy closer to then.` : ''));
   return true;
 }
@@ -1716,7 +1774,7 @@ deskBox.onchange = async ()=>{
 startDesk();
 // browsers block sound until you interact with the page once
 document.addEventListener('click', ()=>{ if(LS.get('desk',false) && (!audio || audio.state=='suspended')) { try{ audio ||= new (window.AudioContext||window.webkitAudioContext)(); audio.resume(); }catch(e){} } }, {once:true});
-{ const tm = LS.get('timing', {mFirst:3, mSwap:4, mBuf:5}); for(const k of ['mFirst','mSwap','mBuf']) document.getElementById(k).value = tm[k]; }
+{ const tm = LS.get('timing', {mFirst:3, mSwap:4, mBuf:5}); tm.mUp ??= 10; for(const k of ['mFirst','mSwap','mBuf','mUp']) document.getElementById(k).value = tm[k]; }
 document.getElementById('schedule').onclick = ()=>scheduleAlerts(false);
 document.getElementById('test').onclick = async ()=>{
   const topic=document.getElementById('topic').value.trim(); if(!topic) return log('Enter your ntfy topic first.');
@@ -1749,6 +1807,7 @@ setHdr(); addEventListener('resize', setHdr); { const o = new ResizeObserver(set
   if(named) save();
   render(); // the ledger has loaded by now, with the pool files FanDuel's names come from
   if(LS.get('autoSchedule', false)) await scheduleAlerts(true);
+  missWas = {}; watchMissing(); // from here on, a change in what's missing updates the alerts
   if(!relayChecks.length && !alertFails) relayOnOpen(); // keep a "NOT scheduled yet" warning visible
 })();
 </script>

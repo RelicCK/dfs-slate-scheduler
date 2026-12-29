@@ -896,10 +896,10 @@ async function readRecs(force){
 }
 function used(x, same){ // tell your other devices which pool this slate's file came from
   const c = cidsOf(x); if(!c || !c.length || !x.pool) return;
-  // l = the lineups. The same ones handed over again (another name, saved twice, another device) keep the time they first had
+  // s = entries the file left without a lineup. l = the lineups. The same ones handed over again (another name, saved twice, another device) keep the time they first had
   let was = RECS; try{ was = PoolFolder.mergeRecs(RECS, JSON.parse(localStorage.getItem('poolFiles')||'[]')); }catch(e){}
   const l = x.done || '', last = SlateStatus.fileFor(c, was);
-  const r = {c, h: markOf(x.pool), pa: x.pool.at||x.at, at: last && (last.l ? last.l===l : same) ? last.at : Date.now(), l, d: DEV.id, n: DEV.name}; RECS = PoolFolder.mergeRecs([r], RECS); recOut.push(r);
+  const r = {c, h: markOf(x.pool), pa: x.pool.at||x.at, at: last && (last.l ? last.l===l : same) ? last.at : Date.now(), l, s: x.mk ? Math.max(0, x.mk.toFill - x.mk.filled) || 0 : 0, d: DEV.id, n: DEV.name}; RECS = PoolFolder.mergeRecs([r], RECS); recOut.push(r);
   try{ localStorage.setItem('poolFiles', JSON.stringify(PoolFolder.mergeRecs([r], JSON.parse(localStorage.getItem('poolFiles')||'[]')))); }catch(e){} // Slate Locks shows "File ready" from this
   if(!window.SettingsSync || !SettingsSync.configured()) return;
   clearTimeout(recT); recT = setTimeout(async ()=>{ const out = recOut; recOut = []; await readRecs(true); RECS = PoolFolder.mergeRecs(out, RECS); if(!await SettingsSync.push(REC_KEY, RECS, Date.now())) recOut = [...out, ...recOut]; }, 3000);

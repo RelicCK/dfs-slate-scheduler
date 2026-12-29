@@ -166,4 +166,5 @@ Look up another player in any contest with saved standings (the "Scout" tag next
 ntfy.sh no longer accepts messages published from web pages on other sites ([announcement](https://blog.ntfy.sh/2026/12/16/abuse-cross-site-publishing/)).
 The page now writes the alerts it wants to your private History repo (`settings/lock-alerts.json`, using the History token from Dupe Checker > History),
 and a GitHub Actions workflow there (`.github/workflows/ntfy-relay.yml`, copy in `scripts/ntfy-relay.yml`) runs `scripts/ntfy_relay.py` to publish them to ntfy.sh.
+A second alert goes out 10 minutes before a first lock (Settings, 0 = off) when a slate there isn't marked uploaded, its lineups changed since, or its file left entries without a lineup. Marking a slate cancels or updates it, usually within half a minute.
 The relay reports what it did in `relay/ntfy-sent.json`, which the page shows under the header. Bankroll sync uses the History repo too (`settings/bankroll.json`).
