@@ -801,6 +801,8 @@ function findEntries(x){ // the slate's newest entries file; one you dropped on 
 }
 const uiOf = x => { const u = x.ui||{}; return [u.cap||'', u.games||'', u.manual ? u.set : ''].join(); };
 const sigOf = x => [markOf(x.pool), markOf(x.ent), uiOf(x), mark(localStorage.getItem(OPT_KEY)||''), RULES].join('|');
+/* Entries in the file, of the slate's entries. (A file made before those were counted: only the ones it filled) */
+const countOf = m => m && m.csv ? [m.rows ?? m.filled, m.of ?? m.toFill] : null;
 /* Make a slate's file with the same code the page uses for the slate on screen: put it in place, pick, put everything back.
    Nothing in here waits, so the page never shows it. */
 function makeOne(x, sig){
@@ -813,7 +815,7 @@ function makeOne(x, sig){
     $('oCap').value = u.cap||''; $('oGames').value = u.games||''; SET_MANUAL = !!u.manual; if(u.manual) SET = u.set;
     pickSet(); showOpt();
     const o = readOpt(); o.n = ENT.entries.length; const all = pickAll(o), up = all.up; mk.rules = rulesUsed(all.res);
-    Object.assign(mk, {csv: up.csv, filled: up.filled, toFill: up.toFill, date: PoolFolder.etDate(x.lock > 1 ? x.lock : Date.now()), cids: [...new Set(ENT.entries.map(e=>String(e.contestId||'')).filter(Boolean))]});
+    Object.assign(mk, {csv: up.csv, filled: up.filled, toFill: up.toFill, rows: up.filled+up.kept, of: up.entries, date: PoolFolder.etDate(x.lock > 1 ? x.lock : Date.now()), cids: [...new Set(ENT.entries.map(e=>String(e.contestId||'')).filter(Boolean))]});
     mk.name = fileName(x); if(!up.filled) mk.err = 'no lineups fit';
     mk.pool = POOL; mk.ent = ENT; saveLedger();
   }catch(e){ mk.err = e.message; }
@@ -896,10 +898,10 @@ async function readRecs(force){
 }
 function used(x, same){ // tell your other devices which pool this slate's file came from
   const c = cidsOf(x); if(!c || !c.length || !x.pool) return;
-  // s = entries the file left without a lineup. l = the lineups. The same ones handed over again (another name, saved twice, another device) keep the time they first had
+  // s = entries the file left without a lineup. e = [entries in the file, of all]. l = the lineups. The same ones handed over again (another name, saved twice, another device) keep the time they first had
   let was = RECS; try{ was = PoolFolder.mergeRecs(RECS, JSON.parse(localStorage.getItem('poolFiles')||'[]')); }catch(e){}
   const l = x.done || '', last = SlateStatus.fileFor(c, was);
-  const r = {c, h: markOf(x.pool), pa: x.pool.at||x.at, at: last && (last.l ? last.l===l : same) ? last.at : Date.now(), l, s: x.mk ? Math.max(0, x.mk.toFill - x.mk.filled) || 0 : 0, d: DEV.id, n: DEV.name}; RECS = PoolFolder.mergeRecs([r], RECS); recOut.push(r);
+  const r = {c, h: markOf(x.pool), pa: x.pool.at||x.at, at: last && (last.l ? last.l===l : same) ? last.at : Date.now(), l, s: x.mk ? Math.max(0, x.mk.toFill - x.mk.filled) || 0 : 0, e: countOf(x.mk), d: DEV.id, n: DEV.name}; RECS = PoolFolder.mergeRecs([r], RECS); recOut.push(r);
   try{ localStorage.setItem('poolFiles', JSON.stringify(PoolFolder.mergeRecs([r], JSON.parse(localStorage.getItem('poolFiles')||'[]')))); }catch(e){} // Slate Locks shows "File ready" from this
   if(!window.SettingsSync || !SettingsSync.configured()) return;
   clearTimeout(recT); recT = setTimeout(async ()=>{ const out = recOut; recOut = []; await readRecs(true); RECS = PoolFolder.mergeRecs(out, RECS); if(!await SettingsSync.push(REC_KEY, RECS, Date.now())) recOut = [...out, ...recOut]; }, 3000);
@@ -960,7 +962,7 @@ const cidsFor = (()=>{ const m = new WeakMap(); return x=>{ if(!x.ent) return x.
 window.PickerEngine = {ready: false, changed: null,
   info(){ const get = new Set(toGet());
     return {state: PoolFolder.supported() ? PoolFolder.state() : 'none', folder: PoolFolder.folder(), error: PoolFolder.error(), notes: NOTES.slice(),
-      slates: SLATES.filter(x=>x.pool).map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x), r = x.mk && x.mk.rules; return {id: x.id, cids: cidsFor(x), pool: x.pool.name, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '), t, bad: c==='warn', held: held(x), ent: !!x.ent, locked: lockedNow(x), file: !!(x.mk && x.mk.csv && !x.mk.err), get: get.has(x), redo: !!x.done, old: !!older(x), cur: !!(x.mk && x.mk.sig===sigOf(x)), l: x.mk && x.mk.csv ? mark(outOf(x)) : '', at: x.at||0, rules: r ? r.t : '', rulesBad: r && r.w || ''}; })}; },
+      slates: SLATES.filter(x=>x.pool).map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x), r = x.mk && x.mk.rules; return {id: x.id, cids: cidsFor(x), pool: x.pool.name, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '), t, bad: c==='warn', held: held(x), ent: !!x.ent, locked: lockedNow(x), file: !!(x.mk && x.mk.csv && !x.mk.err), get: get.has(x), redo: !!x.done, old: !!older(x), cur: !!(x.mk && x.mk.sig===sigOf(x)), l: x.mk && x.mk.csv ? mark(outOf(x)) : '', at: x.at||0, e: countOf(x.mk), rules: r ? r.t : '', rulesBad: r && r.w || ''}; })}; },
   async add(files){ TOOK.length = 0; const n = NOTES.length, msgs = await addFiles(files) || [], took = TOOK.slice(); await readEntries(true); // -> what happened to pools chosen or dropped on Slate Locks
     for(const x of took) findEntries(x); paintAll(); queueMake(); NOTES.splice(n, 0, ...msgs); return {took: took.map(x=>({pool: x.pool.name, ent: !!x.ent, n: slateInfo(x).label}))}; },
   save(ids, win){ return getFiles(SLATES.filter(x=>ids.includes(x.id) && x.mk && x.mk.csv), win); },
