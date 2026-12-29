@@ -65,6 +65,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px}
 .lkf .fclr{color:var(--muted);font-size:12px}
 .dnav{display:flex;align-items:center;justify-content:space-between;margin:10px 0 6px}
 .dnav button{padding:4px 12px}
+.lkh .lkf{order:3;flex:1 0 100%;margin-top:4px}
 .gantt{position:relative;margin-top:4px}
 .gaxis{position:relative;height:18px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}
 .gaxis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
@@ -230,6 +231,63 @@ button.gtick:hover{transform:scale(1.15)}
   button.chk,button.nbtn{width:22px;height:22px;font-size:12px}
   #slates details{margin-top:2px;font-size:12px}
 }
+/* wide screens: little above the day view, so the whole day fits the window */
+@media (min-width:1000px){
+  .layout{grid-template-rows:auto 1fr;row-gap:0}
+  #timelineCard{grid-column:1;grid-row:1 / span 2;padding:10px 14px 8px}
+  #extras{grid-column:2;grid-row:1;min-width:0}
+  #extras .card{margin-bottom:8px}
+  #slates{grid-column:2;grid-row:2}
+  .layout:has(> #timelineCard[hidden]){grid-template-columns:minmax(0,1fr)}
+  .layout:has(> #timelineCard[hidden]) > *{grid-column:1}
+  .lkh .lkt{white-space:nowrap}
+  .lkh .lkf{order:0;flex:0 1 auto;margin:0 auto 0 8px;gap:4px 10px}
+  .lkh .lkf .fg{gap:3px}
+  .lkh .lkf button{padding:2px 8px;font-size:12.5px}
+  .seg button{padding:3px 10px}
+  .gantt{margin-top:0}
+  .gaxrow{position:sticky;top:0;z-index:5;background:var(--card);align-items:end;padding-top:6px}
+  .dnav{margin:0 0 3px;font-size:13px;white-space:nowrap}
+  .dnav button{padding:0 9px}
+  .dfoot{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;margin-top:5px}
+  .dfoot .dfin,.dfoot .legend{margin:0}
+  .dfoot .dfin button{padding:1px 8px}
+  .snug .grow,.tight .grow{padding:0}
+  .snug .gbody .grow{min-height:31px}
+  .snug .gtrack{min-height:30px}
+  .snug .gtxt{line-height:1.12}
+  .snug .gbody .gtick{top:calc(50% - 15px)}
+  .snug .gbody .gbar{top:calc(50% - 10px)}
+  .snug .gbody .gtime{top:calc(50% + 2px)}
+  .snug .gl1 .pill{padding:0 6px;font-size:11px}
+  .snug .gbody .glabel.glow,.tight .gbody .glabel.glow{margin-top:0;margin-bottom:0}
+  /* tight: slate name and games on one line */
+  .tight .grow,.tight .gaxrow{grid-template-columns:365px minmax(0,1fr)}
+  .tight .gbody .grow{min-height:26px}
+  .tight .gtrack{min-height:25px}
+  .tight .gtxt{flex-direction:row;align-items:baseline;gap:6px}
+  .tight .gl1{flex:none}
+  .tight .gl2{min-width:0}
+  .tight .gl1 .pill{padding:0 6px;font-size:11px}
+  .tight .pkb{line-height:19px}
+  .tight .dlb{height:21px}
+  .tight .gtick{width:15px;height:15px;margin-left:-7.5px;font-size:9px}
+  .tight .gbody .gtick{top:calc(50% - 12.5px)}
+  .tight .gbody .gbar{top:calc(50% - 8px);height:6px}
+  .tight .gbody .gtime{top:calc(50% + 1px)}
+}
+/* not enough room for title, filters and List/Day view on one line: filters go under the title */
+@media (min-width:1000px) and (max-width:1549px){.lkh .lkf{order:3;flex:1 0 100%;margin:0}}
+/* wider still: sync and alert status sits in the pinned bar's empty middle instead of below it */
+@media (min-width:1200px){
+  .hdr{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;padding:8px 24px}
+  .hdr .top{display:contents}
+  .hdr .apptabs{order:1}
+  .hdr #appVersion{order:2;margin-left:0!important}
+  .hdr .statusline{order:3;flex:1 1 0;min-width:0;margin:0;font-size:12px;line-height:1.2}
+  .hdr .top>.row{order:4}
+  .hdr #appVersionTip{order:5;flex:1 0 100%}
+}
 /* when the card column is wide enough, title and next action share one line */
 @container (min-width:720px){
   .slate{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:14px;align-items:center}
@@ -289,15 +347,15 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <div id="log"></div>
   </div>
 
-  <div class="card" id="ssStarts" hidden></div>
-
-  <div class="card" id="playTable" hidden></div>
-
   <div class="layout">
+  <div id="extras">
+    <div class="card" id="ssStarts" hidden></div>
+    <div class="card" id="playTable" hidden></div>
+  </div>
   <div class="card" id="timelineCard" hidden>
-    <div class="slate-h"><div><strong>Upcoming locks</strong> <span class="muted small" id="countdown"></span></div>
+    <div class="slate-h lkh"><div class="lkt"><strong>Upcoming locks</strong> <span class="muted small" id="countdown"></span></div>
+      <div class="lkf" id="lockFilter" hidden></div>
       <div class="seg"><button id="vList" class="on">List</button><button id="vDay">Day view</button></div></div>
-    <div class="lkf" id="lockFilter" hidden></div>
     <table id="timeline"></table>
     <p class="muted small" id="lockNone" hidden>No slates match these filters.</p>
     <div id="dayview" hidden></div>
@@ -936,14 +994,21 @@ function renderDay(){
       <div class="gtrack">${grid}${nowLine}<div class="gbar ${s.site} ${startedBefore?'cont':''} ${goesOn?'more':''}" style="left:${lo}%;width:${Math.max(hi-lo,0.8)}%"></div>${ticks}</div></div>`;
   }).join('');
   const dayLabel = (day==todayKey()?'Today, ':(day==etDateKey(now+864e5)?'Tomorrow, ':'')) + fmtDay(hourMs(12));
-  dv.innerHTML = `<div class="dnav"><button id="dPrev" ${di<=0?'disabled':''}>‹</button><strong>${dayLabel}${dayMoney(day)}</strong><button id="dNext" ${di>=days.length-1?'disabled':''}>›</button></div>
-    <div class="gantt"><div class="gaxrow"><div></div><div class="gaxis">${axis}</div></div><div class="gbody">${body}</div></div>
-    ${nDone ? `<div class="dfin"><button id="dFin" class="small">${showFinished?'Hide':'Show'} ${nDone} finished slate${nDone==1?'':'s'}</button></div>` : ''}
+  dv.innerHTML = `<div class="gantt"><div class="gaxrow"><div class="dnav"><button id="dPrev" aria-label="Day before" ${di<=0?'disabled':''}>‹</button><strong>${dayLabel}${dayMoney(day)}</strong><button id="dNext" aria-label="Day after" ${di>=days.length-1?'disabled':''}>›</button></div><div class="gaxis">${axis}</div></div><div class="gbody">${body}</div></div>
+    <div class="dfoot">${nDone ? `<div class="dfin"><button id="dFin" class="small">${showFinished?'Hide':'Show'} ${nDone} finished slate${nDone==1?'':'s'}</button></div>` : ''}
     ${!rows.length ? '<p class="muted small" style="margin:8px 0">Everything on this day is finished.</p>' : ''}
-    <div class="legend"><span><i style="background:var(--warn)"></i>First Lock</span><span><i style="background:var(--ink)"></i>Late Swap</span><span><i style="background:#f5a524"></i>Swap needed</span><span><i style="background:var(--dk)"></i>Done · tap a dot to mark, hold it for a note</span></div>`;
+    <div class="legend"><span><i style="background:var(--warn)"></i>First Lock</span><span><i style="background:var(--ink)"></i>Late Swap</span><span><i style="background:#f5a524"></i>Swap needed</span><span><i style="background:var(--dk)"></i>Done · tap a dot to mark, hold it for a note</span></div></div>`;
   dv.querySelector('#dPrev').onclick = ()=>{ dayKey = days[di-1]; renderDay(); };
   dv.querySelector('#dNext').onclick = ()=>{ dayKey = days[di+1]; renderDay(); };
   const fb = dv.querySelector('#dFin'); if(fb) fb.onclick = ()=>{ showFinished = !showFinished; renderDay(); };
+  fitDay();
+}
+// wide screens: a busy day gets shorter rows, only as short as it takes to show every slate without scrolling
+function fitDay(){
+  const dv = document.getElementById('dayview'), g = dv.querySelector('.gantt'); if(!g || dv.hidden) return;
+  g.classList.remove('snug','tight');
+  if(!matchMedia('(min-width:1000px)').matches) return;
+  for(const c of ['snug','tight']){ if(dv.scrollHeight <= dv.clientHeight+1) return; g.classList.remove('snug'); g.classList.add(c); }
 }
 document.getElementById('vList').onclick = ()=>{ view='list'; LS.set('view',view); renderDay(); };
 document.getElementById('vDay').onclick = ()=>{ view='day'; LS.set('view',view); renderDay(); };
@@ -961,7 +1026,7 @@ setInterval(()=>{ if(!noteEditing) render(); }, 60000);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && !noteEditing) render(); }); // back on the page: reorder right away
 
 // ---------- ntfy ----------
-function log(msg){ const l=document.getElementById('log'); l.textContent = (msg+'\n'+l.textContent).slice(0,3000); document.getElementById('lastLog').textContent = msg; }
+function log(msg, bad){ const l=document.getElementById('log'); l.textContent = (msg+'\n'+l.textContent).slice(0,3000); const e=document.getElementById('lastLog'); e.textContent = e.title = msg; e.classList.toggle('warn', !!bad); }
 // ---------- sync between devices ----------
 // Slates are shared through a second ntfy topic, "<your topic>-sync", which your phone app
 // isn't subscribed to. Only schedule data goes there (no entry IDs or lineups), compressed.
@@ -990,7 +1055,7 @@ function syncStatus(msg, bad){ const el=document.getElementById('syncStatus');
   const today=todayKey(); let locks=0, marks=0;
   for(const x of Object.values(slates)) for(const e of slateEvents(x)) if(etDateKey(e.t)==today){ locks++; if(isDone(x,e.t)) marks++; }
   const topic = (document.getElementById('topic').value||'').trim();
-  el.textContent='Sync: '+msg+(topic?` · topic "${topic}" · ${locks} lock${locks==1?'':'s'} today, ${marks} ✓`:''); el.classList.toggle('warn', !!bad); }
+  el.textContent='Sync: '+msg+(topic?` · topic "${topic}" · ${locks} lock${locks==1?'':'s'} today, ${marks} ✓`:''); el.title=el.textContent; el.classList.toggle('warn', !!bad); }
 const nowStr = () => fmtTime(Date.now());
 // ntfy.sh limits how many messages each visitor may send (and alerts count too), so changes
 // are batched: a share goes out 15 s after the last change (or right away when the page is hidden),
@@ -1257,7 +1322,7 @@ async function scheduleAlerts(auto, test){
       const wait = Math.min(30e3 * 2**alertFails++, 5*60e3); // 30 s, 1, 2, 4, then every 5 min while the page is open
       clearTimeout(alertRetry); alertRetry = setTimeout(()=>scheduleAlerts(true, test), wait);
       relayStatus(`NOT scheduled yet: saving them to your History repo failed. Trying again at ${fmtTime(Date.now()+wait)}; keep this page open. If it keeps failing, check the token on Dupe Checker > History.`, true);
-      log('Alerts: saving to the History repo failed, will try again.'); return false; }
+      log('Alerts: saving to the History repo failed, will try again.', true); return false; }
     alertFails = 0; clearTimeout(alertRetry);
     checkRelay(now);
   }
@@ -1268,7 +1333,7 @@ async function scheduleAlerts(auto, test){
   return true;
 }
 // Did the relay pick up what this page handed it? Look at its report a few times after a hand-off.
-function relayStatus(msg, bad){ const el = document.getElementById('relayStatus'); if(!el) return; el.textContent = 'Alerts: '+msg; el.classList.toggle('warn', !!bad); }
+function relayStatus(msg, bad){ const el = document.getElementById('relayStatus'); if(!el) return; el.textContent = el.title = 'Alerts: '+msg; el.classList.toggle('warn', !!bad); }
 let relayChecks = [];
 function checkRelay(since){
   relayChecks.forEach(clearTimeout); relayChecks = [];
@@ -1281,10 +1346,10 @@ async function showRelay(since, last){
     relayChecks.forEach(clearTimeout); relayChecks = [];
     const errs = st.errors||[];
     relayStatus(`relay ran at ${fmtTime(st.ranAt)}: ${st.waiting||0} alert${st.waiting==1?'':'s'} waiting on ntfy` + (errs.length ? `; ${errs.length} failed (${errs[0]}), will retry` : '') + '.', !!errs.length);
-    if(errs.length) log('Alert relay: '+errs.join('; '));
+    if(errs.length) log('Alert relay: '+errs.join('; '), true);
   } else if(last){
     relayStatus(`the relay in your dfs-history repo hasn't run since ${fmtTime(since)}. Check that .github/workflows/ntfy-relay.yml is in that repo and Actions are on.`, true);
-    log('Alert relay has not run yet. Check that .github/workflows/ntfy-relay.yml is in your dfs-history repo and Actions are enabled there.');
+    log('Alert relay has not run yet. Check that .github/workflows/ntfy-relay.yml is in your dfs-history repo and Actions are enabled there.', true);
   }
 }
 // last relay run, shown once when the page opens
@@ -1394,7 +1459,7 @@ document.getElementById('syncNow').onclick = ()=>pullSync(true);
 document.getElementById('clear').onclick = ()=>{ slates={}; save(); render(); changed(); };
 render();
 // keep the left panel just under the pinned header
-const setHdr = ()=>document.documentElement.style.setProperty('--hdrh', (document.querySelector('.hdr').offsetHeight+12)+'px');
+const setHdr = ()=>{ document.documentElement.style.setProperty('--hdrh', (document.querySelector('.hdr').offsetHeight+12)+'px'); fitDay(); };
 setHdr(); addEventListener('resize', setHdr); new ResizeObserver(setHdr).observe(document.querySelector('.hdr'));
 (async()=>{
   const todo = Object.values(slates).filter(x=>x.site=='FD' && x.games.some(g=>!g.ms && !g.started));
