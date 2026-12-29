@@ -129,7 +129,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/picker-core.js?v=39"></script>
-<script src="js/ledger.js?v=36"></script>
+<script src="js/ledger.js?v=37"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/contests-core.js?v=2"></script>
 <script src="js/settings-sync.js?v=3"></script>
@@ -235,15 +235,18 @@ function renderList(filtered){
   $('list').innerHTML = h;
 }
 
+// a slate with games still to come (today's, or Monday + Thursday NFL): the day of its last game, else ''
+function lastGame(key){ const S = Ledger.load().slates, r = S[key], d = r ? Ledger.lastDay(r, S) : ''; return d >= etDate() ? d : ''; }
 function slateHtml(r){
   const isOpen = open.has(r.key), mine = r.contests.filter(c=>!c.extra);
   const best = mine.filter(c=>c.sum && c.sum.best).sort((a,b)=>a.sum.best/a.sum.field - b.sum.best/b.sum.field)[0];
   const waiting = mine.filter(c=>!c.result && !c.skip).length, toRead = mine.filter(c=>c.result && !c.sum && !failed.has(K.sumKey(c))).length;
+  const end = waiting ? lastGame(r.key) : '';
   const sub = [`${r.nContests} contest${r.nContests===1?'':'s'}`, `${r.entries} entr${r.entries===1?'y':'ies'}`,
     best ? `best ${ord(best.sum.best)} of ${best.sum.field.toLocaleString()}` : '',
     r.top1 ? `${r.top1} top 1%`+(r.top01 ? ` (${r.top01} top 0.1%)` : '') : '',
     r.read && r.cashed ? `${r.cashed} cashed` : '',
-    toRead ? 'reading results…' : '', waiting ? `${waiting} waiting for standings` : '',
+    toRead ? 'reading results…' : '', waiting ? (end ? `last game ${dayLabel(end)}, results due the day after` : `${waiting} waiting for standings`) : '',
     r.contests.length > mine.length ? `+${r.contests.length-mine.length} not entered` : ''].filter(Boolean).join(' · ');
   const right = `${usd0(r.fees)}`+(r.read ? `<div class="${cls(r.net)}">${r.real?'':'<span class="muted tiny">est.</span> '}${signed(r.net)} <span class="tiny">${pct(r.roi)}</span></div>` : '');
   return `<div class="sl${isOpen?' open':''}" data-key="${esc(r.key)}"><div class="top" data-tog="${esc(r.key)}" role="button" tabindex="0" aria-expanded="${isOpen}">`
@@ -257,7 +260,7 @@ function contestsHtml(r){
     const s = c.sum, l = link(c), err = failed.get(K.sumKey(c));
     const name = (l ? `<a href="${esc(l)}" target="_blank" rel="noopener">${esc(c.name)}</a>` : esc(c.name)) + (c.extra ? ' <span class="tag">not entered</span>' : '')
       + (c.result ? ` <a class="tag" href="scout.html?${new URLSearchParams({k: r.key, c: c.id})}" title="Look up other players in this contest">Scout</a>` : '');
-    if(!s) return `<tr><td>${name}</td><td class="n">${c.fee ? usd(c.fee) : '—'}</td><td class="n">${c.n||'—'}</td><td colspan="5" class="muted">${err ? 'Couldn\'t read the standings: '+esc(err) : c.result ? 'Reading…' : c.skip ? 'Skipped (no standings)' : 'Waiting for standings (add them on the Picker)'}</td></tr>`;
+    if(!s) return `<tr><td>${name}</td><td class="n">${c.fee ? usd(c.fee) : '—'}</td><td class="n">${c.n||'—'}</td><td colspan="5" class="muted">${err ? 'Couldn\'t read the standings: '+esc(err) : c.result ? 'Reading…' : c.skip ? 'Skipped (no standings)' : lastGame(r.key) ? `Not finished: last game ${esc(dayLabel(lastGame(r.key)))}. The Picker asks for the standings the day after` : 'Waiting for standings (add them on the Picker)'}</td></tr>`;
     const back = s.won!=null ? s.won : s.est, net = back - c.cost;
     return `<tr><td>${name}</td><td class="n">${c.fee ? usd(c.fee) : '—'}</td><td class="n">${c.n||'—'}</td><td class="n">${s.field.toLocaleString()}</td>`
       + `<td class="n">${c.n ? (s.best ? ord(s.best) : '—') + (s.found < c.n ? ` <span class="muted tiny" title="Entries not found in the standings">(${s.found}/${c.n})</span>` : '') : (s.winPts!=null ? 'win '+s.winPts : '—')}</td>`
