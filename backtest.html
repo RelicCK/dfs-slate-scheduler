@@ -215,7 +215,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/backtest-core.js?v=36"></script>
 <script src="js/ss-score-core.js?v=20"></script>
-<script src="js/ss-backtest-core.js?v=44"></script>
+<script src="js/ss-backtest-core.js?v=45"></script>
 <script src="js/settings-sync.js?v=1"></script>
 <script>
 const $ = id => document.getElementById(id), BC = window.BacktestCore;
@@ -1330,11 +1330,11 @@ function moneyShort(F0, fmt, tight){ // tight: the head-to-head rules' dollars g
   return L;
 }
 /* Entries per tournament (person, Dec 22): the current rules at several entry counts per contest (SV.entryCounts). */
-const entSize = g => g.size==='small' ? 'Less than 5,000' : '5,000 or more', entLim = g => g.lim==='n20' ? '2-20 max' : '21-150 max', ENT_NOTE = 'Counts above a contest\'s own limit stop at its limit, so every row covers the same contests.';
+const entSize = g => g.band ? SV.BAND_NAME[g.band] : g.size==='small' ? 'Less than 5,000' : '5,000 or more'+(g.only ? ` (all ${SV.BAND_NAME[g.only]})` : ''), entLim = g => g.lim==='n20' ? '2-20 max' : '21-150 max', ENT_NOTE = 'Counts above a contest\'s own limit stop at its limit, so every row covers the same contests.';
 function entriesHtml(E){
   let h = `<h4 style="margin:12px 0 4px">Entries per tournament <span class="muted tiny" style="font-weight:400">the current rules at different entry counts</span></h4>`;
   if(!E.length) return h + '<div class="small muted">No multi-entry contests with a fee in this run.</div>';
-  h += `<div class="small muted">Every multi-entry contest with standings, extra contests included, by field size and by entry limit. ${ENT_NOTE} "Best" leaves out the best slate; the holdout chooses the count on the other slates and scores it on the left-out one. Payouts are estimates.</div>`;
+  h += `<div class="small muted">Every multi-entry contest with standings, extra contests included, by field size and by entry limit; the 5,000 or more groups are also split into 5-10k, 10-20k, 20-50k, 50-100k and 100k+ where there are contests. ${ENT_NOTE} "Best" leaves out the best slate; the holdout chooses the count on the other slates and scores it on the left-out one. Payouts are estimates.</div>`;
   for(const g of E){
     h += `<div class="small" style="margin-top:8px"><b>${esc(sportShort(g.sport))}, ${entSize(g)}, ${entLim(g)}</b> <span class="muted">${g.slates} slate${g.slates===1?'':'s'} / ${g.contests} contest${g.contests===1?'':'s'}${g.yours!=null ? `, you usually enter ${g.yours}` : ''}</span>${g.thin ? ' <span class="warn">(thin: under '+SV.SIZE_THIN+' slates)</span>' : ''}</div>`;
     h += `<div class="svt"><table class="tbl small"><tr><th>Entries</th><th>ROI per slate</th><th>Without best slate</th><th title="Slates with a higher ROI than the largest count">Beat full max</th><th>Fees</th><th>Net</th><th>Net without best slate</th><th>Slates in profit</th><th title="Average entries actually made per contest">Average made</th></tr>`;
@@ -1345,12 +1345,16 @@ function entriesHtml(E){
 }
 // full: fees, slates beating the full max and slates in profit too
 // lean (short copy that has to be cut): 1 = groups under 20 slates left out, 2 = also no dollars
-function entriesExport(E, full, lean){
+// allBands: a kept 5,000+ group keeps its size bands under 20 slates too (marked thin)
+function entriesExport(E, full, lean, allBands){
   if(!E || !E.length) return [];
-  const thin = lean ? E.filter(g=>g.thin).length : 0; if(thin) E = E.filter(g=>!g.thin);
+  const out = g => g.thin && !(allBands && g.band && E.some(x=>!x.band && !x.thin && x.sport===g.sport && x.size===g.size && x.lim===g.lim)),
+    thin = lean ? E.filter(out).length : 0; if(thin) E = E.filter(g=>!out(g));
   const L = ['', `ENTRIES PER TOURNAMENT (current rules; "entries: ROI per slate / w/o best slate${lean > 1 ? '' : ', net $ / w/o best slate'}"${full ? '; '+ENT_NOTE : ''})`];
   for(const g of E){ const H = g.hold;
-    L.push(`${sportShort(g.sport)} ${g.size==='small' ? '<5,000' : '5,000+'}, ${entLim(g)} (${g.slates} sl/${g.contests} c${g.thin ? ', thin' : ''}${g.yours!=null ? ', you '+g.yours : ''}): `
+    if(g.band && !full){ // short copy: one lighter line per size band, no dollars or holdout
+      L.push(`  ${SV.BAND_NAME[g.band]} (${g.slates} sl/${g.contests} c${g.thin ? ', thin' : ''}): ${g.counts.map(c=>`${c.count}: ${p0(c.st.roi)}/${p0(c.st.trim)}`).join(' | ')} => best ROI ${g.bestRoi}, net ${g.bestNet}`); continue; }
+    L.push(`${g.band ? '  ' : ''}${sportShort(g.sport)} ${g.band ? SV.BAND_NAME[g.band] : g.size==='small' ? '<5,000' : '5,000+'+(g.only ? ` (all ${SV.BAND_NAME[g.only]})` : '')}, ${entLim(g)} (${g.slates} sl/${g.contests} c${g.thin ? ', thin' : ''}${g.yours!=null ? ', you '+g.yours : ''}): `
       + g.counts.map((c, i)=>`${c.count}: ${p0(c.st.roi)}/${p0(c.st.trim)}${lean > 1 ? '' : `, ${usdS(c.net)}/${usdS(c.trimNet)}`}${full ? `, fees ${usd(c.fees)}, avg ${c.avgN.toFixed(1)} made, profit ${c.up}/${g.slates}${i < g.counts.length-1 ? `, beat max ${c.st.slatesBeat}/${c.st.slatesOf}` : ''}` : ''}`).join(' | ')
       + (g.counts.length > 1 ? ` => best ROI ${g.bestRoi}, best net ${g.bestNet}${H ? `; holdout ${p0(H.roi)} vs max ${p0(H.full)}, chose ${g.bestRoi} ${H.same}/${H.of}` : ''}` : '')); }
   if(thin) L.push(`(${thin} group${thin===1?'':'s'} under ${SV.SIZE_THIN} slates left out here to fit; see Copy entry counts only)`);
@@ -1436,8 +1440,10 @@ function siteHtml(F0, fmt){
 }
 /* By contest size check (verdicts above pool every size together): the same rules as DK vs FD, split into single
    entry, small multi-entry and large GPP. */
-const sizeShort = g => g==='single' ? 'Single entry' : g==='small' ? 'Small (<5,000)' : 'Large GPP (5,000+)';
+const sizeShort = g => SV.isBand(g) ? SV.BAND_NAME[g] : g==='single' ? 'Single entry' : g==='small' ? 'Small (<5,000)' : 'Large GPP (5,000+)';
 const countShort = g => g==='n1' ? '1 lineup' : g==='n20' ? '2-20 lineups' : '21-150 lineups';
+// the size check's names; "Large GPP (5,000+)" also says so when all of them are in one size band
+const sizeNames = S => g => sizeShort(g)+(g==='large' && S && S.only ? ', all '+SV.BAND_NAME[S.only] : '');
 /* By sport (all-sports runs only): the same rules as DK vs FD, each sport's slates apart. */
 const sportShort = g => g==='?' ? 'Sport unknown' : g;
 function sportHtml(F0, fmt){
@@ -1445,7 +1451,8 @@ function sportHtml(F0, fmt){
   return groupHtml(SV.sportSplit(F0, 3), fmt, sportShort, 'By sport', 'the verdicts above pool every sport', 'Each sport uses only its own slates', 'sport', 'by sport');
 }
 function sizeHtml(F0, fmt){
-  return groupHtml(SV.sizeSplit(F0, 3), fmt, sizeShort, 'By contest size', 'the verdicts above pool every contest size', 'Each group uses only its own contests on each slate', 'size', 'by contest size')
+  const Sz = SV.sizeSplit(F0, 3), bands = Sz && Sz.groups.some(SV.isBand);
+  return groupHtml(Sz, fmt, sizeNames(Sz), 'By contest size', 'the verdicts above pool every contest size', (bands ? 'Large GPPs are shown together and split by size (5-10k, 10-20k and so on); the splits are not flagged. ' : '')+'Each group uses only its own contests on each slate', 'size', 'by contest size')
     + groupHtml(SV.countSplit(F0, 3), fmt, countShort, 'By lineup count', 'the verdicts above pool every contest', 'Contests grouped by their entry limit (the most entries anyone had in the standings): contest max gives each contest that many picks; your entries gives it your entries from the one pick handed out like the upload file. Each group uses only its own contests on each slate', 'lineup count', 'by lineup count');
 }
 function groupHtml(S, fmt, short, title, sub, intro, what, flagWhat){
@@ -1505,8 +1512,9 @@ function groupExport(S, fmt, short, title){
   return L;
 }
 function sizeExport(F0, fmt){
+  const Sz = SV.sizeSplit(F0, 3);
   const L = [...(SVF && SVF.sport==='ALL' ? groupExport(SV.sportSplit(F0, 3), fmt, sportShort, 'BY SPORT CHECK') : []),
-    ...groupExport(SV.sizeSplit(F0, 3), fmt, sizeShort, 'BY CONTEST SIZE CHECK'),
+    ...groupExport(Sz, fmt, sizeNames(Sz), 'BY CONTEST SIZE CHECK'+(Sz && Sz.groups.some(SV.isBand) ? ', large GPPs also split by size (splits not flagged)' : '')),
     ...groupExport(SV.countSplit(F0, 3), fmt, countShort, 'BY LINEUP COUNT CHECK (contests by entry limit: 1 / 2-20 / 21-150; contest max = that many picks)')];
   const D = weighData(F0); if(!D) return L;
   const wl = w => !w.multi ? 'every slate has one contest' : `${w.multi}/${w.slates} slates have 2+ contests; biggest contest = ${pc(w.avgTop)} of fees on avg, >50% on ${w.over50}, >75% on ${w.over75}; fee-weighted vs contest-average gap ${Math.round(w.avgGap*100)} pts/slate, opposite sign on ${w.flip}; fees by size ${Object.entries(w.costShare).map(([g, v])=>sizeShort(g)+' '+pc(v)).join(', ')}`;
@@ -1587,7 +1595,7 @@ function shortText(){
     if(BL) L.push(`List holdout: E ${p0(BL.entries.roi)} vs ${p0(BL.entries.def)}, M ${p0(BL.max.roi)} vs ${p0(BL.max.def)}, chosen on ${BL.adopted}/${BL.slates} => ${BL.wins ? 'BEATS current in both' : 'does NOT beat current in both'}`);
     B.slice(0, n).forEach((x, i)=>L.push(`${i+1}. ${ln(rt(x.c.rule), x.a, x.b)}${hot(SV.pairHoldout(F0, x.c))}`)); return L; };
   // split checks: current + head-to-head + flagged rules only (flagged first if it has to be cut)
-  let lean = 0; // 1: split checks drop "without best"; 2: split checks also drop the head-to-head rules (current + flagged only); 3: also no "no diversification" dollars
+  let allBands = true, lean = 0; // 1: split checks drop "without best"; 2: split checks also drop the head-to-head rules (current + flagged only); 3: also no "no diversification" dollars
   const one = (s, cur) => `${p0(s.roi)}${lean ? '' : ' w/o '+p0(s.trim)}${!cur && s.slatesOf ? ' '+s.slatesBeat+'/'+s.slatesOf : ''}`;
   const split = (S, keys, nameOf, title, maxFlag) => { if(!S) return []; const fl = x => ` FLAG (${x.flags.map(f=>'wins '+nameOf(f.wins)+', loses '+nameOf(f.loses)+' '+(f.mode==='max' ? 'M' : 'E')).join('; ')})`;
     const pickR = S.rules.filter(x=>x.cur || (x.h2h && lean < 2)), flagged = S.rules.filter(x=>!x.cur && !x.h2h && x.flags.length);
@@ -1602,14 +1610,17 @@ function shortText(){
   const sportL = mf => !Sp || Sp.groups.length < 2 ? [] : split(Sp, Sp.groups, sportShort, `BY SPORT (E ${Sp.groups.map(g=>sportShort(g)+' '+Sp.count.entries[g].slates+' sl'+(Sp.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sp.groups.map(g=>sportShort(g)+' '+Sp.count.max[g].slates+' sl'+(Sp.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
   const sizeAb = g => g==='single' ? 'SE' : g==='small' ? 'Small' : 'Large';
   const siteL = mf => split(Si, Si ? Si.sites : [], st=>st, Si ? `DK vs FD (${Si.sites.map(st=>st+' '+Si.slates[st]+' sl').join(', ')}; flag = wins one site, clearly loses other)` : '', mf);
-  const sizeL = mf => !Sz || Sz.groups.length < 2 ? [] : split(Sz, Sz.groups, sizeAb, `BY CONTEST SIZE (SE / Small <5,000 / Large 5,000+; E ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.entries[g].slates+' sl'+(Sz.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sz.groups.map(g=>sizeAb(g)+' '+Sz.count.max[g].slates+' sl'+(Sz.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
+  // the current rules by size band over 5,000; bands under 20 slates in both modes go when it doesn't fit with them
+  const szMain = Sz ? Sz.groups.filter(g=>!SV.isBand(g)) : [], bandL = () => { const x = Sz && Sz.rules.find(r=>r.cur), all = Sz ? Sz.groups.filter(SV.isBand) : [], g = lean && !allBands ? all.filter(b=>!(Sz.thin.entries.includes(b) && Sz.thin.max.includes(b))) : all;
+    return !x || !g.length ? [] : ['Current over 5,000 by size: '+['entries','max'].map(m=>(m==='max' ? 'M ' : 'E ')+g.map(b=>`${SV.BAND_NAME[b]} ${one(x[m][b], true)} (${x[m][b].slates} sl${Sz.thin[m].includes(b) ? ' thin' : ''})`).join(', ')).join(' | ')]; };
+  const sizeL = mf => !Sz || Sz.groups.length < 2 ? [] : [...split(Sz, szMain, sizeAb, `BY CONTEST SIZE (SE / Small <5,000 / Large 5,000+${Sz.only ? ', all '+SV.BAND_NAME[Sz.only] : ''}; E ${szMain.map(g=>sizeAb(g)+' '+Sz.count.entries[g].slates+' sl'+(Sz.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${szMain.map(g=>sizeAb(g)+' '+Sz.count.max[g].slates+' sl'+(Sz.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf), ...bandL()];
   const cntAb = g => g==='n1' ? '1' : g==='n20' ? '2-20' : '21-150';
   const countL = mf => !Sn || Sn.groups.length < 2 ? [] : split(Sn, Sn.groups, cntAb, `BY LINEUP COUNT (contest entry limit 1 / 2-20 / 21-150; E ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.entries[g].slates+' sl'+(Sn.thin.entries.includes(g) ? ' thin' : '')).join(', ')}; M ${Sn.groups.map(g=>cntAb(g)+' '+Sn.count.max[g].slates+' sl'+(Sn.thin.max.includes(g) ? ' thin' : '')).join(', ')})`, mf);
   // all sports: the current rule's description lists every sport and repeats in most rule names
   const ALLCUR = SVF.sport==='ALL' ? SV.capText('current', fmt) : '';
   let t = '';
-  for(const [n, mf, ln2] of [[10, 5, 0], [10, 2, 0], [10, 2, 1], [7, 1, 1], [5, 0, 1], [3, 0, 1], [5, 1, 2], [3, 0, 2], [3, 0, 3]]){ lean = ln2;
-    t = [...head.slice(0, dolAt), ...moneyShort(F0, fmt, ln2 > 2 ? 2 : ln2 > 0), ...entriesExport(SVF.entries, false, ln2), ...head.slice(dolAt), ...h2hL(ln2 > 0), ...both(n), ...sportL(mf), ...siteL(mf), ...sizeL(mf), ...countL(mf)].join('\n'); if(ALLCUR) t = t.split(ALLCUR).join('each sport\'s current rule'); if(t.length <= SHORT_MAX) return t; }
+  for(const [n, mf, ln2] of [[10, 5, 0], [10, 2, 0], [10, 2, 1], [7, 1, 1], [5, 0, 1], [3, 0, 1], [5, 1, 2], [3, 0, 2], [3, 0, 3]]) for(allBands of ln2 ? [true, false] : [true]){ lean = ln2;
+    t = [...head.slice(0, dolAt), ...moneyShort(F0, fmt, ln2 > 2 ? 2 : ln2 > 0), ...entriesExport(SVF.entries, false, ln2, allBands), ...head.slice(dolAt), ...h2hL(ln2 > 0), ...both(n), ...sportL(mf), ...siteL(mf), ...sizeL(mf), ...countL(mf)].join('\n'); if(ALLCUR) t = t.split(ALLCUR).join('each sport\'s current rule'); if(t.length <= SHORT_MAX) return t; }
   return t.length > SHORT_MAX ? t.slice(0, SHORT_MAX - 40) + '\n[cut to fit; use Copy full results]' : t;
 }
 function exportMode(F){

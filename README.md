@@ -88,7 +88,7 @@ At the top of every run and in both copies. They don't change the verdicts or th
 
 Each run also plays the current rules at several entry counts in every multi-entry contest with a fee: 1, 3, 5, 10, 20 where the limit is 2-20, and 10, 20, 50, 100, 150 where it is 21-150.
 
-- Grouped by sport, field size (under 5,000 / 5,000+) and entry limit. A count above a contest's own limit stops at the limit, so all counts cover the same contests.
+- Grouped by sport, field size (under 5,000 / 5,000+) and entry limit. The 5,000+ groups are also split into 5-10k, 10-20k, 20-50k, 50-100k and 100k+ (`BANDS`), as is "By contest size"; that is a report only, the Picker still splits at 5,000. A count above a contest's own limit stops at the limit, so all counts cover the same contests.
 - Your lineups share the prizes, here and in the rest of the Savant Score backtest (`jointScore`, since Dec 22, 2026; earlier runs don't compare). The older Top 1% backtest still scores each lineup on its own.
 - In both copies; "Copy entry counts only" copies just this section.
 
