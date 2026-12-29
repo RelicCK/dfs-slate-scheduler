@@ -276,9 +276,8 @@ a.act:hover,button.act:hover{filter:brightness(1.12)}
 /* pool folder */
 #poolBox{padding:8px 14px;font-size:13.5px}#poolBox .pbx{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}#poolBox .pbx>span{flex:1 1 200px;min-width:0}
 #poolBox .ok{color:var(--done);font-weight:600}#poolBox ul{list-style:none;margin:6px 0 0;padding:0}#poolBox li{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:4px 0;border-top:1px solid var(--line)}#poolBox li>span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
-#poolBox li.ph{gap:0 8px;padding-bottom:2px}#poolBox li.ph>span{flex:none}#poolBox li.pn1{flex-wrap:nowrap;align-items:center;gap:10px;padding:2px 0;border:0}
+#poolBox li.pn1{flex-wrap:nowrap;align-items:center;gap:10px;padding:2px 0;border:0}
 #poolBox .pn1 .ptx{flex:1;min-width:0;min-height:0;padding:0;border:0;border-radius:4px;background:none;color:var(--muted);font-size:13.5px;font-weight:400;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ptx b{color:var(--ink);font-weight:700}.ptx .pill{font-size:11px;padding:1px 6px}
-#poolBox li.pn1>.pin{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}#poolBox .pn1 .act{width:90px;height:24px;min-height:0;padding:0;font-size:12.5px}
 #poolBox button:not(.lnk){padding:5px 12px;font-size:13.5px;font-weight:600}
 /* to-do list */
 #slates{display:flex;flex-direction:column;gap:8px}
@@ -332,7 +331,7 @@ button.gtxt{border:0;background:none;padding:0 0 0 2px;border-radius:4px;text-al
   body:not(.todo) #slates,body:not(.todo) #extras>*{display:none}
   .act,.trow .act{width:118px;height:44px;font-size:14px}.trow{padding:8px 12px}.late .trow{padding:6px 12px}.trow .money{display:none}.tx{font-size:15px;min-height:44px}.t1{white-space:normal}
   .gh{flex-wrap:wrap;padding:11px 12px}.gm{order:9}.gh .needtag{order:10}.ga{order:11;margin-left:auto}.gm,.ga{margin-top:1px}.segs i{width:9px}
-  #poolBox{padding:10px 12px;margin-bottom:10px}#poolBox button:not(.lnk){min-height:44px;font-size:15px}#poolBox .pn1 .ptx{min-height:36px;font-size:14px}#poolBox .pn1 .act{height:36px;width:84px;font-size:13.5px}#poolBox .pup,#poolBox .pall{flex:1 0 100%}
+  #poolBox{padding:10px 12px;margin-bottom:10px}#poolBox button:not(.lnk){min-height:44px;font-size:15px}#poolBox .pn1 .ptx{min-height:36px;font-size:14px}#poolBox .pup,#poolBox .pall{flex:1 0 100%}
   .det{padding:4px 12px 12px}.nin{font-size:16px;height:36px}.dl .chk{width:36px;height:36px}.dacts a,.lnk{min-height:36px;display:inline-flex;align-items:center;font-size:14px}.tset{padding:0 12px 10px}.tset input{font-size:16px}
   .gaxrow{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}.gaxis,.grow .gtrack{margin-left:162px;margin-right:16px}.gaxis{margin-top:4px}
   .grow{padding:3px 0;min-height:42px}.grow .glabel{position:absolute;left:0;top:0;bottom:0;width:156px;margin:0;padding:0 2px;font-size:12.5px}.grow .glabel.glow{margin-left:0;padding-left:2px}.grow .glabel .money,.grow .glabel .act{display:none}.gtxt{overflow:hidden}.gent{font-size:11.5px}.gl2.two .g2e,.gent.two .ew{display:none}.gent.two .ent i{display:inline}.gtxt .gl1:has(b)~.gl2{display:none}#failbar div{display:block}#failbar span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}#failbar button{margin-top:5px}.gtxt .gl2{font-size:11.5px}
@@ -1066,7 +1065,6 @@ function foundNew(){ // newest file per slate
 function renderPools(){
   const box = document.getElementById('poolBox'), i = ENGI; if(!ENG){ box.hidden = true; return; }
   const now = Date.now(), fresh = freshUps().length, here = new Set(Object.values(slates).map(engOf).filter(Boolean));
-  const soon = Object.values(slates).filter(s=>{ const f = firstEv(s); return f && f.t>now && f.t<now+3600e3 && statusOf(s)=='pool' && !engOf(s); }).sort((a,b)=>firstEv(a).t-firstEv(b).t);
   const lost = i.slates.filter(x=>!x.locked && !here.has(x)), odd = i.slates.filter(x=>!x.locked && x.rulesBad);
   const act = (a, t) => `<button class="lnk" data-pool="${a}">${t}</button>`;
   const line = i.state=='on' || i.state=='wait' ? `<span><span class="ok">● Watching ${esc(i.folder)}</span> <span class="muted">${i.state=='wait' ? 'in another tab' : 'while this page is open'}. Files go to its ${PoolFolder.OUT} folder.</span></span>${i.state=='on' ? act('add','Add pools')+act('choose','Change')+act('stop','Stop') : act('add','Add pools')}`
@@ -1074,9 +1072,6 @@ function renderPools(){
     : i.state=='none' ? `<button class="primary pup" data-pool="add">Upload pool files</button>`
     : i.state=='off' ? `<button class="primary" data-pool="add">Upload pool files</button><span class="muted">Or choose the folder you export Sim Savant pools to, and every upload file is made there. Not Downloads itself: a folder inside it.</span><button data-pool="choose">Choose folder</button>` : '';
   const li = [
-    soon.length ? `<li class="ph"><b class="needtag">${soon.length} slate${soon.length==1?' needs':'s need'} a pool</b> <span class="muted">Locking within the hour</span></li>`
-      + soon.slice(0, soon.length>6 ? 5 : 6).map(s=>{ const P = nameParts(s), t = firstEv(s).t; return `<li class="pn1"><button class="ptx" data-sel="${enc(s)}" title="${esc(slateName(s).replace(/<[^>]+>/g,''))}. Shows its details."><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b>${esc(P.name)}</b>`:''}${P.sub?` · ${P.sub}`:''}</button><span class="pin" title="Locks at ${dayTime(t)}">${inStr(t-now)}</span><button class="act a-pool" data-addpool title="Choose Sim Savant pools, for this slate or several at once.">Add pool</button></li>`; }).join('')
-      + (soon.length>6 ? `<li class="pn1 muted">and ${soon.length-5} more, in the list below</li>` : '') : '',
     ...foundNew().map(([id, {s, file}])=>{ const P = nameParts(s); return `<li class="pn1"><span class="ptx" title="${esc(file.name)} is in your pool folder, and its slate isn't on this page yet."><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b>${esc(P.name)}</b>`:''}${P.sub?` · ${P.sub}`:''}</span>${act('entadd:'+esc(id),'Add entries file')}${act('entskip:'+esc(id),'Skip')}</li>`; }),
     ...lost.map(x=>`<li><span><b>${esc(x.ent ? x.n : x.pool)}</b> <span class="${x.bad||!x.ent?'warn':'muted'}">${x.ent ? esc(x.t)+'. Its slate isn\'t on this page' : 'matches none of your slates. Add that slate\'s entries file to get an upload file'}</span></span>${x.ent ? '' : act('add','Add entries file')}${act('remove:'+esc(x.id),'Remove')}</li>`),
     ...i.slates.filter(x=>x.held && !x.locked).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.t)}. It stays until you switch</span></span>${act('use:'+esc(x.id),'Use the new one')}</li>`),
