@@ -770,12 +770,13 @@ function slateEvents(s){
 // the slate's next lock still to come; finished slates sort last
 const nextLock = s => slateEvents(s).find(e=>e.t>Date.now())?.t ?? 9e15;
 function allEvents(){ return Object.values(slates).flatMap(slateEvents).sort((a,b)=>a.t-b.t); }
-// within one time: by sport, then First Lock before Late Swap, then site
 const kindRank = e => e.kind=='first' ? 0 : 1;
 // within one lock time: DraftKings first, then FanDuel; leagues kept together within each site
 const siteRank = x => x.site=='DK' ? 0 : 1;
 const bySlate = (a,b) => siteRank(a)-siteRank(b) || a.sport.localeCompare(b.sport) || a.type.localeCompare(b.type);
-const bySportKind = (a,b) => siteRank(a.slate)-siteRank(b.slate) || a.slate.sport.localeCompare(b.slate.sport) || kindRank(a)-kindRank(b) || a.slate.type.localeCompare(b.slate.type);
+// Late Swaps always go below every First Lock of the same time (in an alert: of the same time and site)
+const byKind = (a,b) => kindRank(a)-kindRank(b) || bySlate(a.slate,b.slate);
+const bySiteKind = (a,b) => siteRank(a.slate)-siteRank(b.slate) || byKind(a,b);
 // lineups-done marks live on the slate (s.done[lockTime]) so they sync with it
 // lock marks live on the slate (s.done[lockTime]) so they sync with it.
 // Value = time*10 + state (0 clear, 1 swap needed, 2 done); older saves used +time = done, -time = cleared.
@@ -1248,7 +1249,7 @@ function renderLocks(){
   const tl = document.getElementById('timeline'), ev = all.filter(e=>inFilter(e.slate));
   document.getElementById('timelineCard').hidden = !all.length;
   const byT = {}; for(const e of ev) (byT[e.t] ||= []).push(e);
-  for(const k in byT) byT[k].sort(bySportKind);
+  for(const k in byT) byT[k].sort(byKind);
   const nextT = all.find(e=>e.t>now)?.t; // the real next lock, also when the filters hide it
   let lastDay = '';
   tl.innerHTML = Object.entries(byT).sort((a,b)=>a[0]-b[0]).map(([t,es])=>{
@@ -1299,9 +1300,9 @@ function renderDay(){
   const upNext = every.find(e=>e.t>now)?.t; // the next lock time across all slates
   const slateEvs = new Map();
   for(const e of ev){ if(!slateEvs.has(e.slate)) slateEvs.set(e.slate, []); slateEvs.get(e.slate).push(e); }
-  // order: next lock still to come on this day, then slates whose next lock is a later day, then finished ones
-  const nextOn = ([sl,es]) => es.find(e=>e.t>now)?.t ?? nextLock(sl);
-  const rows = [...slateEvs.entries()].filter(([sl])=>shown.length && (showFinished || !finished(sl))).sort((a,b)=> nextOn(a)-nextOn(b) || bySlate(a[0],b[0]));
+  // order: next lock still to come on this day (at the same time, slates that only have a late swap then go last), then slates whose next lock is a later day, then finished ones
+  const nextOn = ([sl,es]) => es.find(e=>e.t>now)?.t ?? nextLock(sl), swapOn = ([sl]) => slateEvents(sl).find(e=>e.t>now)?.kind=='first' ? 0 : 1;
+  const rows = [...slateEvs.entries()].filter(([sl])=>shown.length && (showFinished || !finished(sl))).sort((a,b)=> nextOn(a)-nextOn(b) || swapOn(a)-swapOn(b) || bySlate(a[0],b[0]));
   const nowLine = isToday ? `<div class="gnow" style="left:${pct(now)}%"></div>` : '';
   const body = rows.map(([s,es])=>{
     const startedBefore = slateEvents(s).some(e=>e.t<es[0].t) || s.games.some(g=>g.started);
@@ -1634,7 +1635,7 @@ async function planAlerts(auto, test){
     const k = topic+'|'+t, prev = sched[k];
     // work at this lock: first locks not yet done, and late swaps you've flagged "swap needed"
     // (late swaps you haven't flagged aren't listed and don't get an alert)
-    const todo = all.filter(e=>e.kind=='first' ? !isDone(e.slate, e.t) : isNeeded(e.slate, e.t)).sort(bySportKind);
+    const todo = all.filter(e=>e.kind=='first' ? !isDone(e.slate, e.t) : isNeeded(e.slate, e.t)).sort(bySiteKind);
     const flagged = todo.filter(e=>e.kind!='first');
     const nF = todo.filter(e=>e.kind=='first').length, nS = flagged.length;
     const work = nF*mFirst + nS*mSwap, lead = Math.max(1, Math.ceil(work + mBuf));
