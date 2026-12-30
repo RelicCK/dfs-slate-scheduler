@@ -162,7 +162,7 @@ Reruns the Lineup Picker on every slate in the contest ledger that has its pool 
 
 Every contest in the contest ledger as a month calendar and a list.
 
-- Calendar: per day, entry fees and either the contest result (winnings minus fees from the saved standings) or the real bankroll change from the Bankroll tab (toggle). Tap a day to list just that day.
+- Calendar: per day, entry fees and the real bankroll change from the Bankroll tab (default, also the big number per day in the list; pulled from `settings/bankroll.json`), or the contest result (winnings minus fees from the saved standings) with the toggle. Tap a day to list just that day.
 - List: by day, one row per slate (site, sport, showdown/classic), filters for site, sport, slate type and text, plus an option to show the extra DK contests you didn't enter. Tap a slate for its contests: fee, entries, field, best rank, top 1% (top 0.1%), cashed, result, with a link to the contest on DK/FD.
 - Results: your entry IDs looked up in the finished standings. FanDuel files carry real winnings; DraftKings winnings are estimates from the Dupe Checker payout model, marked "est.". Each contest is read once and kept in localStorage `contestSums`.
 - `js/contests-core.js`: calculations (no DOM). `node tests/contests-tests.js` runs the checks.

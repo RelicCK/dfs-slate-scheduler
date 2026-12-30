@@ -44,6 +44,8 @@ select,input[type=search]{font:inherit;font-size:14px;padding:6px 8px;border:1px
 .tile{border:1px solid var(--line);border-radius:10px;padding:7px 10px;min-width:0}
 .tile b{display:block;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tile span{font-size:12px;color:var(--muted)}
+.tile.main{border-color:var(--accent);background:var(--soft)}
+.tile.main b{font-size:23px;line-height:1.2}
 /* calendar */
 .calhd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .calhd .mn{display:flex;align-items:center;gap:6px}
@@ -63,7 +65,7 @@ select,input[type=search]{font:inherit;font-size:14px;padding:6px 8px;border:1px
 .cal .d.dn{background:color-mix(in srgb,var(--bad) 8%,var(--card))}
 .cal .d.sel.up,.cal .d.sel.dn{background:var(--soft)}
 .dots .DK{background:var(--dk)}.dots .FD{background:var(--fd)}
-@media (max-width:480px){.cal{gap:3px}.cal .d{min-height:58px;padding:3px}.cal .d .v{font-size:11.5px}.cal .d .f{font-size:10.5px}}
+@media (max-width:480px){.cal{gap:3px}.cal .d{min-height:58px;padding:3px}.cal .d .v{font-size:11px;letter-spacing:-.35px}.cal .d .v .nd{display:block;line-height:1.1}.cal .d .f .in{display:none}.cal .d .f{font-size:10.5px}}
 /* list */
 .filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
 .filters input[type=search]{flex:1 1 140px}
@@ -71,6 +73,10 @@ select,input[type=search]{font:inherit;font-size:14px;padding:6px 8px;border:1px
 .scope button{border:none;background:transparent;padding:0 6px;font-size:14px;color:var(--muted)}
 .day{margin-top:14px}
 .day>.dh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:600;padding:0 2px 4px;border-bottom:1px solid var(--line)}
+.day>.dh{align-items:baseline}
+.dh .dr{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:0 10px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.dh .bk b{font-size:17px}
+.dh .ct{font-size:12px}
 .sl{border-bottom:1px solid var(--line);padding:8px 2px}
 .sl>.top{cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:nowrap}
 .sl .nm{min-width:0;flex:1}
@@ -105,7 +111,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
   <section class="card">
     <div class="calhd">
       <div class="mn"><button class="sm" id="prev" aria-label="Previous month">‹</button><b id="month"></b><button class="sm" id="next" aria-label="Next month">›</button></div>
-      <div class="row"><span class="small muted">Days show</span><span class="seg" id="view"><button data-v="net">Contest results</button><button data-v="bank">Bankroll change</button></span></div>
+      <div class="row"><span class="small muted">Days show</span><span class="seg" id="view"><button data-v="bank">Bankroll change</button><button data-v="net">Contest results</button></span></div>
     </div>
     <div class="tiles" id="tiles"></div>
     <div class="cal" id="cal"></div>
@@ -154,9 +160,10 @@ const ord = n => { const s = ['th','st','nd','rd'], v = n%100; return n.toLocale
 const dkLink = id => 'https://www.draftkings.com/contest/gamecenter/'+id;
 
 // ---------- state (saved per device) ----------
-const ST = Object.assign({month:'', day:'', site:'', sport:'', format:'', q:'', extras:false, view:'net'}, LS.get('contestsView', {}));
+const ST = Object.assign({month:'', day:'', site:'', sport:'', format:'', q:'', extras:false}, LS.get('contestsView', {}));
+ST.view = ST.show==='net' ? 'net' : 'bank'; // saved as "show" since bankroll change became the default; the old "view" is ignored
 ST.q = ''; ST.day = '';
-const save = () => LS.set('contestsView', {month: ST.month, site: ST.site, sport: ST.sport, format: ST.format, extras: ST.extras, view: ST.view});
+const save = () => LS.set('contestsView', {month: ST.month, site: ST.site, sport: ST.sport, format: ST.format, extras: ST.extras, show: ST.view});
 let sums = LS.get('contestSums', {});
 const failed = new Map(); // sumKey -> message (this visit only)
 const open = new Set();
@@ -191,14 +198,14 @@ function renderCalendar(filtered){
   const inMonth = K.filterRows(filtered, {from, to}), days = K.byDay(inMonth), bank = K.bankDays(LS.get('bankroll', {}));
   const T = K.addUp(inMonth);
   let bankNet = 0, bankN = 0; for(const [d, b] of Object.entries(bank)) if(d>=from && d<=to){ bankNet += b.net; bankN++; }
-  const tile = (v, l, c) => `<div class="tile"><b class="${c||''}">${v}</b><span>${l}</span></div>`;
+  const tile = (v, l, c, main) => `<div class="tile${main ? ' main' : ''}"><b class="${c||''}">${v}</b><span>${l}</span></div>`;
   $('tiles').innerHTML = T.contests || bankN ? [
+    bankN ? tile(signed(bankNet), 'bankroll change', cls(bankNet), true) : '',
     tile(T.contests.toLocaleString(), `contests, ${T.entries.toLocaleString()} entries`),
     tile(usd0(T.fees), 'entry fees'),
-    T.read ? tile(signed(T.net), `result, ${T.read}/${T.withRes + T.pending} read${T.estimated ? `, ${T.estimated===T.read ? 'all' : T.estimated} est.` : ''}`, cls(T.net)) : '',
-    T.read ? tile(pct(T.roi), T.estimated && T.estimated===T.read ? 'ROI (est.)' : 'ROI', cls(T.roi)) : '',
-    T.read ? tile(T.top1+(T.top01 ? ` <small class="muted">(${T.top01})</small>` : ''), 'top 1% finishes'+(T.top01 ? ' (top 0.1%)' : '')) : '',
-    bankN ? tile(signed(bankNet), 'bankroll change', cls(bankNet)) : ''].join('') : '<div class="small muted">No contests this month'+(ST.site||ST.sport||ST.format||ST.q ? ' with these filters' : '')+'.</div>';
+    T.read ? tile(signed(T.net), `contest result, ${T.read}/${T.withRes + T.pending} read${T.estimated ? `, ${T.estimated===T.read ? 'all' : T.estimated} est.` : ''}`, cls(T.net)) : '',
+    T.read ? tile(pct(T.roi), T.estimated && T.estimated===T.read ? 'contest ROI (est.)' : 'contest ROI', cls(T.roi)) : '',
+    T.read ? tile(T.top1+(T.top01 ? ` <small class="muted">(${T.top01})</small>` : ''), 'top 1% finishes'+(T.top01 ? ' (top 0.1%)' : '')) : ''].join('') : '<div class="small muted">No contests this month'+(ST.site||ST.sport||ST.format||ST.q ? ' with these filters' : '')+'.</div>';
   const first = new Date(Date.UTC(y, mo-1, 1)).getUTCDay(), last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
   let h = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="wd">${d}</div>`).join('');
   for(let i=0;i<first;i++) h += '<div class="d out"></div>';
@@ -208,12 +215,12 @@ function renderCalendar(filtered){
     const c = ['d', k===TODAY ? 'today' : '', k===ST.day ? 'sel' : '', !s && !b ? 'none' : '', val>0 ? 'up' : val<0 ? 'dn' : ''].filter(Boolean).join(' ');
     const tip = s ? `${dayLabel(k)}: ${s.slates} slate${s.slates===1?'':'s'}, ${s.contests} contest${s.contests===1?'':'s'}, ${usd0(s.fees)} in`+(s.read ? `, ${s.real?'':'est. '}${signed(s.net)}` : '')+(b ? `; bankroll ${signed(b.net)}${b.days>1 ? ' over '+b.days+' days' : ''}` : '') : b ? `${dayLabel(k)}: bankroll ${signed(b.net)}` : '';
     const vTxt = val==null ? (ST.view==='net' && s && s.pending + s.withRes > s.read ? '<span class="muted" style="font-weight:400">…</span>' : '&nbsp;')
-      : `<span class="${cls(val)}">${short(val)}</span>${ST.view==='bank' && b.days>1 ? '<span class="muted" style="font-weight:400"> '+b.days+'d</span>' : ''}`;
+      : `<span class="${cls(val)}">${short(val)}</span>${ST.view==='bank' && b.days>1 ? '<span class="muted nd" style="font-weight:400"> '+b.days+'d</span>' : ''}`;
     h += `<div class="${c}" ${s||b ? `data-day="${k}" role="button" tabindex="0"` : ''} title="${esc(tip)}"><div class="n"><span>${d}</span><span class="dots">${s ? s.sites.map(x=>`<i class="${x}"></i>`).join('') : ''}</span></div>`
-      + (s || b ? `<div class="v">${vTxt}</div>` : '') + (s ? `<div class="f">${usd0(s.fees)} in</div>` : '') + '</div>';
+      + (s || b ? `<div class="v">${vTxt}</div>` : '') + (s ? `<div class="f">${usd0(s.fees)}<span class="in"> in</span></div>` : '') + '</div>';
   }
   $('cal').innerHTML = h;
-  $('calNote').textContent = ST.view==='bank' ? 'Bankroll change: each day you saved on the Bankroll tab minus the day saved before it ("2d" = covers a skipped day). Tap a day to list its contests.'
+  $('calNote').textContent = ST.view==='bank' ? 'Bankroll change: each day you saved on the Bankroll tab minus the day saved before it ("2d" = covers a skipped day). It is your whole DK + FD balance, so the filters below leave it as is. Days without a saved balance stay blank. Tap a day to list its contests.'
     : 'Contest results: winnings minus fees for contests with finished standings, from the real prizes'+(T.estimated ? ` (except ${T.estimated} DraftKings contest${T.estimated===1 ? '' : 's'} still on an estimate)` : '')+'. "…" = standings not read yet or still missing. Tap a day to list its contests.';
 }
 
@@ -229,8 +236,10 @@ function renderList(filtered){
   let h = '';
   for(const [d, rs] of byDate){
     const T = K.addUp(rs), b = bank[d];
-    h += `<div class="day"><div class="dh"><span>${esc(dayLabel(d))}</span><span class="muted" style="font-weight:400">${usd0(T.fees)} in`
-      + (T.read ? `, <span class="${cls(T.net)}">${T.real?'':'est. '}${signed(T.net)}</span>` : '') + (b ? ` · bankroll <span class="${cls(b.net)}">${signed(b.net)}</span>${b.days>1 ? ' ('+b.days+' days)' : ''}` : '') + '</span></div>';
+    const res = T.read ? `<span class="${cls(T.net)}">${T.real?'':'est. '}${signed(T.net)}</span>` : '';
+    h += `<div class="day"><div class="dh"><span>${esc(dayLabel(d))}</span><span class="dr">`
+      + (b ? `<span class="bk"><b class="${cls(b.net)}">${signed(b.net)}</b> bankroll${b.days>1 ? ' ('+b.days+' days)' : ''}</span>` : '')
+      + `<span class="ct">${usd0(T.fees)} in${res ? ', contests '+res : ''}</span></span></div>`;
     for(const r of rs) h += slateHtml(r);
     h += '</div>';
   }
@@ -367,7 +376,19 @@ window.addEventListener('ledger-synced', ()=>{ render(); statusLine(); });
 window.addEventListener('ledger-change', rerender);
 window.addEventListener('storage', e=>{ if(e.key==='ledger' || e.key==='bankroll') rerender(); });
 
-render(); statusLine();
+// days entered on another device, without opening the Bankroll tab here first (read only; newest edit per day wins, as on that tab)
+async function pullBank(){
+  if(!SettingsSync.configured()) return;
+  try{
+    const g = await SettingsSync.pull('bankroll'), days = g && g.value && g.value.bank; if(!days) return;
+    const bank = LS.get('bankroll', {}); let n = 0;
+    for(const [k, v] of Object.entries(days)) if(v && (!bank[k] || (v.at||0) > (bank[k].at||0))){ bank[k] = v; n++; }
+    if(n){ LS.set('bankroll', bank); markBankDue(); rerender(); }
+  }catch(e){} // offline: what this device has stays
+}
+
+render(); statusLine(); pullBank();
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) pullBank(); });
 </script>
 <script src="js/version.js?v=1"></script>
 </body>
