@@ -272,7 +272,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/ss-score-core.js?v=21"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/ss-start.js?v=7"></script>
-<script src="js/ledger.js?v=39"></script>
+<script src="js/ledger.js?v=40"></script>
 <script src="js/settings-sync.js?v=4"></script>
 <script src="js/rooting.js?v=4"></script>
 <script src="js/pool-folder.js?v=5"></script>
@@ -527,7 +527,7 @@ function saveLedger(){
     try{ const key = await Ledger.recordSlate({site: ent.site || 'DK', sport: PC.detectSport(p.name, pool, ent), entName: e.name, entText: e.text, ent, pool, projName: projText ? pr.name : '', projText});
       const pl = await Ledger.placeSavant(key, new File([p.text], p.name), {latest: true}); // the pool you last used here is the slate's Savant pool
       if(x.pool===p){ x.saved = mark; keepSlate(x); }
-      if(F.pool===p) $('lgMsg').textContent = (pl.same ? 'This pool is already saved' : 'Pool saved')+' as this slate\'s Savant pool in your contest ledger (the last pool you use here wins). '+((Ledger.load().slates[key]||{}).svPre ? 'Late-swap slate (games lock at different times): after the games, export the end-of-slate pool and load it here (or add it on the ledger); it replaces this one, and the ledger asks for it with the standings.' : 'After the games, just add the contest standings when the ledger asks.'); }
+      if(F.pool===p) $('lgMsg').textContent = pl.kept ? pl.msg+' A Balanced pool for the comparison goes on the Backtest tab.' : (pl.same ? 'This pool is already saved' : 'Pool saved')+' as this slate\'s Savant pool in your contest ledger (the last pool you use here wins). '+((Ledger.load().slates[key]||{}).svPre ? 'Late-swap slate (games lock at different times): after the games, export the end-of-slate pool and load it here (or add it on the ledger); it replaces this one, and the ledger asks for it with the standings.' : 'After the games, just add the contest standings when the ledger asks.'); }
     catch(err){ if(F.pool===p) $('lgMsg').textContent = 'Contest ledger: '+err.message; }
   }); }, 800));
 }
