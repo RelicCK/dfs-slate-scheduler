@@ -183,10 +183,12 @@ t('NFL: head-to-head = share+10, share+20, none+cpt+10, cpt+10 + 2 different on 
   for(const sp of ['NBA','NHL','CFB','ALL']){ V.setSport(sp, 'showdown'); t(sp+' showdown head-to-head has no flat cap rule', !V.h2h().some(r=>r.cap==='top1+20')); } }
 V.setSport('NHL', 'showdown'); t('NHL showdown head-to-head unchanged (captain +10 rules)', same(base(), V.H2H));
 // CFB (Dec 24): the current rule + top 500 by P90 joins both head-to-heads; the current rule itself is unchanged
-{ const L = fmt => V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off', order:'savant'}), p90 = () => V.ruleId({...V.CURRENT, order:'p90 500'}), has = a => a.filter(r=>V.ruleId(r)===p90()).length;
+// CFB classic (Dec 30): + the current rule with 3 players different
+{ const L = fmt => V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off', order:'savant'}), p90 = () => V.ruleId({...V.CURRENT, order:'p90 500'}), has = a => a.filter(r=>V.ruleId(r)===p90()).length, d3 = () => V.ruleId({...V.CURRENT, uniques:3}), has3 = a => a.filter(r=>V.ruleId(r)===d3()).length;
   for(const fmt of ['showdown', 'classic']){ V.setSport('MLB', fmt); const cur = V.ruleId(V.CURRENT), old = V.h2h().map(V.ruleId), lab = V.h2hLabel(); t('MLB '+fmt+': no P90 rule in the head-to-head', has(V.h2h())===0 && !/P90/.test(lab));
-    V.setSport('CFB', fmt); const h = V.h2h();
-    t('CFB '+fmt+': head-to-head = the usual rules + current + P90 500, named in the label, always in the grid', V.ruleId(V.CURRENT)===cur && h.length===old.length+1 && has(h)===1 && h.map(V.ruleId).filter(x=>x!==p90()).join()===old.join() && has(V.grid(L(fmt), fmt))===1 && /top 500 by P90/.test(V.h2hLabel()) && /P90/.test(V.ruleText(h.find(r=>V.ruleId(r)===p90()), fmt)), [V.h2hLabel(), h.map(r=>V.ruleText(r, fmt))]);
+    V.setSport('CFB', fmt); const h = V.h2h(), n3 = fmt==='classic' ? 1 : 0;
+    t('CFB '+fmt+': 3 players different '+(n3 ? 'in the head-to-head once, named, always in the grid' : 'not in the head-to-head'), has3(h)===n3 && /3 players different/.test(V.h2hLabel())===!!n3 && (!n3 || has3(V.grid(L(fmt), fmt))===1 && /under 5 games .*3 players different/.test(V.ruleText(h.find(r=>V.ruleId(r)===d3()), fmt))), V.h2hLabel());
+    t('CFB '+fmt+': head-to-head = the usual rules + current + P90 500, named in the label, always in the grid', V.ruleId(V.CURRENT)===cur && h.length===old.length+1+n3 && has(h)===1 && h.map(V.ruleId).filter(x=>x!==p90() && x!==d3()).join()===old.join() && has(V.grid(L(fmt), fmt))===1 && /top 500 by P90/.test(V.h2hLabel()) && /P90/.test(V.ruleText(h.find(r=>V.ruleId(r)===p90()), fmt)), [V.h2hLabel(), h.map(r=>V.ruleText(r, fmt))]);
   } }
 const G5 = {g5:'top1*2', g5p:2}; // the 5+ game rule NBA + NHL classic had until Dec 23
 // NHL classic (Dec 17): 'current' = no player cap, 2 different, top 500 re-picked by P90 = the page's NHL classic picks
@@ -249,7 +251,9 @@ const G5 = {g5:'top1*2', g5p:2}; // the 5+ game rule NBA + NHL classic had until
     t('NFL classic current: backtest = page picks when x2 binds (10% player 4 of 20)', a.picks.map(r=>r.i).join()===b.picks.map(r=>r.i).join() && c9(a)===4, [c9(a), b.picks.length]); }
   V.setSport('CFB', 'classic'); { const r = V.h2h().find(x=>x.order==='p90 500'), ids = x => x.picks.map(p=>p.i).join();
     for(const g of [0, 3, 6]){ CS.games = g; const a = ids(V.pick(CS, r, 40)), b = ids(V.pick(CS, V.CURRENT, 40)), own = ids(V.pick(CS, {cap:'top3', cpt:'same', minCap:5, uniques:1, depth:10, pair:null, chalk:null, order:'p90 500', fill:'loosen', pool:'default'}, 40));
-      t('CFB classic P90 rule, '+g+' games: '+(g>=5 ? 'same picks as current' : 'top 3 avg cap on the P90 order, not the current picks'), g>=5 ? a===b : a!==b && a===own); }
+      t('CFB classic P90 rule, '+g+' games: '+(g>=5 ? 'same picks as current' : 'top 3 avg cap on the P90 order, not the current picks'), g>=5 ? a===b : a!==b && a===own);
+      const d = V.pick(CS, V.h2h().find(x=>x.uniques===3), 40), o3 = ids(V.pick(CS, {cap:'top3', cpt:'same', minCap:5, uniques:3, depth:10, pair:null, chalk:null, order:'savant', fill:'loosen', pool:'default'}, 40));
+      t('CFB classic 3 different rule, '+g+' games: '+(g>=5 ? 'same picks as current' : 'top 3 avg cap with 3 different, not the current picks'), g>=5 ? ids(d)===b : ids(d)!==b && ids(d)===o3); }
     CS.games = 0; }
   V.setSport('MLB', 'classic'); t('other classic sports: h2h = hard 30 only', base().length===1 && base()[0].cap==='hard 30');  V.setSport('NBA', 'classic');
   { const a = S.pick(cp, null, {...S.clDefaults('NBA'), n:40}).picks.map(r=>r.i).join(), b = V.pick(CS, V.CURRENT, 40).picks.map(r=>r.i).join(); t('NBA classic: current = page picks', a===b); }
