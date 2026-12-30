@@ -190,6 +190,11 @@ V.setSport('NHL', 'showdown'); t('NHL showdown head-to-head unchanged (captain +
     t('CFB '+fmt+': 3 players different '+(n3 ? 'in the head-to-head once, named, always in the grid' : 'not in the head-to-head'), has3(h)===n3 && /3 players different/.test(V.h2hLabel())===!!n3 && (!n3 || has3(V.grid(L(fmt), fmt))===1 && /under 5 games .*3 players different/.test(V.ruleText(h.find(r=>V.ruleId(r)===d3()), fmt))), V.h2hLabel());
     t('CFB '+fmt+': head-to-head = the usual rules + current + P90 500, named in the label, always in the grid', V.ruleId(V.CURRENT)===cur && h.length===old.length+1+n3 && has(h)===1 && h.map(V.ruleId).filter(x=>x!==p90() && x!==d3()).join()===old.join() && has(V.grid(L(fmt), fmt))===1 && /top 500 by P90/.test(V.h2hLabel()) && /P90/.test(V.ruleText(h.find(r=>V.ruleId(r)===p90()), fmt)), [V.h2hLabel(), h.map(r=>V.ruleText(r, fmt))]);
   } }
+// Soccer showdown (Dec 30): the current rule + top 500 by P90, as CFB; soccer classic and the current rules are unchanged
+{ const ids = a => a.map(V.ruleId).join(), p90 = () => V.ruleId({...V.CURRENT, order:'p90 500'}), has = a => a.filter(r=>V.ruleId(r)===p90()).length;
+  V.setSport('MLB', 'showdown'); const cur = V.ruleId(V.CURRENT), old = ids(V.h2h()); V.setSport('CFB', 'showdown'); const cfb = ids(V.h2h()); V.setSport('SOC', 'showdown'); const h = V.h2h();
+  t('soccer showdown: head-to-head = CFB\'s (usual rules + current + P90 500), named in the label, always in the grid, current unchanged', V.ruleId(V.CURRENT)===cur && ids(h)===cfb && has(h)===1 && ids(h.filter(r=>V.ruleId(r)!==p90()))===old && has(V.grid(V.parseLists({cap:'current', cpt:'same', uniques:'1', depth:'10', pair:'off', chalk:'off', order:'savant'}), 'showdown'))===1 && /top 500 by P90/.test(V.h2hLabel()), V.h2hLabel());
+  V.setSport('MLB', 'classic'); const cl = ids(V.h2h()), lab = V.h2hLabel(); V.setSport('SOC', 'classic'); t('soccer classic head-to-head unchanged', ids(V.h2h())===cl && V.h2hLabel()===lab); }
 const G5 = {g5:'top1*2', g5p:2}; // the 5+ game rule NBA + NHL classic had until Dec 23
 // NHL classic (Dec 17): 'current' = no player cap, 2 different, top 500 re-picked by P90 = the page's NHL classic picks
 { const CH = ['C','C','W','W','W','D','D','G','UTIL','Proj','Own','P90','Top 1%'], cr = [CH]; let sd = 5; const rn = () => (sd = (sd*16807)%2147483647)/2147483647;
