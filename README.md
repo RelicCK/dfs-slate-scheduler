@@ -54,6 +54,15 @@ Everything runs in the browser; uploaded files and history stay on the device un
 
 `ss-score.html` shows the average projected dupes of your picks (other entries expected to hold exactly the same lineup), plus averages per contest and a Dupes column in the picks table. `SsScoreCore.dupeRate` works out each player's ownership from the pool's summed Own column and combines it with the lineup's Savant Score rank; the coefficients (`DUPE_FIT`) were fitted on saved pools and contest standings, because ownership alone came out several times too low for top-ranked lineups. Contest size is estimated from the prize pool in the contest name; without an entries file the number is per 10,000 entries. There is no estimate for classic sports other than NBA, NFL and NHL.
 
+## Balanced vs Maximum diversity (Backtest tab, `js/diversity.js`)
+
+`backtest.html#balanced` lists the NBA showdowns from before Dec 29, 2026 (built with Maximum diversity) and takes each one's pool built again with Balanced. It is saved as the ledger file `sv_bal`, next to the slate's own pool (`sv_pool`), which never changes. Compare plays both pools through the Picker's current rules on the same contests.
+
+- A slate counts only when both pools come from the same projections: lineups found in both files must have the same Proj. Others are listed apart.
+- The list starts with slates whose first pool was also exported after the games, one site per game.
+- No verdict before 30 slates; after that a pool has to win in both modes, without its best day, on more slates than it loses, and in 80% of redraws of the days.
+- `node tests/diversity-tests.js` runs the checks.
+
 ## Lineup Picker (`picker.html`)
 
 Picks your lineups from a Sim Savant lineup pool with the rules the backtests settled on, and writes a DraftKings upload file.

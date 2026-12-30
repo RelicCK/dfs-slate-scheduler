@@ -111,6 +111,7 @@ td .tiny{display:block;color:var(--muted);font-weight:400;white-space:normal}
 .prog i{display:block;height:100%;background:var(--accent);width:0}
 .nw{white-space:nowrap}
 .svt{overflow-x:auto}.svt table td:first-child{min-width:200px}
+.svt table.dvt td:first-child{min-width:0}.dvt td{padding-left:4px;padding-right:4px}
 .since td.new{font-weight:700;color:var(--accent)}
 .runx{border:none;background:none;color:var(--muted);padding:0 0 0 4px;font-size:13px;cursor:pointer}
 
@@ -133,6 +134,17 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
     <h3>Data</h3>
     <div class="small" id="data"></div>
     <div class="tiny muted" id="sync" style="margin-top:4px"></div>
+  </section>
+
+  <section class="card" id="balanced" hidden>
+    <h3>Balanced vs Maximum diversity <span class="muted tiny" style="font-weight:400">NBA showdown</span></h3>
+    <div class="small">Build each slate below again in Sim Savant with <b>Balanced</b> diversity and every other setting as it was, export the pool and add it here. It's kept next to the pool you already have, never over it. Save these files outside your Sim Savant pools folder, so Slate Locks doesn't take them for today's.</div>
+    <div id="dvCount" style="margin-top:10px"></div>
+    <div class="row" style="margin-top:10px"><button class="primary" id="dvAdd">Add Balanced pools</button><button id="dvRun">Compare</button><span class="small muted">Any number of files at once; each finds its own slate. On a computer you can drop them here.</span></div>
+    <div class="prog" id="dvProg" hidden><i></i></div>
+    <div class="small" id="dvMsg" style="margin-top:6px"></div>
+    <div id="dvOut"></div>
+    <div id="dvList" style="margin-top:8px"></div>
   </section>
 
   <section class="card" id="svCard">
@@ -213,7 +225,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=41"></script>
 <script src="js/sabersim-core.js?v=7"></script>
-<script src="js/ledger.js?v=39"></script>
+<script src="js/ledger.js?v=40"></script>
 <script src="js/entry-sync.js?v=4"></script>
 <script src="js/backtest-core.js?v=37"></script>
 <script src="js/ss-score-core.js?v=20"></script>
@@ -1732,6 +1744,7 @@ renderSports(); renderOpts(); svData(); renderMiss(); renderSince(); syncRuns();
 window.addEventListener('ledger-change', ()=>{ renderSports(); svData(); svCount(); renderMiss(); renderSince(); });
 })();
 </script>
+<script src="js/diversity.js?v=1"></script>
 <script src="js/version.js?v=1"></script>
 </body>
 </html>

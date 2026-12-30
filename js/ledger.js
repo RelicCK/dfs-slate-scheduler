@@ -41,7 +41,7 @@ const addDays = (ymd, n) => { const d = new Date(ymd+'T12:00Z'); d.setUTCDate(d.
 const dayLabel = ymd => new Date(ymd+'T12:00Z').toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric', timeZone:'UTC'});
 const timeStr = t => new Date(t).toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'});
 const kb = n => n >= 1e6 ? (n/1e6).toFixed(1)+' MB' : Math.max(1, Math.round(n/1e3))+' KB';
-const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV', sb_pool:'SaberSim pool', sb_proj:'SaberSim projections', sb_played:'SaberSim lineups', sv_pool:'Savant pool', sv_pool0:'Savant pool (min salary 0)'}; // sv_pool: a Sim Savant pool export sorted by Savant Score (Savant Score page; Backtest: Savant Score backtest)
+const KINDS = {pool:'Pool', proj:'Projections', entries:'Entries', upload:'Upload CSV', sb_pool:'SaberSim pool', sb_proj:'SaberSim projections', sb_played:'SaberSim lineups', sv_pool:'Savant pool', sv_pool0:'Savant pool (min salary 0)', sv_bal:'Balanced pool'}; // sv_bal: the same slate's pool built again with Balanced diversity (js/diversity.js). // sv_pool: a Sim Savant pool export sorted by Savant Score (Savant Score page; Backtest: Savant Score backtest)
 const SB_KINDS = ['sb_pool','sb_proj','sb_played']; // SaberSim lineup pool + projections exports (Backtest: SaberSim analysis) + the entries file with the lineups SaberSim assigned (what you played)
 /* Sim Savant lineup sets (DraftKings upload files filled by Sim Savant), kept per slate for backtests. */
 const SETS = [['ss_cov','Coverage, no dupe mitigation','Coverage'], ['ss_rec','Coverage + rec dupes','Coverage + rec dupes'],
@@ -760,10 +760,10 @@ function isTop1Pool(t){ const S = root.SsScoreCore; if(S && S.isTop1Pool) return
   const rows = root.DupeCore.parseCSV(String(t||'').split(/\r?\n/).slice(0, 201).join('\n')), h = (rows[0]||[]).map(x=>String(x).trim());
   if(h.some(x=>/savant\s*score/i.test(x))) return false; const j = h.findIndex(x=>/^top\s*1\s*%/i.test(x)); if(j<0) return false;
   const d = rows.slice(1).filter(r=>r.some(c=>String(c).trim()!=='')); return d.length>0 && d.filter(r=>{ const v = String(r[j]==null?'':r[j]).replace(/[%,\s]/g,''); return v!=='' && !isNaN(v); }).length >= d.length/2; }
-const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), sv_pool0: t=>KIND_CHECK.sv_pool(t), sv_pool: t=>{ const h = t.split(/\r?\n/)[0]||''; return (/savant\s*score/i.test(h) || (/(^|,)\s*proj/i.test(h) && /iterscore|top\s*1\s*%/i.test(h))) && !isTop1Pool(t); }, proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
+const KIND_CHECK = {sb_pool: t=>!sbc() || sbc().isPool(t), sb_proj: t=>!sbc() || sbc().isProj(t), sb_played: t=>!!setEntryIds(t) || (!!sbc() && sbc().isPool(t)), pool: t=>/Top\s*1\s*%/i.test(t.slice(0,3000)), sv_pool0: t=>KIND_CHECK.sv_pool(t), sv_bal: t=>KIND_CHECK.sv_pool(t), sv_pool: t=>{ const h = t.split(/\r?\n/)[0]||''; return (/savant\s*score/i.test(h) || (/(^|,)\s*proj/i.test(h) && /iterscore|top\s*1\s*%/i.test(h))) && !isTop1Pool(t); }, proj: t=>/\bOwn\b/i.test(t.split(/\r?\n/)[0]||''), entries: t=>/entry[\s_]*id/i.test(t.split(/\r?\n/)[0]||'')};
 async function addSlateFile(key, kind, file){
   const text = await soc().readText(file);
-  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'SaberSim lineups export (pool format) or entries file with lineups filled in', sv_pool:'Sim Savant lineup pool export (sorted by Savant Score)', sv_pool0:'Sim Savant lineup pool export (sorted by Savant Score)'})[kind]}.`);
+  if(KIND_CHECK[kind] && !KIND_CHECK[kind](text)) throw new Error(`${file.name} doesn't look like a ${({pool:'Sim Savant lineup pool (Top 1% column)', proj:'Sim Savant projections file (Own columns)', entries:'DraftKings entries file (Entry ID column)', sb_pool:'SaberSim lineup pool export', sb_proj:'SaberSim projections export (DFS ID, My Own)', sb_played:'SaberSim lineups export (pool format) or entries file with lineups filled in', sv_pool:'Sim Savant lineup pool export (sorted by Savant Score)', sv_pool0:'Sim Savant lineup pool export (sorted by Savant Score)', sv_bal:'Sim Savant lineup pool export (sorted by Savant Score)'})[kind]}.`);
   const f = await storeBytes(file.name, enc(text));
   const L = load(), r = L.slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
   const out = {...r, files:{...r.files, [kind]: f}, updatedAt: Date.now()};
@@ -929,9 +929,37 @@ function poolMinSal(text){
   if(j<0) return null; let m = Infinity; for(const r of rows.slice(1)){ const v = Number(String(r[j]==null?'':r[j]).replace(/[$,\s]/g,'')); if(String(r[j]||'').trim() && isFinite(v) && v < m) m = v; }
   return isFinite(m) ? m : null;
 }
+/* Balanced vs Maximum diversity (Dec 29, 2026): NBA showdowns were built with Maximum diversity until Dec 28 and with
+   Balanced from BAL_FROM on. For the earlier slates a second pool, built again with Balanced, is kept next to the first
+   one as sv_bal and never replaces it. balWanted = a slate that comparison can use (needs a Balanced pool or has one). */
+const BAL_FROM = '2026-12-29';
+const balWanted = r => !!r && String(r.sport||'').toUpperCase()==='NBA' && formatOf(r)==='showdown' && r.date < BAL_FROM && !!(r.files||{}).entries && !!(r.files||{}).sv_pool && Object.values(r.contests||{}).some(c=>c.result);
+// each lineup of a pool file as one key (captain, then the rest in any order) -> its projection
+function poolLineups(text){
+  const rows = root.DupeCore.parseCSV(String(text||'')), h = (rows[0]||[]).map(x=>String(x).trim()), n = h.findIndex(x=>/^proj/i.test(x)), out = new Map(); if(n < 2) return out;
+  for(const r of rows.slice(1)){ const c = r.slice(0, n).map(x=>String(x==null?'':x).trim()); if(c.some(x=>!x)) continue; out.set(c[0]+'|'+c.slice(1).sort().join(), Number(r[n])); }
+  return out;
+}
+async function placeBalanced(key, file){
+  const text = await soc().readText(file), r = load().slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
+  if(isTop1Pool(text) || !KIND_CHECK.sv_bal(text)) throw new Error(`${file.name} doesn't look like a Sim Savant lineup pool export.`);
+  if(!balWanted(r)) throw new Error(`${r.label} (${dayLabel(r.date)}) isn't one of the NBA showdowns that need a Balanced pool.`);
+  const fs = r.files, h = await sha(enc(text));
+  if(fs.sv_pool.hash===h || (fs.sv_pool0 && fs.sv_pool0.hash===h)) throw new Error(`${file.name} is the pool already saved on ${r.label}, not a new Balanced one.`);
+  if(fs.sv_bal && fs.sv_bal.hash===h) return {kind:'sv_bal', same: true, msg: `${file.name} is already on ${r.label}.`};
+  const ids = await slatePlayerIds(r), mine = poolLineups(text); if(!mine.size) throw new Error(`${file.name}: no lineups.`);
+  if(ids && ids.size){ const seen = new Set(); for(const k of mine.keys()) for(const x of k.split(/[|,]/)) seen.add(x);
+    let n = 0; for(const x of seen) if(ids.has(x)) n++; if(n/seen.size < 0.95) throw new Error(`${file.name} is from another slate: its players aren't on ${r.site} ${r.label}.`); }
+  let warn = ''; try{ const old = poolLineups(new TextDecoder().decode(await fileBytes(fs.sv_pool))); let n = 0; for(const k of mine.keys()) if(old.has(k)) n++;
+    if(n >= 0.95*mine.size && n >= 0.95*old.size) warn = ' It has almost the same lineups as the first pool. Was diversity set to Balanced?'; }catch(e){}
+  return {kind:'sv_bal', warn: !!warn, msg: await addSlateFile(key, 'sv_bal', new File([text], file.name)) + warn};
+}
+function skipBalanced(key, on=true){ const L = load(), r = L.slates[key]; if(!r) return; L.slates[key] = {...r, balSkip: on ? Date.now() : 0, updatedAt: Date.now()}; save(L); }
 async function placeSavant(key, file, o={}){
   const text = await soc().readText(file); if(isTop1Pool(text)) throw new Error(`${file.name} is a Top 1% pool (Top 1% column filled, no Savant Score column), not a Savant Score export, so it isn't saved for the Savant Score backtest.`); if(!KIND_CHECK.sv_pool(text)) throw new Error(`${file.name} doesn't look like a Sim Savant lineup pool export.`);
   const r = load().slates[key]; if(!r) throw new Error('That slate is gone from the ledger.');
+  // a past slate opened again on the Savant Score page (to export a Balanced pool, say): its own pool stays
+  if(o.latest && balWanted(r) && r.date < etDate()) return {kind:'sv_pool', same: true, kept: true, msg: `${r.label} keeps the pool it was played with.`};
   const fs = r.files||{}, mine = poolMinSal(text);
   const h = await sha(enc(text)); for(const k of ['sv_pool','sv_pool0']) if(fs[k] && fs[k].hash===h) return {kind: k, same: true, msg: `${file.name} is already on ${r.label}.`};
   const minOf = async f => { try{ return poolMinSal(new TextDecoder().decode(await fileBytes(f))); }catch(e){ return null; } };
@@ -951,7 +979,7 @@ async function placeSavant(key, file, o={}){
 }
 /* Savant Score pools for saved slates, many at once: each file goes to the slate whose entries file lists (nearly) all
    its player IDs, nearest the date in the file name; a slate with standings wins a tie. Returns {ok, bad, msgs}. */
-async function addSavantPools(files, onStep){
+async function addSavantPools(files, onStep, o={}){ // o.balanced: Balanced diversity pools (placeBalanced)
   const PC = root.PickerCore; if(!PC || !root.DupeCore) throw new Error('Reload the page and try again.');
   const msgs = []; let ok = 0, bad = 0;
   for(let fi=0; fi<files.length; fi++){ const file = files[fi];
@@ -969,6 +997,8 @@ async function addSavantPools(files, onStep){
     for(const [k, r] of cands){ const have = await slatePlayerIds(r); if(!have || !have.size) continue;
       let n = 0; for(const x of ids) if(have.has(x)) n++; if(n/ids.size >= 0.95){ hit = [k, r]; break; } }
     if(!hit){ msgs.push(`${file.name}: no saved slate's entries file has these players.`); bad++; continue; }
+    if(o.balanced){ try{ const pl = await placeBalanced(hit[0], file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label}${pl.same ? ' (already there)' : pl.warn ? ' (almost the same lineups as the first pool; was diversity set to Balanced?)' : ''}`); }
+      catch(e){ msgs.push(/\.csv/i.test(e.message) ? e.message : `${file.name}: ${e.message}`); bad++; } continue; }
     try{ const pl = await placeSavant(hit[0], file); ok++; msgs.push(`${file.name} → ${dayLabel(hit[1].date)} ${hit[1].site} ${hit[1].label}${pl.kind==='sv_pool0' ? ' (min salary 0)' : ''}`); }
     catch(e){ msgs.push(`${file.name}: ${e.message}`); bad++; }
   }
@@ -1227,7 +1257,7 @@ const savantPoolHint = r => lateSwap(r||{})
     : r && (r.files||{}).sv_pool ? 'End-of-slate Savant pool saved' : 'Late-swap slate: add the Savant pool exported after the games (end of slate)')
   : r && (r.files||{}).sv_pool ? 'Savant pool saved (the one you last used on the Savant Score page)' : '1 Savant pool: the Savant Score page saves the one you use';
 function filesRow(key, r, standings){
-  const one = !needsZeroPool(r), kinds = (ssPaused() ? ['entries','sv_pool','sv_pool0'] : ['pool','proj','entries','sv_pool','sv_pool0']).filter(x=>!(one && x==='sv_pool0' && !(r.files||{}).sv_pool0)); // SaberSim files: SaberSim tab. Savant pool: the Savant Score page saves it; + here for a file exported before that
+  const one = !needsZeroPool(r), kinds = (ssPaused() ? ['entries','sv_pool','sv_pool0'] : ['pool','proj','entries','sv_pool','sv_pool0']).filter(x=>!(one && x==='sv_pool0' && !(r.files||{}).sv_pool0)).concat((r.files||{}).sv_bal ? ['sv_bal'] : []); // SaberSim files: SaberSim tab. Savant pool: the Savant Score page saves it; + here for a file exported before that
   return `<div class="row" style="gap:4px;margin-top:2px">${kinds.map(x=>{ const f = (r.files||{})[x];
       return f ? `<span class="chipw"><button class="sm chip ok" data-addf="${esc(key)}|${x}" title="${esc(f.name)} (${esc(kb(f.size))}). Tap to replace it with another file.">✓ ${esc(KINDS[x])}</button><a href="#" class="chipdl" data-dl="${esc(key)}|f|${x}" title="Download ${esc(f.name)}" aria-label="Download ${esc(KINDS[x])}">↓</a></span>`
         : `<button class="sm chip" data-addf="${esc(key)}|${x}">+ ${esc(KINDS[x])}</button>`; }).join('')}${(r.files||{}).upload ? `<a href="#" class="small" data-dl="${esc(key)}|f|upload" title="${esc(r.files.upload.name)}" style="margin-left:4px">Upload CSV ↓</a>` : ''}</div>
@@ -1338,7 +1368,7 @@ function paint(){
     // Savant pools: pick both (default + min salary 0) at once; placeSavant tells them apart by lowest lineup salary
     if(kind==='sv_pool' || kind==='sv_pool0'){ pick('.csv,text/csv', true, async files=>{ if(!files.length) return; const out = []; let bad = false;
       for(const f of files){ try{ out.push((await placeSavant(key, f)).msg); }catch(err){ out.push(f.name+': '+err.message); bad = true; } } say(out.join(' '), bad); }); return; }
-    pick('.csv,text/csv', false, async ([f])=>{ if(!f) return; try{ say(await addSlateFile(key, kind, f)); }catch(err){ say(err.message, true); } }); });
+    pick('.csv,text/csv', false, async ([f])=>{ if(!f) return; try{ say(kind==='sv_bal' ? (await placeBalanced(key, f)).msg : await addSlateFile(key, kind, f)); }catch(err){ say(err.message, true); } }); });
 }
 
 // ---------- start ----------
@@ -1352,7 +1382,7 @@ if(hasDOM){
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-importedAt > 10*60e3 && !running) catchUp(); });
 }
 
-const api = {titleOf, passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, addResults, nextResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, unfinished, markDue, fileBytes, unzipFirstCsv, syncCfg,
+const api = {BAL_FROM, balWanted, placeBalanced, skipBalanced, poolLineups, titleOf, passes, sportsIn, isTop1Pool, svEndWanted, lateSwap, lockTimes, needsZeroPool, savantPoolHint, slateGames, skipSavant, pickFiles, placeSavant, poolMinSal, addSavantPools, nameSlate, startSbSlate, sbFilesFor, createSbSlate, sbRowCount, SB_PLAYED_MAX, sbDueList, SB_FILES, KINDS, dkLink, fdParts, ssPaused, setSsPaused, skipSaberSim, addSaberSimFiles, nameDate, SB_KINDS, EXTRA_MAX_FEE, EXTRA_MIN_PRIZE, pickExtras, addExtras, pruneExtras, isCash, EXTRA_MIN_FEE, skipExtras, EXTRA_N, EXTRA_DAYS, WEIGHTED_ASK, setEntryIds, setContestIds, fdLink, openedContest, startFromEntries, importEntries, SETS, CORE_SETS, CLASSIC_SETS, formatOf, askSets, setKind, addSet, addSetAuto, skipSets, recordSlate, attachFile, addResult, addResults, nextResult, skipContest, skipSlate, createSlate, addSlateFile, backfill, standingsInfo, removeSlate, mount, paint, syncNow, dueList, unfinished, markDue, fileBytes, unzipFirstCsv, syncCfg,
   slateMeta, lastDay, laterGames, fillLater, fdGames, relabelFD, contestsFrom, findKey, merge, mergeRec, standingsEntryIds, canon, load, repair: L=>repair(norm0(L)), FIXES};
 if(typeof module!=='undefined' && module.exports) module.exports = api; else root.Ledger = api;
 })(typeof window!=='undefined' ? window : globalThis);
