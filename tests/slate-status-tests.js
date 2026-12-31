@@ -33,7 +33,5 @@ t('9:40 and 10 apart on a wide graph', lab(900, [70,'9:40'], [74,'10'])==='9:40|
 t('joined on a narrow one', lab(220, [70,'9:40'], [74,'10'])==='9:40 · 10');
 t('joining goes back as far as needed', lab(160, [55,'7'], [66,'8'], [77,'9'], [85,'9:40'], [89,'10'])==='7 · 8 · 9 · 9:40 · 10');
 t('no width measured yet: no crash', S.labels([{x:1,text:'2'}], 0)[0].x===0);
-const tip = (sport, type) => (S.tipFor({sport, type})||{}).text||'';
-t('tip: NBA showdown on both sites', tip('NBA','Showdown')==='Build with Balanced diversity' && tip('NBA','Single game')===tip('NBA','Showdown'));
-t('tip: nothing else', !tip('NBA','Classic') && !tip('NHL','Showdown') && !tip('CFB','Single game') && !tip('NBA'));
+t('tip: no build reminder on any slate', !S.BUILD_TIPS.length && ['Showdown','Single game','Classic',undefined].every(type=>S.tipFor({sport: 'NBA', type})===null));
 console.log(`${n-bad} of ${n} passed`); process.exit(bad ? 1 : 0);

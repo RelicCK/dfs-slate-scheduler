@@ -26,9 +26,7 @@ function status(o){
 /* Reminders for building in Sim Savant, by sport ('' = every sport) and slate type ('showdown' includes FanDuel's single game,
    'classic', '' = both). A slate shows its first match until it has a pool. Add or change them here only.
    id: for the switch in Settings; what + text: the lock alert and the switch; text: the to-do list; tag: the graph; short: the same where there's little room */
-const BUILD_TIPS = [
-  {id: 'nba-showdown', sport: 'NBA', type: 'showdown', what: 'NBA showdowns', text: 'Build with Balanced diversity', tag: 'Balanced diversity', short: 'Balanced'},
-];
+const BUILD_TIPS = []; // none now: "Build with Balanced diversity" on NBA showdowns was taken out Dec 31, 2026
 const tipFor = s => { const type = /showdown|single game/i.test(s.type||'') ? 'showdown' : 'classic'; return BUILD_TIPS.find(b=>(!b.sport || b.sport===s.sport) && (!b.type || b.type===type)) || null; };
 /* The graph's time scale, in hours of the day. o = {locks: hours, now: hour or null (another day), all: also show what's over}
    Today it starts a little before now, so the now line is always there with the gap to the next lock, and it moves on minute by
