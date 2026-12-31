@@ -270,10 +270,10 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <script src="js/dupe-core.js?v=26"></script>
 <script src="js/picker-core.js?v=41"></script>
 <script src="js/ss-score-core.js?v=21"></script>
-<script src="js/entry-sync.js?v=4"></script>
+<script src="js/entry-sync.js?v=5"></script>
 <script src="js/ss-start.js?v=7"></script>
 <script src="js/ledger.js?v=40"></script>
-<script src="js/settings-sync.js?v=4"></script>
+<script src="js/settings-sync.js?v=5"></script>
 <script src="js/rooting.js?v=4"></script>
 <script src="js/pool-folder.js?v=5"></script>
 <script src="js/slate-status.js?v=2"></script>
@@ -447,11 +447,16 @@ function autoEntries(m){
 }
 let look = null;
 function stopLook(){ if(look) look.stop(); look = null; entFor = null; entLook = ''; }
+let OLD_OPEN = false; // slates that have started: shown among the chips?
 function showFiles(){
   const has = !!F.pool;
   $('chips').hidden = !SLATES.length;
-  $('chips').innerHTML = SLATES.map((x, i)=>{ const m = slateInfo(x), st = x.done && (x!==F || isDone()) ? `<span class="st good">✓ ${x.wr ? 'in folder' : 'downloaded'}</span>` : `<span class="st">${x===F ? 'showing' : 'tap to open'}</span>`;
-    return `<div class="chipS${x===F ? ' on' : ''}"><button type="button" class="go" data-s="${i}"${x===F ? ' aria-current="true"' : ''}>${m.site ? `<span class="lgsite ${m.site}">${m.site}</span> ` : ''}${esc([m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '))}${st}</button><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(m.label)}">✕</button></div>`; }).join('');
+  // still to download first, then downloaded; slates that have started fold away behind one button
+  const live = SLATES.filter(x=>x===F || !lockedNow(x)), gone = SLATES.filter(x=>!live.includes(x)), isGot = x => !!x.done && (x!==F || isDone());
+  const show = [...live.filter(x=>!isGot(x)), ...live.filter(isGot), ...(OLD_OPEN ? gone : [])];
+  $('chips').innerHTML = show.map(x=>{ const i = SLATES.indexOf(x), m = slateInfo(x), st = x.done && (x!==F || isDone()) ? `<span class="st good">✓ ${x.wr ? 'in folder' : 'downloaded'}</span>` : `<span class="st">${x===F ? 'showing' : 'tap to open'}</span>`;
+    return `<div class="chipS${x===F ? ' on' : ''}"><button type="button" class="go" data-s="${i}"${x===F ? ' aria-current="true"' : ''}>${m.site ? `<span class="lgsite ${m.site}">${m.site}</span> ` : ''}${esc([m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '))}${st}</button><button type="button" class="rm" data-rm="${i}" aria-label="Remove ${esc(m.label)}">✕</button></div>`; }).join('')
+    + (gone.length ? `<div class="chipS"><button type="button" class="go" data-old aria-expanded="${OLD_OPEN}" style="padding-right:10px">${gone.length} started<span class="st">${OLD_OPEN ? 'hide' : 'show'}</span></button></div>` : '');
   $('drop').classList.toggle('mini', has);
   $('drop').textContent = has ? '+ Add more pools or files' : 'Tap to choose your Sim Savant pools, or drop them here. You can pick several slates at once. Entries files you added on Slate Locks are found by themselves.';
   $('files').hidden = !has && !F.ent;
@@ -629,9 +634,9 @@ function toRooting(){
   const pool = POOL, ent = ENT, o = {csv: outCsv(), entText: x.ent.text, entName: x.ent.name, names: nameEnt().idName, sport: PC.detectSport(x.pool.name, POOL, ENT), at: x.doneAt || x.at}; x.rooting = id;
   setTimeout(async ()=>{ try{ o.own = Rooting.poolOwn(pool, ent); await Rooting.save(o); x.rooted = id; x.rooting = null; keepSlate(x); if(F===x && isDone()) $('dlMsg').textContent += ' Added to Rooting.'; }catch(e){ x.rooting = null; console.warn('Rooting:', e.message); } }, 50);
 }
-const nextSlate = () => { const i = SLATES.indexOf(F); return [...SLATES.slice(i+1), ...SLATES.slice(0, Math.max(i, 0))].find(x=>!x.done); };
+const nextSlate = () => { const i = SLATES.indexOf(F); return [...SLATES.slice(i+1), ...SLATES.slice(0, Math.max(i, 0))].find(x=>!x.done && !lockedNow(x)); };
 $('nextS').onclick = ()=>{ const x = nextSlate(); if(x){ openSlate(x); prepare(); scrollTo(0, 0); } };
-$('chips').onclick = e=>{ const b = e.target.closest('button'); if(!b) return; if(b.dataset.rm) return removeSlate(SLATES[b.dataset.rm]);
+$('chips').onclick = e=>{ const b = e.target.closest('button'); if(!b) return; if('old' in b.dataset){ OLD_OPEN = !OLD_OPEN; return showFiles(); } if(b.dataset.rm) return removeSlate(SLATES[b.dataset.rm]);
   const x = SLATES[b.dataset.s]; if(x && x!==F){ openSlate(x); prepare(); } };
 /* One line for the folded settings: which rules, and whether they're the defaults */
 function setSummary(){ $('setSum').textContent = POOL ? setName()+' rules, '+(setChanged() ? 'with your changes' : 'defaults') : ''; }
@@ -771,7 +776,7 @@ dz.ondrop = e=>{ e.preventDefault(); dz.classList.remove('over'); const f = [...
      x.mk  {sig, csv, name, date, filled, toFill, err, at}  the file for the pool, entries file, settings and rules in sig
      x.wr  {sig, token, name, date, at}  what the folder has
      x.lock  first lock (ms); from then on the slate's file is left alone, so late swaps aren't overwritten */
-let HEADLESS = false, making = false, makeT = null, ENTS = [], entAt = 0, entRemote = 0, RECS = [], recAt = 0;
+let HEADLESS = false, making = false, makeMore = false, makeT = null, ENTS = [], entAt = 0, entRemote = 0, RECS = [], recAt = 0;
 const RULES = (document.querySelector('script[src*="ss-score-core"]')||{}).src + '|' + (document.querySelector('script[src*="picker-core"]')||{}).src;
 const lockedNow = x => !!x.lock && x.lock <= Date.now();
 const clock = t => new Date(t).toLocaleTimeString('en-US', {timeZone:'America/New_York', hour:'numeric', minute:'2-digit'});
@@ -784,13 +789,23 @@ const DEV = (()=>{ let id = ''; try{ id = localStorage.getItem('deviceId') || ''
   const u = navigator.userAgent; return {id, name: /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'phone' : /Mac/.test(u) ? 'Mac' : 'computer'}; })();
 
 /* Every entries file added on Slate Locks: this browser's own (all of them, not just the newest 12) and, once a minute, the synced ones */
-async function readEntries(fresh){
+async function readEntries(fresh, first){ // first(): called once this browser's own files are in, before any wait for the synced ones
   if(!window.EntrySync) return; const now = Date.now(); if(!fresh && now-entAt < 20000) return; entAt = now;
+  const here = await within(EntrySync.localFiles(), []);
   const join = (...l) => { const m = new Map(); for(const f of l.flat()){ const k = mark(f.text), o = m.get(k); if(!o || (f.at||0) > (o.at||0)) m.set(k, {...f, _m: k}); } return [...m.values()]; };
-  let l = join(await EntrySync.localFiles(), savedEntries());
-  if(EntrySync.configured() && now-entRemote > 60000){ entRemote = now; try{ l = join(l, await EntrySync.remoteFiles(l.map(f=>f.text))); }catch(e){} }
-  const k = l.map(f=>f._m).sort().join(); if(k!==ENTK){ ENTK = k; ENTS = l; for(const q of IDS.keys()) if(!l.some(f=>f._m===q)) IDS.delete(q); }
+  const use = () => { const l = join(here, savedEntries(), REMOTE), k = l.map(f=>f._m).sort().join(); if(k===ENTK) return false;
+    ENTK = k; ENTS = l; for(const q of IDS.keys()) if(!l.some(f=>f._m===q)) IDS.delete(q); return true; };
+  use(); if(first) first();
+  if(EntrySync.configured() && !remoteRun && now-entRemote > 60000){ entRemote = now; let late = false;
+    remoteRun = EntrySync.remoteFiles(join(here, savedEntries()).map(f=>f.text)).then(l=>{ if(l.length) REMOTE = l; }).catch(()=>{}).then(()=>{ remoteRun = null; if(late && use()) queueMake(); else paintAll(); });
+    setTimeout(()=>{ late = true; }, WAIT_MS); }
+  if(remoteRun) await within(remoteRun);
+  use();
 }
+/* Waiting for the other devices' data stops after a few seconds: a phone that lost its connection (you were in another app) must
+   not hold up the pools you just added. What arrives later is still used, and the files are looked at again. */
+const WAIT_MS = 4000, within = (p, other) => Promise.race([p, new Promise(ok=>setTimeout(()=>ok(other), WAIT_MS))]);
+let remoteRun = null, REMOTE = []; // the synced entries files: being read now; the last ones read
 let ENTK = ''; const IDS = new Map(), LOOKED = new WeakMap(); // player IDs per entries file; which list of files a pool was last matched against
 const idsIn = f => { let s = IDS.get(f._m); if(!s) IDS.set(f._m, s = new Set(f.text.match(/\d{4,}(?:-\d+)?/g))); return s; };
 function findEntries(x){ // the slate's newest entries file; one you dropped on this page yourself stays
@@ -847,9 +862,9 @@ function queueMake(){ clearTimeout(makeT);
   if(F.pool){ const u = uiOf(F); stashUi(); if(uiOf(F)!==u) keepSlate(F); } // this slate's own boxes also count in the tab that makes the files
   if(PoolFolder.on()) return; makeT = setTimeout(()=>many() ? makeFiles() : readRecs().then(showOlder), 500); }
 async function makeFiles(){
-  if(making || !many()) return; making = true;
+  if(making){ makeMore = true; return; } if(!many()) return; making = true; // pools added meanwhile get their turn right after
   try{
-    await readEntries(SLATES.some(x=>x.pool && !x.ent && !x.looked)); await readRecs(); stashUi();
+    await readEntries(SLATES.some(x=>x.pool && !x.ent && !x.looked)); const rd = readRecs().then(()=>true); if(!await within(rd, false)) rd.then(queueMake); stashUi();
     let locks = {}; try{ locks = JSON.parse(localStorage.getItem('slates')||'{}'); }catch(e){}
     for(const x of SLATES.slice()){
       if(!x.pool || !SLATES.includes(x)) continue; x.looked = true;
@@ -865,7 +880,7 @@ async function makeFiles(){
       if(made) await new Promise(r=>setTimeout(r, 30));
     }
   }catch(e){ if(e.name==='NotAllowedError') throw e; console.warn('upload files:', e); } // folder permission gone: the folder box asks again
-  finally{ making = false; showOlder(); paintAll(); }
+  finally{ making = false; showOlder(); paintAll(); if(!ENGINE) showFiles(); if(makeMore){ makeMore = false; queueMake(); } }
 }
 /* A slate whose file you made yourself in the Picker, while the automatic one would now be different */
 const held = x => !!x.hand && (!!x.next || !!(x.mk && x.mk.csv && x.mk.csv!==x.hand.csv));
@@ -939,6 +954,7 @@ function statusOf(x){
   if(!x.pool) return ['', ''];
   if(lockedNow(x)) return [w ? `started · file from ${clock(w.at)}` : 'started'+(x.lock > 1 ? ' '+clock(x.lock) : ''), ''];
   if(old) return [old.m ? `made by hand on your ${DEV.name===old.n ? 'other '+old.n : old.n} (${clock(old.pa)})` : `newer pool used on your ${DEV.name===old.n ? 'other '+old.n : old.n} (${clock(old.pa)})`, 'warn'];
+  if(!x.ent && remoteRun) return ['looking for its entries file…', ''];
   if(!x.ent) return ['add its entries file on Slate Locks', 'warn'];
   if(held(x)) return [`${x.next ? 'newer pool waiting' : 'changed since'}: you made this file yourself at ${clock(x.hand.at)}`, 'warn'];
   if(m.err) return [m.err, 'warn'];
@@ -984,9 +1000,9 @@ const cidsFor = (()=>{ const m = new WeakMap(); return x=>{ if(!x.ent) return x.
 window.PickerEngine = {ready: false, changed: null,
   info(){ const get = new Set(toGet());
     return {state: PoolFolder.supported() ? PoolFolder.state() : 'none', folder: PoolFolder.folder(), error: PoolFolder.error(), notes: NOTES.slice(), found: FOUND.map(f=>f.id),
-      slates: SLATES.filter(x=>x.pool).map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x), r = x.mk && x.mk.rules; return {id: x.id, cids: cidsFor(x), pool: x.pool.name, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '), t, bad: c==='warn', held: held(x), ent: !!x.ent, locked: lockedNow(x), file: !!(x.mk && x.mk.csv && !x.mk.err), get: get.has(x), redo: !!x.done, old: (o=>o && {n: DEV.name===o.n ? 'other '+o.n : o.n, m: o.m||0})(older(x)), alt: x.alt && !lockedNow(x) ? x.alt.name : '', cur: !!(x.mk && x.mk.sig===sigOf(x)), l: x.mk && x.mk.csv ? mark(outOf(x)) : '', at: x.at||0, e: countOf(x.mk), rules: r ? r.t : '', rulesBad: r && r.w || ''}; })}; },
-  async add(files){ TOOK.length = 0; const n = NOTES.length, msgs = await addFiles(files) || [], took = TOOK.slice(); await readEntries(true); // -> what happened to pools chosen or dropped on Slate Locks
-    for(const x of took) findEntries(x); paintAll(); queueMake(); NOTES.splice(n, 0, ...msgs); return {took: took.map(x=>({pool: x.pool.name, ent: !!x.ent, n: slateInfo(x).label}))}; },
+      slates: SLATES.filter(x=>x.pool).map(x=>{ const m = slateInfo(x), [t, c] = statusOf(x), r = x.mk && x.mk.rules; return {id: x.id, cids: cidsFor(x), pool: x.pool.name, n: [m.site, m.sport, SlateNames.withName(m.name, m.label)].filter(Boolean).join(' '), t, bad: c==='warn', held: held(x), ent: !!x.ent, look: !x.ent && !!remoteRun, locked: lockedNow(x), file: !!(x.mk && x.mk.csv && !x.mk.err), get: get.has(x), redo: !!x.done, old: (o=>o && {n: DEV.name===o.n ? 'other '+o.n : o.n, m: o.m||0})(older(x)), alt: x.alt && !lockedNow(x) ? x.alt.name : '', cur: !!(x.mk && x.mk.sig===sigOf(x)), l: x.mk && x.mk.csv ? mark(outOf(x)) : '', at: x.at||0, e: countOf(x.mk), rules: r ? r.t : '', rulesBad: r && r.w || ''}; })}; },
+  async add(files){ TOOK.length = 0; const n = NOTES.length, msgs = await addFiles(files) || [], took = TOOK.slice(), find = ()=>{ for(const x of took) findEntries(x); paintAll(); }; await readEntries(true, find); // -> what happened to pools chosen or dropped on Slate Locks
+    find(); queueMake(); NOTES.splice(n, 0, ...msgs); return {took: took.map(x=>({pool: x.pool.name, ent: !!x.ent, n: slateInfo(x).label})), looking: !!remoteRun}; }, // looking: the synced entries files are still on their way
   known(){ return RECS; }, found(id){ return FOUND.find(f=>f.id===id); },
   recs(l){ const was = JSON.stringify(RECS); RECS = PoolFolder.mergeRecs(RECS, l); recOk ||= Date.now(); if(JSON.stringify(RECS)!==was){ paintAll(); } queueMake(); }, // what Slate Locks read from the other devices
   force(id){ const x = SLATES.find(y=>y.id===id); if(!x) return; x.f = Date.now(); x.said = ''; x.alt = null; const l = x.mk && x.mk.csv && !x.mk.err ? mark(outOf(x)) : ''; if(l) used(x, false, l); keepSlate(x); paintAll(); queueMake(); }, // this device's file, although another device has a newer one
@@ -1015,7 +1031,8 @@ function fromLocks(){
   matchChips(savedEntries());
   for(const x of SLATES) if(x.pool && !x.pool.at) x.pool.at = x.at; // kept by an earlier version of this page
   if(ENGINE){ PickerEngine.ready = true; queueMake(); setTimeout(()=>{ for(const x of SLATES) if(x.done && x.rooted!==x.done && x.ent && x.mk && x.done===mark(x.mk.csv)) rootSlate(x); }, 8000); return; }
-  openSlate(fromLocks() || SLATES.find(x=>!x.done) || SLATES[SLATES.length-1] || F); prepare(); nameChips();
+  const live = SLATES.filter(x=>!lockedNow(x)); // a slate that has started isn't what you came for
+  openSlate(fromLocks() || live.find(x=>!x.done) || live[live.length-1] || SLATES[SLATES.length-1] || F); prepare(); nameChips();
 })().then(()=>PoolFolder.start({paint: ()=>paintAll(), isPool: SS.hasScore, take: fs=>addFiles(fs, true), make: makeFiles,
   other: l=>{ for(const f of l){ const id = PoolFolder.fileKey(f.file);
       if(f.entries){ if(!FOUND.some(x=>x.id===id)) FOUND.push({id, file: f.file}); }

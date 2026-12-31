@@ -39,10 +39,12 @@ function b64(bytes){ let s = ''; for(let i=0;i<bytes.length;i+=0x8000) s += Stri
 function unb64(s){ const bin = atob(s), out = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i); return out; }
 
 // ---------- GitHub ----------
+/* A request that gets no answer (a phone that was in another app) ends after 30 seconds instead of never */
+const limit = () => typeof AbortSignal!=='undefined' && AbortSignal.timeout ? AbortSignal.timeout(30e3) : undefined;
 class GHError extends Error { constructor(status, msg){ super(msg); this.status = status; } }
 async function gh(path, {method='GET', body, raw}={}){
   const c = cfg(); let r;
-  try{ r = await fetch(API+path, {method, cache:'no-store', body: body ? JSON.stringify(body) : undefined,
+  try{ r = await fetch(API+path, {method, cache:'no-store', signal: limit(), body: body ? JSON.stringify(body) : undefined,
     headers: {Authorization: 'Bearer '+c.token, Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? {'Content-Type':'application/json'} : {})}}); }
   catch(e){ throw new GHError(0, 'No connection to GitHub.'); }
   if(r.ok) return r;
