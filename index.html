@@ -1175,7 +1175,7 @@ function renderProgress(){
     <div class="pbar" role="img" aria-label="${n.up} of ${list.length} uploaded, ${files} files ready"><i class="b-up" style="width:${n.up/list.length*100}%"></i><i class="b-file" style="width:${files/list.length*100}%"></i></div>`;
 }
 
-// ---------- to-do list: one group per lock time, the next one on top, finished ones at the bottom ----------
+// ---------- to-do list: one group per lock time, the next one on top, locked ones at the bottom ----------
 let selKey = null; const openG = {}; // slate whose details show; groups you opened or closed yourself
 const xiText = s => { const t = Soccer.lineupsAt(s), now = Date.now(), f = firstEv(s);
   return !t || !f || now>=f.t || isDone(s,f.t) ? '' : `Lineups ${now<t ? 'usually out' : 'should be out since'} ${dayTime(t)}`; };
@@ -1217,7 +1217,7 @@ function groupHtml(g){
   const open = holds || (openG[k] ?? (g.ask || (!g.end && g.t>now && total>0 && (g.next || g.t<now+4*3600e3))));
   const al = g.t>now && total>n ? schedMap()[(LS.get('topic','')||'')+'|'+g.t] : null;
   const money = g.first.reduce((a,s)=>a+inPlay(s),0), meta = [g.first.length ? g.first.length+(g.first.length==1?' slate':' slates') : '', money ? fmtMoney(money) : '', g.late.length ? g.late.length+(g.late.length==1?' late swap':' late swaps') : ''].filter(Boolean).join(' · ');
-  return `<section class="grp${g.next?' next':''}${g.end && total==n?' fin':''}${total?'':' idle'}"><button class="gh" data-g="${k}" aria-expanded="${!!open}"><svg class="car" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${open?'M4 6l4 4 4-4':'M6 4l4 4-4 4'}"/></svg><strong class="gt">${g.title}</strong><span class="muted gi">${g.t>now ? inStr(g.t-now) : g.t ? 'locked' : ''}</span><span class="muted gm">${meta}</span>${need ? `<span class="needtag">${need} swap${need==1?'':'s'} needed</span>` : ''}
+  return `<section class="grp${g.next?' next':''}${total && total==n?' fin':''}${total?'':' idle'}"><button class="gh" data-g="${k}" aria-expanded="${!!open}"><svg class="car" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${open?'M4 6l4 4 4-4':'M6 4l4 4-4 4'}"/></svg><strong class="gt">${g.title}</strong><span class="muted gi">${g.t>now ? inStr(g.t-now) : g.t ? 'locked' : ''}</span><span class="muted gm">${meta}</span>${need ? `<span class="needtag">${need} swap${need==1?'':'s'} needed</span>` : ''}
     <span class="segs">${total<=12 ? g.first.map(s=>`<i class="b-${statusOf(s)}"></i>`).join('')+'<i class="b-need"></i>'.repeat(need)+'<i class="b-up"></i>'.repeat(sd) : ''}</span><strong class="gn">${g.ask ? '' : total ? `${n} of ${total} done` : 'Nothing to do'}</strong><span class="muted ga">${al && !al.cancelled ? `Alert ${al.sendAt<=now?'sent ':''}${dayTime(al.sendAt)}` : ''}</span></button>
     ${open ? g.first.map(rowHtml).join('')+g.late.map(lateHtml).join('') : ''}</section>`;
 }
@@ -1231,8 +1231,8 @@ function renderTodo(){
     if(f) at(f.t).first.push(s); else (s.games.some(noTime) ? ask : early).push(s);
     for(const e of ev) if(e.kind!='first' && e.t>now) at(e.t).late.push(e);
   }
-  const G = Object.values(by); for(const g of G){ g.next = g.t==nextT; g.end = g.t<=now || (g.first.length>0 && g.first.every(s=>statusOf(s)=='up') && g.late.every(e=>!isNeeded(e.slate,e.t))); }
-  G.sort((a,b)=>a.end-b.end || (a.t<=now)-(b.t<=now) || a.t-b.t);
+  const G = Object.values(by); for(const g of G){ g.next = g.t==nextT; g.end = g.t<=now; } // only the clock ends a group: marking slates uploaded never moves or closes it
+  G.sort((a,b)=>a.end-b.end || a.t-b.t);
   if(ask.length) G.unshift({key:'ask', t:0, title:'Start time needed', first:ask, late:[], ask:true});
   if(early.length) G.push({key:'early', t:0, title:'Started earlier', first:early, late:[], end:true});
   document.getElementById('slates').innerHTML = G.map(groupHtml).join('');
