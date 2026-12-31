@@ -11,8 +11,10 @@ const cfg = () => { try{ const c = JSON.parse(localStorage.getItem('dupeSync')||
 const b64 = t => { const b = new TextEncoder().encode(t); let s = ''; for(let i=0;i<b.length;i+=0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i+0x8000)); return btoa(s); };
 const unb64 = s => { const bin = atob(s.replace(/\s/g,'')), out = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i); return new TextDecoder().decode(out); };
 const path = name => `/repos/${cfg().repo}/contents/settings/${encodeURIComponent(name)}.json`;
+/* A request that gets no answer (a phone that was in another app) ends after 30 seconds instead of never */
+const limit = () => typeof AbortSignal!=='undefined' && AbortSignal.timeout ? AbortSignal.timeout(30e3) : undefined;
 async function gh(p, {method='GET', body}={}){
-  const r = await fetch(API+p, {method, cache:'no-store', body: body ? JSON.stringify(body) : undefined,
+  const r = await fetch(API+p, {method, cache:'no-store', signal: limit(), body: body ? JSON.stringify(body) : undefined,
     headers: {Authorization: 'Bearer '+cfg().token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? {'Content-Type':'application/json'} : {})}});
   if(r.status===404) return null;
   if(!r.ok) throw new Error('GitHub '+r.status);

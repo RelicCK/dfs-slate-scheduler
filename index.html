@@ -416,7 +416,7 @@ markBankDue(); document.addEventListener('visibilitychange', ()=>{ if(!document.
 <dialog id="dlDlg"><div id="dlMsg"></div><div class="row"><button id="dlAdd" class="primary">Add entries file</button><button id="dlClose">Close</button></div></dialog>
 
 <dialog id="noteDlg"><div id="noteHd" style="font-size:14px;font-weight:600"></div><div id="noteList"></div><div class="row"><button id="noteDone" class="primary">Done</button></div></dialog>
-<script src="js/settings-sync.js?v=4"></script>
+<script src="js/settings-sync.js?v=5"></script>
 <dialog id="playDlg" aria-labelledby="playTtl"><div class="pth"><span><strong id="playTtl">Play table</strong> <span class="muted small" id="playUpd"></span></span><button id="playClose" class="primary">Done</button></div><div id="playTable">Loading…</div></dialog>
 <script src="js/play-table.js?v=3"></script>
 <script src="js/soccer.js?v=1"></script>
@@ -674,10 +674,11 @@ async function handleFiles(files){
 }
 /* Sim Savant pools added by hand. One without an entries file gets a "Start from Sim Savant" card, which links to the download */
 async function addPools(pools){
+  log(`Adding ${pools.length} pool${pools.length==1?'':'s'}…`);
   let r; try{ r = await ENG.add(pools.map(p=>p.f)); }catch(e){ return log(`The pools could not be added: ${e.message}`); }
-  for(const p of pools) if(r.took.some(t=>t.pool===p.f.name && !t.ent) && !(window.Ledger && Ledger.ssPaused && Ledger.ssPaused())){ try{ await SSStart.add(p.f.name, p.text); }catch(e){} }
+  for(const p of pools) if(r.took.some(t=>t.pool===p.f.name && !t.ent) && !r.looking && !(window.Ledger && Ledger.ssPaused && Ledger.ssPaused())){ try{ await SSStart.add(p.f.name, p.text); }catch(e){} }
   const no = r.took.filter(t=>!t.ent), n = r.took.length-no.length;
-  log([n ? `${n} pool${n==1?'':'s'} added.` : '', no.length ? `${no.length} match${no.length==1?'es':''} none of your slates.` : ''].filter(Boolean).join(' '));
+  log([n ? `${n} pool${n==1?'':'s'} added.` : '', no.length && r.looking ? `Still looking for ${no.length==1 ? 'the entries file of 1 pool' : `the entries files of ${no.length} pools`} on your other devices.` : no.length ? `${no.length} match${no.length==1?'es':''} none of your slates.` : ''].filter(Boolean).join(' '));
 }
 
 // raw DraftKings and FanDuel entries files for the Lineup Picker page: kept on this device (last 4 days, newest 12)
@@ -1023,7 +1024,7 @@ function nameParts(s){ const n = siteName(s), g = slateGamesText(s); return n ? 
 // ---------- pools and upload files: the Savant Score Picker runs hidden in this page (ss-score.html, PickerEngine) ----------
 // It watches the pool folder and makes every file with the Picker's own code and rules. This part only shows it.
 let ENG = null, ENGI = {state:'none', folder:'', error:'', notes:[], found:[], slates:[]}, engSig = '', engT = null, engWait = null;
-const ENGINE_URL = 'ss-score.html?engine=8'; // raise the number when ss-score.html or its scripts change what this page relies on
+const ENGINE_URL = 'ss-score.html?engine=9'; // raise the number when ss-score.html or its scripts change what this page relies on
 function engineUp(){
   return engWait ||= new Promise(ok=>{
     const fr = document.createElement('iframe'); fr.hidden = true; fr.title = 'Upload file maker'; fr.src = ENGINE_URL; const t0 = Date.now();
@@ -1073,7 +1074,7 @@ function renderPools(){
     : i.state=='off' ? `<button class="primary" data-pool="add">Upload pool files</button><span class="muted">Or choose the folder you export Sim Savant pools to, and every upload file is made there. Not Downloads itself: a folder inside it.</span><button data-pool="choose">Choose folder</button>` : '';
   const li = [
     ...foundNew().map(([id, {s, file}])=>{ const P = nameParts(s); return `<li class="pn1"><span class="ptx" title="${esc(file.name)} is in your pool folder, and its slate isn't on this page yet."><span class="pill ${s.site}">${s.site}</span> ${esc(s.sport)} ${esc(shortType(s))}${P.name?` <b>${esc(P.name)}</b>`:''}${P.sub?` · ${P.sub}`:''}</span>${act('entadd:'+esc(id),'Add entries file')}${act('entskip:'+esc(id),'Skip')}</li>`; }),
-    ...lost.map(x=>`<li><span><b>${esc(x.ent ? x.n : x.pool)}</b> <span class="${x.bad||!x.ent?'warn':'muted'}">${x.ent ? esc(x.t)+'. Its slate isn\'t on this page' : 'matches none of your slates. Add that slate\'s entries file to get an upload file'}</span></span>${x.ent ? '' : act('add','Add entries file')}${act('remove:'+esc(x.id),'Remove')}</li>`),
+    ...lost.map(x=>`<li><span><b>${esc(x.ent ? x.n : x.pool)}</b> <span class="${x.bad||(!x.ent && !x.look)?'warn':'muted'}">${x.ent ? esc(x.t)+'. Its slate isn\'t on this page' : x.look ? 'looking for its entries file…' : 'matches none of your slates. Add that slate\'s entries file to get an upload file'}</span></span>${x.ent || x.look ? '' : act('add','Add entries file')}${act('remove:'+esc(x.id),'Remove')}</li>`),
     ...i.slates.filter(x=>x.held && !x.locked).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.t)}. It stays until you switch</span></span>${act('use:'+esc(x.id),'Use the new one')}</li>`),
     ...i.slates.filter(x=>x.alt).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${esc(x.alt)} is older than the pool in use, so it wasn't used</span></span>${act('alt:'+esc(x.id),'Use it anyway')}${act('noalt:'+esc(x.id),'OK')}</li>`),
     ...i.slates.filter(x=>x.old && !x.locked && (x.at > now-10*60e3 || !Object.values(slates).some(s=>engOf(s)===x && statusOf(s)=='up'))).map(x=>`<li><span><b>${esc(x.n)}</b> <span class="warn">${x.old.m ? `You made this file by hand on your ${esc(x.old.n)}` : `Your ${esc(x.old.n)} used a newer pool`}, so this device's file isn't offered</span></span>${act('force:'+esc(x.id),"Use this device's anyway")}</li>`),
@@ -1923,7 +1924,7 @@ setHdr(); addEventListener('resize', setHdr); { const o = new ResizeObserver(set
 <script src="js/picker-core.js?v=41"></script>
 <script src="js/sabersim-core.js?v=7"></script>
 <script src="js/ledger.js?v=40"></script>
-<script src="js/entry-sync.js?v=4"></script>
+<script src="js/entry-sync.js?v=5"></script>
 <script src="js/ss-start.js?v=7"></script>
 <script>{ const el = document.getElementById('ssStarts'), draw = ()=>{ if(window.Ledger && Ledger.ssPaused && Ledger.ssPaused()){ el.hidden = true; el.innerHTML = ''; return; } SSStart.render(el, ()=>document.getElementById('file').click()); };
   SSStart.setOnChange(draw); draw(); window.addEventListener('storage', e=>{ if(e.key==='ssStarts') draw(); }); setInterval(draw, 5*60e3);
